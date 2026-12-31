@@ -1,6 +1,6 @@
 # 대화 주도형·요구사항 개정 인식 에이전트 오케스트레이션
 
-**실시간 실행과 적응형 맥락을 갖는 협업형 에이전트 런타임** · 설계 개정 1.2
+**실시간 실행과 적응형 맥락을 갖는 협업형 에이전트 런타임** · 설계 개정 1.3
 
 [English](README.md) · [구현 계약](IMPLEMENTATION.md) · [런타임](RUNTIME.md) · [역할 프롬프트](ROLE_PROMPTS.md) · [적응형 기억](ADAPTIVE_MEMORY.md)
 
@@ -106,6 +106,10 @@ OpenAI 공개 API, TypeScript/Node.js, Quasar/Electron Windows 앱, SQLite와 Gi
 | [ROLE_PROMPTS.md](ROLE_PROMPTS.md) | 역할 권한, 보호된 프롬프트, 캐시 친화적 조합 |
 | [ADAPTIVE_MEMORY.md](ADAPTIVE_MEMORY.md) | 맥락 수명, 기억·회상·망각·평가 |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | 기술 스택, 앱 흐름, 구현 슬라이스, 단계별 완료 기준 |
+
+## v1.3 심층 감사 반영
+
+저널 수용·커밋·적용 경계, 통합 큐 양보, 공유 마일스톤 재연결, 리뷰 작업 그룹 상한, 적응형 디바운스, 이산 회상 루브릭 및 역할별 기억 필터, 고정 도구 프로파일, 구조화 제안과 현황 투영, Windows 프로세스·워크트리 격리, 수동 실 API 평가를 보완했습니다. 상세 규칙은 각 담당 규격을 참조합니다. 실제 성능 개선은 아직 검증되지 않았습니다.
 
 ## 결론
 

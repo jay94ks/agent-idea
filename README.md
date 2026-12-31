@@ -1,6 +1,6 @@
 # Conversation-Driven, Revision-Aware Agent Orchestration
 
-**A collaborative agent runtime with live execution and adaptive context** · Design revision 1.2
+**A collaborative agent runtime with live execution and adaptive context** · Design revision 1.3
 
 [한국어](README.ko.md) · [Implementation](IMPLEMENTATION.md) · [Runtime](RUNTIME.md) · [Role prompts](ROLE_PROMPTS.md) · [Adaptive memory](ADAPTIVE_MEMORY.md)
 
@@ -108,6 +108,10 @@ This README and the Korean overview are explanatory, not normative. The detailed
 | [ROLE_PROMPTS.md](ROLE_PROMPTS.md) | Role authority, protected prompts and cache-friendly composition |
 | [ADAPTIVE_MEMORY.md](ADAPTIVE_MEMORY.md) | Context lifetime, memory, recall, retention and evaluation |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | Technology, application flows, modules, phase gates and cross-domain tests |
+
+## Revision 1.3 audit notes
+
+The deep audit refines journal admission and commit/apply boundaries, yielding integration reservations, shared-milestone carry-forward, bounded review groups, adaptive intake timing, auditable recall and asymmetric memory, stable tool profiles, structured role proposals and direct status projections, plus Windows process/worktree isolation and a manual live-provider evaluation suite. See the normative owner documents for exact contracts. These changes are design decisions, not measured performance results.
 
 ## Conclusion
 
