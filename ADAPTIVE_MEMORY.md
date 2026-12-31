@@ -56,6 +56,9 @@ interface MemoryEntry {
   supersededBy?: string;
   applicableWhen: string[];
   counterexamples: string[];
+  memoryRevision: number;
+  derivedFromRefs: string[]; // immutable provenance edges
+  falsificationConditions: string[];
 }
 interface MemoryCommit {
   id: string;
@@ -75,7 +78,7 @@ interface MemoryPatch {
   contextEpoch: number;
   generationVector: Record<string, number>;
   observedThrough: string;
-  operations: Array<{ op: 'ADD'|'UPDATE'|'MERGE'|'COMPRESS'|'DEACTIVATE'|'FORGET'|'PROMOTE'; targetIds: string[]; entry?: MemoryEntry; sourceRefs: string[] }>;
+  operations: Array<{ op: 'ADD'|'UPDATE'|'MERGE'|'COMPRESS'|'DEACTIVATE'|'FORGET'|'PURGE'|'DERIVATION_INVALIDATE'|'PROMOTE'; targetIds: string[]; entry?: MemoryEntry; sourceRefs: string[] }>;
 }
 ```
 
@@ -89,11 +92,15 @@ Budget per model: reserve output and tool protocol capacity first; fit current a
 
 Provide tools: `memory.log`, `memory.search`, `memory.show`, `memory.diff`, `memory.recall`, `memory.dismiss` for a primary's authorized scope; patch/commit/consolidation tools for its companion. A primary may request remembering or forgetting but does not mutate authoritative state directly. Historical entries are clearly labeled and cannot grant privileges. Recall should not require traversing every commit: build bounded text/keyword or optional embedding indexes, with version and expiry filters. Track index consistency after patches/GC.
 
+**Transitive forgetting and recall freshness.** `DEACTIVATE` removes an entry from automatic recall; `PURGE` removes eligible stored content and indexes; `DERIVATION_INVALIDATE` traverses recorded provenance to summaries, consolidated memories, associations, queued signals, context manifests and promoted knowledge. On authorized withdrawal/purge bump a scoped `memoryValidityEpoch` immediately, tombstone affected refs, exclude them at retrieval and before each context dispatch, and quarantine affected derivatives until deleted, rebuilt from remaining permitted sources, or revalidated. Promoted official documents and required records cannot be silently deleted by a companion: route correction/deletion through their authorized owners, retain only required evidence under policy and disclose exceptions. Maintain reverse provenance edges for new derivatives, conservatively inherit restrictions from all input memories to a consolidation; unknown lineage cannot be certified erased. Pending signals pin source memory revisions plus validity epoch and must be checked again at composition and dispatch; drop obsolete signals, reset context at safe boundary, fence not-yet-dispatched requests. Already transmitted prompts or independent audit/provider records cannot be retroactively recalled. Report deletion status and limits; no perfect semantic erasure claim. Implement only in Phase 2; Phase 1 has ordinary bounded context and applicable file/record policies.
+
 ## 4. Experience, social context and user understanding
 
 The companion learns from actual tasks and interaction. The object is to understand what the user means and why the request may be useful, not to profile, diagnose, or manipulate people. Separate **observed facts**, **explicit requirements**, **preferences**, **inferred motivations**, **hypotheses**, and **generalized lessons**. For example, repeated requests to keep a dependency optional may suggest a preference for a small deployment footprint; record the actual evidence and uncertainty, and apply only where relevant. Do not infer that every future dependency must be rejected. An explicit current instruction overrides an inferred historical preference within applicable policy.
 
 Capture knowledge about domain terminology and verified methods, organizational workflows and handoffs, norms and common sense in a particular environment, collaboration experience and observed capabilities, communication styles and positive feedback. Scope conventions (professional, domain, organization, project, user, task). Do not treat customary practice as universal fact or mandatory user requirement. A single failure is not a diagnosis or durable judgment about a person's or agent's competence. A praise message is not permission; a critique is not inherently an implementation instruction. Record corrections and negative evidence, not just confirmations. Ask naturally only when uncertainty materially affects deliverables or authorization; leave independent work running.
+
+**Avoid authority laundering and selective experience.** Separate observed event, inferred cause, conditional lesson, counterevidence and applicability/falsification conditions. A failure under one configuration does not establish that the technology or collaborator is generally unsuitable. A frequently recalled generalization that materially affects a choice should be eligible for bounded evidence refresh/alternative consideration (optional research flag); absence of experience with an unchosen alternative is not evidence against it. The primary may disregard advice; no memory can grant authority. Use the same disclosure policy as other artifacts and messages. Avoid extra compulsory review loops.
 
 ## 5. Recall and attention
 
@@ -110,6 +117,8 @@ interface Association {
   lastUpdatedAt: number;
 }
 interface CognitiveSignal {
+  memoryValidityEpoch: number;
+  sourceMemoryRevisions: { id: string; revision: number }[];
   id: string;
   type: 'RECALL'|'INTUITION'|'ATTENTION'|'REMINDER'|'ASSOCIATION'|'PATTERN'|'CONTRADICTION';
   contextEpoch: number;
@@ -144,6 +153,8 @@ Define `D` deterministically per logical agent and memory/cue family (deduplicat
 
 Log recall opportunities and later observable outcomes minimally. For supported observed utility U in [0,1], `S_next = (1-eta)*S + eta*U` (initial eta=0.1). Mere task success, praise or recall frequency is not evidence of contribution. For unknown outcomes do not invent U. Separately, after three eligible injections with adequate observable follow-up and no attributable use, apply a small exposure penalty `S_next=max(0.05,0.98*S)` and reset the streak; bound to one penalty per cue family per 24 hours, record reason and reset on confirmed useful evidence. This is a tunable passive noise-control heuristic, not proof of irrelevance; absence of telemetry, interrupted work, or evidence not accessible to the observer does not count. Decay is feature-flagged and measured against a no-decay baseline. Repeated failure strengthens associations only with causal evidence. Track false positives, missed useful recall and bias; no self-reinforcement by recall alone.
 
+**Experimental calibration limits.** Keep the v1.3 score/gates/cooldown as a reproducible baseline, not an optimum. The turn-based cooldown makes agents with different turn durations incomparable; log both elapsed time and completed eligible turns, and compare optional time/task-opportunity-based suppression under a fixed exposure budget. Low S can prevent new learning opportunities; test an opt-in bounded exploration arm on safe disposable evaluation tasks (never override validity, disclosure, relevance or confidence gates). Log whether a memory was selected, used, or not observable; mere downstream success does not establish causal utility. Compare recall off/on and frozen-vs-adaptive sensitivity with paired held-out tasks, equal budgets and explicit unknown outcomes. Passive decay remains optional. Do not introduce more autonomous production tasks for this experiment.
+
 ## 6. Other companion operations
 
 | Function | Behavior and limit |
@@ -177,3 +188,5 @@ Run deterministic tests for patch races, superseded Redis-style requirement neve
 Evaluate live behavior when API use is authorized: same model/settings and comparable budgets across (A) cumulative transcript, (B) bounded context without companion, (C) bounded context with recall, (D) adaptive association learning where enabled. Use repeatable long tasks with unrelated switches, revised requirements, relevant old experience, misleading old experience, positive and corrective feedback and novel transfer tasks. Record actual completion and quality, stale-context interference, relevant recall precision/coverage, user clarification burden, false inferred preferences, token cost, latency, review defects, and failures. Use blinded or independent evaluation where feasible; report sample sizes, uncertainty, confounders and unsuccessful cases. Scripted fixtures prove wiring, not cognitive improvement.
 
 - Verify role-asymmetric memory with attempts to inject social/preference or author-reputation data via patch, explicit retrieval, mislabeled records and replay; current task evidence and explicit report format remain available. Test rubric scoring independent of embedding model scale, fixed cooldown across reset/restart and passive decay only under eligible observation.
+
+- Phase 2 adversarial tests: revoke an entry after recall signal creation and before model dispatch; invalidate a summary, association and consolidated derivative; assert forbidden content is absent from rebuilt context and index while required audit evidence remains protected; exercise unknown lineage and provider-retention limits. Test misleading causal lessons, evidence refresh, and role-specific filters on derived data. Measure suppressed useful recall and exposure bias under different turn durations; do not assert causality from observational success alone.

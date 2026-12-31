@@ -1,6 +1,6 @@
 # Conversation-Driven, Revision-Aware Agent Orchestration
 
-**A collaborative agent runtime with live execution and adaptive context** · Design revision 1.3
+**A collaborative agent runtime with live execution and adaptive context** · Design revision 1.4
 
 [한국어](README.ko.md) · [Implementation](IMPLEMENTATION.md) · [Runtime](RUNTIME.md) · [Role prompts](ROLE_PROMPTS.md) · [Adaptive memory](ADAPTIVE_MEMORY.md)
 
@@ -109,9 +109,9 @@ This README and the Korean overview are explanatory, not normative. The detailed
 | [ADAPTIVE_MEMORY.md](ADAPTIVE_MEMORY.md) | Context lifetime, memory, recall, retention and evaluation |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | Technology, application flows, modules, phase gates and cross-domain tests |
 
-## Revision 1.3 audit notes
+## Revision 1.4 audit notes
 
-The deep audit refines journal admission and commit/apply boundaries, yielding integration reservations, shared-milestone carry-forward, bounded review groups, adaptive intake timing, auditable recall and asymmetric memory, stable tool profiles, structured role proposals and direct status projections, plus Windows process/worktree isolation and a manual live-provider evaluation suite. See the normative owner documents for exact contracts. These changes are design decisions, not measured performance results.
+The adversarial audit prioritizes a small testable runtime kernel: direct safety control, effect dispatch boundaries, explicit host trust modes, one canonical intent contract, shared budget admission, bounded resource waits, scoped integration fairness and evidence-based delivery. Phase 1 is divided into four executable slices, beginning with headless kernel tests. Advanced memory provenance and ownership cutover remain Phase 2. See the owner specifications; these are design changes, not verified implementation results.
 
 ## Conclusion
 
