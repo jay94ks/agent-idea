@@ -1,6 +1,6 @@
 # Conversation-Driven, Revision-Aware Agent Orchestration
 
-**A collaborative agent runtime with live execution and adaptive context** · Design revision 1.1
+**A collaborative agent runtime with live execution and adaptive context** · Design revision 1.2
 
 [한국어](README.ko.md) · [Implementation](IMPLEMENTATION.md) · [Runtime](RUNTIME.md) · [Role prompts](ROLE_PROMPTS.md) · [Adaptive memory](ADAPTIVE_MEMORY.md)
 
@@ -42,7 +42,7 @@ A user message may be an exploration, a plan request, an implementation instruct
 
 The original prompt and its message context explain why a checklist exists. The checklist expresses the current user obligation; the coordinator converts it into versioned documents and milestones with dependencies. Related work can run in parallel. A change to the requirement produces a scoped reform of the plan; old attempts cannot quietly satisfy new generations. Intermediate reports are invitations to collaborate, not mandatory gates. Praise does not create work. Suggestions can be considered on their merits; explicit requirements are not downgraded into optional ideas.
 
-A small reversible edit should not cost the same number of reviews as a security-sensitive migration. Revision 1.1 introduces risk-based execution tiers, combined review where appropriate, and bounded review disagreements. Integration conflicts are handled as actual assigned work: an executor resolves them in a candidate branch, an independent reviewer verifies the candidate, and the controller publishes only accepted current results. This preserves role boundaries without leaving responsibility unassigned. Coordinator ownership can be transferred or divided into explicit workstreams as the project grows.
+A small reversible edit should not cost the same number of reviews as a security-sensitive migration. The design uses risk-based execution tiers, combined review where appropriate, and bounded review disagreements. Small edits can be promoted to a higher tier when broader scope is discovered. Integration conflicts are handled as actual assigned work: an executor resolves them in a candidate branch, an independent reviewer verifies the candidate, and the controller publishes only accepted current results. This preserves role boundaries without leaving responsibility unassigned. A per-target integration queue serializes candidate publication and review without serializing implementation. The MVP has one logical Coordinator per project; live ownership transfer and workstream partition follow in Phase 2.
 
 ## Runtime model
 

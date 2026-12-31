@@ -130,7 +130,7 @@ Logical data inventory, not a requirement for separate physical tables or classe
 | Milestone / Revision | ID, revision, target checklist generations, acceptance criteria, dependencies, capability requirements, workspace scope, state |
 | Execution | attempt ID, milestone revision, session, lease/fencing epoch, checkpoint, status, budget, input snapshot |
 | Session | role, project, status, bounded working context ref, memory HEAD, current assignment, optional short-lived provider cursor, last activity |
-| CoordinationOwnership | project, coordinator session ID, ownership epoch, owned checklist/milestone refs, planning revision, transfer history |
+| CoordinationOwnership | project, coordinator session ID, ownership epoch, owned checklist/milestone refs, planning revision; transfer history and live scope partition in Phase 2 |
 | SessionMessage | live envelope with durability class, sender, recipient, correlation and reply refs, delivery state |
 | Capability | ID, kind, version, schema/manifest hash, availability, scope, policy, provenance |
 | Artifact | immutable version, producing execution, relative path or ref, hash, media type |
@@ -217,7 +217,7 @@ Demonstrate actual message exchange: executor A asks executor B a question, B pu
 
 ## 7. Scheduling and reform
 
-Implement [RUNTIME.md §3](RUNTIME.md#3-scheduler), including tiers, review budgets, ownership transfer and integration. Dependency types are completion, artifact and contract. Contract/artifact edges require an explicitly accepted pinned version. On reform compute affected checklist generations, graph diff, downstream contract/artifact impact, active attempt fences and reusable evidence. Preserve unaffected milestones; a shared milestone remains needed if any current target requires it. Review re-used evidence against new criteria before acceptance. Distinguish cancellation of obsolete work from a new attempt. Expose these changes in chat and optional observation.
+Implement [RUNTIME.md §3](RUNTIME.md#3-scheduler), including tiers, review budgets, phase-appropriate ownership and integration. Dependency types are completion, artifact and contract. Contract/artifact edges require an explicitly accepted pinned version. On reform compute affected checklist generations, graph diff, downstream contract/artifact impact, active attempt fences and reusable evidence. Preserve unaffected milestones; a shared milestone remains needed if any current target requires it. Review re-used evidence against new criteria before acceptance. Distinguish cancellation of obsolete work from a new attempt. Expose these changes in chat and optional observation.
 
 ## 8. Capability registry: MCP, skills and built-in tools
 
@@ -451,7 +451,7 @@ Include a real live-mode walkthrough with instructions to enter an API key, choo
 
 ## 13. Testing and acceptance criteria
 
-The phase gates in §14 control timing. Phase 1 uses the applicable core tests below; extended recovery/compaction, HTTP MCP, companions and packaged desktop checks are Phase 2. The domain-specific rules and test definitions in the owner specifications are authoritative.
+The phase gates in §14 control timing. Phase 1 uses the applicable core tests below; extended recovery/compaction, live ownership transfer/split, HTTP MCP, companions and packaged desktop checks are Phase 2. The domain-specific rules and test definitions in the owner specifications are authoritative.
 
 Use unit, integration and desktop end-to-end tests. Use fake clocks and deterministic fault injection; avoid tests that pass only by sleeping arbitrary real-time intervals. Exercise actual SQLite persistence, router, state machines, capability adapters, and IPC. Mock only provider inference or external services where appropriate, not the orchestration being tested.
 
@@ -460,7 +460,7 @@ Use unit, integration and desktop end-to-end tests. Use fake clocks and determin
 | Project onboarding | New/import/reopen, non-destructive baselines, progressive context discovery, user feedback during onboarding, crash recovery and project isolation (section 11.1) |
 | Front desk responsiveness | New prompt committed while executor is busy; no execution tool invocation by Conversation |
 | Conversational intent | Exploration vs investigation vs plan-only vs implementation; mixed clauses, explicit constraints, affirmative replies tied to pinned clarification, praise without authorization, ambiguous scope clarification and no unrelated blocking; durable draft recovery and deduplicated resolution; PLAN-only dispatch/tool denial; later explicit implementation of reviewed plan; no automatic work on import |
-| Ownership | Same elaborating coordinator handles subsequent assignment, reform, peer escalation, verification feedback; recovery/transfer changes ownership epoch safely |
+| Ownership | Same elaborating coordinator handles subsequent assignment, reform, peer escalation, verification feedback; recovery changes ownership epoch safely; live transfer/split only in Phase 2 |
 | Scheduling | Debounce and maximum latency; independent concurrency; dependency gating; fairness; separate control-plane capacity; cycle rejection |
 | Reform | Generation fencing, shared milestone preservation, downstream impact, stale output rejection, race during publication |
 | Messaging | Peer question/reply with pinned artifact, yield/resume, ordering/deduplication, wait cycle and timeout, restart replay, routing isolation |
@@ -487,10 +487,10 @@ Each phase requires its applicable demo and relevant automated tests, documented
 
 1. Create a runnable TypeScript Node backend and minimal Quasar/Electron development shell for Windows. Implement project create/local import/reopen, secure IPC, chat, checklist and optional session observation; headless runner shares the same backend. No installer required yet.
 2. Implement public Responses API provider, real streaming/function calls, deterministic provider, fixed role resources, bounded context/epoch reset and cache-friendly composition. Credentials and live mode are explicit. Implement clause-level intake, clarification and scope-bound plan-only versus implementation.
-3. Implement in-memory actors/router/DAG, durable accepted user intent, generation and ownership fencing, basic SQLite WAL asynchronous journal/replay, bounded buffering and basic recovery. One default owner with explicit transfer and scoped ownership/split support. No advanced compaction or performance tuning yet.
-4. Implement actual isolated Git worktrees, input attachment/versioning, deterministic candidate staging, semantic/textual conflict Integration/Rebase assignments, exact RESULT review and CAS publication. Implement basic recovery of Git integration intent and stale output rejection.
+3. Implement in-memory actors/router/DAG, durable accepted user intent, generation and ownership fencing, basic SQLite WAL asynchronous journal/replay, bounded buffering and basic recovery. One logical Coordinator per project with ownershipEpoch fencing and context reset/recovery. No live transfer, sub-coordinator or scope split in Phase 1; these are Phase 2 features. No advanced compaction or performance tuning yet.
+4. Implement actual isolated Git worktrees, input attachment/versioning, per-target single-flight integration queue, deterministic candidate staging, semantic/textual conflict Integration/Rebase assignments, exact RESULT review and CAS publication under RUNTIME.md §3.3. Implement basic recovery of Git integration intent and stale output rejection.
 5. Implement capability catalog, actual local stdio MCP fixture and basic SKILL.md discovery/permission checks; front desk sees available capabilities. Implement tool scope and security enforcement. HTTP transport is Phase 2.
-6. Implement all five logical roles, risk-tier review (combined where allowed), bounded contest/rework, HANDOFF, intermediate report, user feedback and final publication. LOW uses deterministic report relay when evidence suffices; no mandatory human review. Run the end-to-end demo in actual UI and headless, including conflict, reform, transfer, cache-prefix, crash/reopen, positive feedback and review budget tests.
+6. Implement all five logical roles, risk-tier review (combined where allowed), scope-discovery promotion under RUNTIME.md §3.1, bounded contest/rework, HANDOFF, intermediate report, user feedback and final publication. LOW uses deterministic report relay when evidence suffices; no mandatory human review. Run the end-to-end demo in actual UI and headless, including parallel integration queue, conflict, reform, LOW scope promotion, single-owner epoch fencing/context reset, cache-prefix, crash/reopen, positive feedback and review budget tests.
 
 **Phase 1 release gate:** working app from documented dev command, runnable deterministic demo and actual OpenAI adapter, real Git and SQLite tests, chat while independent work runs, user revision fences, real local MCP/skill use, review/integration and recovery evidence. Provide optional authorized live walkthrough; if no API key/authorization is available, mark live inference quality unverified. Do not claim actual live validation from mocks. Require a focused real-provider task (when authorized) to assess prompt clarity and UX before describing it as validated. Include source, lockfile, test logs, exact commands, known issues and short reproducible demo. A basic chat shell and real workflow take priority over elaborate dashboard styling. Features deferred to Phase 2 must be visibly absent/disabled, not simulated as completed.
 
@@ -498,12 +498,12 @@ Each phase requires its applicable demo and relevant automated tests, documented
 
 After Phase 1 evidence and an explicit next-phase instruction:
 
-1. Extend recovery with consistent snapshots, compaction, extended fault injection, queue lag/watermark instrumentation, broader transfer/split stress tests and latency/cost evaluation. Add HTTP MCP and advanced capability/catalog settings; extend onboarding with authorized remote clone and full observation/export workflows where not already implemented.
+1. Extend recovery with consistent snapshots, compaction, extended fault injection, queue lag/watermark instrumentation, live Coordinator ownership transfer/split (including scoped handoff, cross-stream contracts, active lease and pending message reconciliation per RUNTIME.md §3.2), its stress tests and latency/cost evaluation. Add HTTP MCP and advanced capability/catalog settings; extend onboarding with authorized remote clone and full observation/export workflows where not already implemented.
 2. Implement logical companion per primary role, versioned memory and explicit/spontaneous recall under ADAPTIVE_MEMORY.md. Each companion has independent scheduling, budget and protected template; it is not an always-running LLM. Test bounded context and no-companion fallback. Implement deterministic score gates and memory patches before experimental learning.
 3. Add feature-flagged utility learning, association/intuition, consolidation and controlled experience experiments; run comparison harness with held-out evaluation where authorized. Do not require these experiments to show an improvement; report negative results honestly.
 4. Complete Quasar/Electron Windows installer (NSIS), packaged smoke tests, CI, documented secure configuration and full cross-domain tests. Report unavailable OS/build/live resources explicitly.
 
-**Phase 2 release gate:** full core memory contract, extended resilience, HTTP MCP, packaging and applicable tests. Experimental mechanisms may remain disabled or unimplemented with an explicit status; no claim of validated cognitive improvements without evidence. Keep previous gate tests green. No automatic publishing/push.
+**Phase 2 release gate:** full core memory contract, extended resilience, live ownership transfer/split, HTTP MCP, packaging and applicable tests. Experimental mechanisms may remain disabled or unimplemented with an explicit status; no claim of validated cognitive improvements without evidence. Keep previous gate tests green. No automatic publishing/push.
 
 ## 15. Cross-domain acceptance index
 
