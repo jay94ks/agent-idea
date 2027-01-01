@@ -49,7 +49,7 @@ export function buildToolingAndAccessRulesSection(input: {
   }
   if (input.hasDeliverableVerify) {
     rules.push(
-      'Deliverable Verification: Use `deliverable.inspect` and `deliverable.verify` to check bundled assets, JS syntax, sandboxed tests (when enabled), and rendered DOM/errors/screenshots before claiming completion or issuing PASS.',
+      'Multi-Domain Deliverable Verification: Call `deliverable.inspect` first to detect project profile(s) (web, cli, api-service, library, desktop-gui, firmware-os, data-ml, docs-assets), targets, suggested commands, and available sandbox toolchains. Then call `deliverable.verify` with appropriate checks: zero-execution static/format/link `artifactChecks` (always allowed even in RESTRICTED mode), sandboxed `buildCommand`/`lintCommand`/`testCommand`, behavioral `cliChecks` (stdin, exit code, stdout/stderr, JSONPath), ephemeral in-sandbox HTTP `serviceCheck`, QEMU `emulatorCheck`, and headless browser `assertions`/screenshots for Web entries before claiming completion or issuing PASS.',
     );
   }
   if (input.hasUiWidgets) {

@@ -7,23 +7,101 @@ const store = useRuntimeStore();
 const { t } = useI18n();
 const expandedChecklists = ref<Record<string, boolean>>({});
 const showRawInspectorJson = ref(false);
+const showHistoricalChecklists = ref(false);
+const showHistoricalMilestones = ref(false);
 
 const activeSessions = computed(() =>
   (store.currentProject?.sessions ?? []).filter((s) => !s.archived),
 );
+
+function stateTone(state?: string): 'live' | 'warn' | 'danger' | 'info' | 'muted' {
+  if (!state) return 'muted';
+  if (state === 'DONE' || state === 'SUCCEEDED' || state === 'PASS' || state === 'MERGED') return 'live';
+  if (state === 'RUNNING' || state === 'EXEC' || state === 'VERIFY' || state === 'VERIFYING') return 'warn';
+  if (state === 'FAILED' || state === 'FAIL' || state === 'BLOCKED') return 'danger';
+  if (state === 'NEW' || state === 'DOC' || state === 'PLANNED' || state === 'READY' || state === 'REFORM') return 'info';
+  return 'muted';
+}
+
+function pillClass(state?: string): string {
+  const tone = stateTone(state);
+  if (tone === 'live') return 'pill-live';
+  if (tone === 'warn') return 'pill-warn';
+  if (tone === 'danger') return 'pill-danger';
+  if (tone === 'info') return 'pill-info';
+  return 'pill-muted';
+}
+
+function statePriority(state?: string): number {
+  const tone = stateTone(state);
+  if (tone === 'warn') return 0;
+  if (tone === 'danger') return 1;
+  if (tone === 'info') return 2;
+  if (tone === 'live') return 3;
+  return 4;
+}
+
+const activeChecklists = computed(() =>
+  (store.currentProject?.checklists ?? []).filter(
+    (c) => c.state !== 'CANCELLED' && c.state !== 'ARCHIVED',
+  ),
+);
+const doneChecklistsCount = computed(
+  () => activeChecklists.value.filter((c) => c.state === 'DONE').length,
+);
+const checklistPct = computed(() =>
+  activeChecklists.value.length > 0
+    ? Math.round((doneChecklistsCount.value / activeChecklists.value.length) * 100)
+    : 0,
+);
+const historicalChecklistsCount = computed(
+  () => (store.currentProject?.checklists ?? []).length - activeChecklists.value.filter((c) => c.state !== 'DONE').length,
+);
+const visibleChecklists = computed(() => {
+  const all = store.currentProject?.checklists ?? [];
+  const filtered = showHistoricalChecklists.value
+    ? all
+    : all.filter((c) => c.state !== 'DONE' && c.state !== 'CANCELLED' && c.state !== 'ARCHIVED');
+  const list = filtered.length > 0 ? filtered : all;
+  return [...list].sort((a, b) => statePriority(a.state) - statePriority(b.state));
+});
+
+const activeMilestones = computed(() =>
+  (store.currentProject?.milestones ?? []).filter(
+    (m) => m.state !== 'SUPERSEDED' && m.state !== 'CANCELLED',
+  ),
+);
+const doneMilestonesCount = computed(
+  () => activeMilestones.value.filter((m) => m.state === 'SUCCEEDED' || m.state === 'DONE' || m.state === 'MERGED').length,
+);
+const milestonePct = computed(() =>
+  activeMilestones.value.length > 0
+    ? Math.round((doneMilestonesCount.value / activeMilestones.value.length) * 100)
+    : 0,
+);
+const historicalMilestonesCount = computed(
+  () => (store.currentProject?.milestones ?? []).length - activeMilestones.value.filter((m) => m.state !== 'SUCCEEDED' && m.state !== 'DONE' && m.state !== 'MERGED').length,
+);
+const visibleMilestones = computed(() => {
+  const all = store.currentProject?.milestones ?? [];
+  const filtered = showHistoricalMilestones.value
+    ? all
+    : all.filter((m) => m.state !== 'SUPERSEDED' && m.state !== 'CANCELLED');
+  return [...filtered].sort((a, b) => statePriority(a.state) - statePriority(b.state));
+});
 </script>
 
 <template>
   <aside v-if="store.currentProject" class="orch-inspector">
     <div class="inspector-head">
-      <div style="display: flex; align-items: center; gap: 6px;">
-        <strong>{{ t('inspector.title') }}</strong>
+      <div class="head-left">
+        <strong class="head-title">{{ t('inspector.title') }}</strong>
         <span :class="['live-badge', { running: store.pipelineRunning }]">
           <span class="live-dot"></span>
           {{ store.pipelineRunning ? 'LIVE · RUN' : `LIVE #${store.lastPushSeq}` }}
         </span>
       </div>
-      <div style="display: flex; gap: 4px;">
+      <div class="head-actions">
         <button class="btn-xs" :title="t('inspector.openWatchTooltip')" @click="store.openMdiTab('watch', t('tabs.watch'))">
           {{ t('inspector.activeWatchBtn') }}
         </button>
@@ -34,24 +112,49 @@ const activeSessions = computed(() =>
       </div>
     </div>
 
+    <!-- Live Progress Summary Card -->
+    <section class="progress-overview-card" data-testid="inspector-progress-bar">
+      <div class="progress-card-title">{{ t('inspector.progressTitle') }}</div>
+      <div class="progress-row">
+        <div class="progress-meta">
+          <span>{{ t('inspector.checklists', { done: doneChecklistsCount, total: activeChecklists.length }) }}</span>
+          <strong>{{ checklistPct }}%</strong>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill fill-ok" :style="{ width: `${checklistPct}%` }"></div>
+        </div>
+      </div>
+      <div class="progress-row">
+        <div class="progress-meta">
+          <span>{{ t('inspector.milestones', { count: activeMilestones.length }) }} · {{ doneMilestonesCount }}/{{ activeMilestones.length }}</span>
+          <strong>{{ milestonePct }}%</strong>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill fill-info" :style="{ width: `${milestonePct}%` }"></div>
+        </div>
+      </div>
+    </section>
+
     <div v-if="activeSessions.length > 0" class="inspector-section">
       <div class="inspector-label">{{ t('inspector.liveActivity', { count: activeSessions.length }) }}</div>
       <div
         v-for="s in activeSessions"
         :key="s.sessionId"
-        class="inspect-card live-session-card"
+        :class="['inspect-card', 'live-session-card', `tone-${stateTone(s.state)}`]"
         @click="store.openObserverForSession(s.sessionId)"
       >
         <div class="inspect-card-head">
-          <span>{{ s.role }} · <code>{{ s.modelId }}</code></span>
-          <span :class="['pill', s.state === 'RUNNING' ? 'pill-warn' : 'pill-muted']">{{ s.state }}</span>
+          <span class="card-title-inline">
+            <strong>{{ s.role }}</strong>
+            <code class="model-chip">{{ s.modelId }}</code>
+          </span>
+          <span :class="['pill', pillClass(s.state)]">{{ s.state }}</span>
         </div>
         <div class="inspect-detail">
-          <div>epoch: <code>#{{ s.contextEpoch ?? 1 }}</code> · compact: <code>{{ s.compactionCount ?? 0 }}</code></div>
+          <div>epoch <code>#{{ s.contextEpoch ?? 1 }}</code> · compact <code>{{ s.compactionCount ?? 0 }}</code></div>
           <div
             v-if="s.events.length > 0"
             class="last-ev-line"
-            style="cursor: pointer; text-decoration: underline;"
             :title="t('detail.openDetailTooltip')"
             @click.stop="store.openActivityDetail(s.sessionId, s.events[s.events.length - 1]!.seq, s.events[s.events.length - 1]!.title)"
           >
@@ -62,24 +165,34 @@ const activeSessions = computed(() =>
     </div>
 
     <div class="inspector-section">
-      <div class="inspector-label">
-        {{ t('inspector.checklists', { done: store.currentProject.checklists.filter((c) => c.state === 'DONE').length, total: store.currentProject.checklists.length }) }}
+      <div class="inspector-label label-row">
+        <span>{{ t('inspector.checklists', { done: doneChecklistsCount, total: activeChecklists.length }) }}</span>
+        <button
+          v-if="historicalChecklistsCount > 0"
+          class="btn-xs"
+          @click="showHistoricalChecklists = !showHistoricalChecklists"
+        >
+          {{ showHistoricalChecklists ? t('inspector.hideHistorical') : t('inspector.showHistorical', { count: historicalChecklistsCount }) }}
+        </button>
       </div>
-      <div v-for="c in store.currentProject.checklists" :key="c.id" class="inspect-card">
+      <div
+        v-for="c in visibleChecklists"
+        :key="c.id"
+        :class="['inspect-card', `tone-${stateTone(c.state)}`]"
+      >
         <div class="inspect-card-head" @click="expandedChecklists[c.id] = !expandedChecklists[c.id]">
-          <span style="overflow: hidden; text-overflow: ellipsis;">{{ c.subject }}</span>
-          <div style="display: flex; gap: 4px; align-items: center;">
-            <span :class="['pill', c.state === 'DONE' ? 'pill-live' : 'pill-info']">{{ c.state }}</span>
+          <span class="card-title-clamp">{{ c.subject }}</span>
+          <div class="card-head-right">
+            <span :class="['pill', pillClass(c.state)]">{{ c.state }}</span>
             <button class="btn-xs" :title="t('detail.openDetailTooltip')" @click.stop="store.openChecklistDetail(c.id)">↗</button>
           </div>
         </div>
         <div v-if="expandedChecklists[c.id]" class="inspect-detail">
           <div>id: <code>{{ c.id }}</code> · gen: <code>{{ c.generation }}</code></div>
           <div v-if="c.reasonId">reason: <code>{{ c.reasonId }}</code></div>
-          <div v-if="c.activeDocumentRef">
-            doc:
+          <div v-if="c.activeDocumentRef" class="doc-row-btn">
             <button class="btn-xs" @click="store.openDocumentInPipeline(c.activeDocumentRef)">
-              {{ c.activeDocumentRef }}
+              📄 {{ c.activeDocumentRef }}
             </button>
           </div>
         </div>
@@ -88,18 +201,26 @@ const activeSessions = computed(() =>
     </div>
 
     <div class="inspector-section">
-      <div class="inspector-label">{{ t('inspector.milestones', { count: store.currentProject.milestones.length }) }}</div>
+      <div class="inspector-label label-row">
+        <span>{{ t('inspector.milestones', { count: activeMilestones.length }) }}</span>
+        <button
+          v-if="historicalMilestonesCount > 0"
+          class="btn-xs"
+          @click="showHistoricalMilestones = !showHistoricalMilestones"
+        >
+          {{ showHistoricalMilestones ? t('inspector.hideHistorical') : t('inspector.showHistorical', { count: historicalMilestonesCount }) }}
+        </button>
+      </div>
       <div
-        v-for="m in store.currentProject.milestones"
+        v-for="m in visibleMilestones"
         :key="m.id"
-        class="inspect-card"
-        style="cursor: pointer;"
+        :class="['inspect-card', 'clickable-card', `tone-${stateTone(m.state)}`]"
         :title="t('detail.openDetailTooltip')"
         @click="store.openMilestoneDetail(m.id)"
       >
         <div class="inspect-card-head">
-          <span>{{ m.title || m.id }} (r{{ m.revision }})</span>
-          <span class="pill pill-muted">{{ m.state }}</span>
+          <span class="card-title-clamp">{{ m.title || m.id }} <span class="rev-tag">(r{{ m.revision }})</span></span>
+          <span :class="['pill', pillClass(m.state)]">{{ m.state }}</span>
         </div>
         <div class="inspect-detail">
           <div>deps: {{ m.dependencyIds.length > 0 ? m.dependencyIds.join(', ') : 'none' }}</div>
@@ -117,7 +238,7 @@ const activeSessions = computed(() =>
     </div>
 
     <div class="inspector-section">
-      <div class="inspector-label" style="display: flex; justify-content: space-between;">
+      <div class="inspector-label label-row">
         <span>{{ t('inspector.runtimeState') }}</span>
         <button class="btn-xs" @click="showRawInspectorJson = !showRawInspectorJson">
           {{ showRawInspectorJson ? t('inspector.summaryBtn') : t('inspector.jsonBtn') }}
@@ -137,20 +258,136 @@ const activeSessions = computed(() =>
 </template>
 
 <style scoped>
-.orch-inspector { width: 300px; background: var(--surface); border-left: 1px solid var(--border); padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
-.inspector-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; gap: 6px; }
-.live-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-.live-badge.running { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+.orch-inspector {
+  width: 348px;
+  min-width: 320px;
+  background: var(--surface);
+  border-left: 1px solid var(--border-strong);
+  padding: 14px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--ink);
+}
+.inspector-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.head-left { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.head-title { font-size: 14px; color: var(--ink); }
+.head-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.live-badge.running { background: var(--warn-soft); color: var(--warn); }
 .live-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulseLive 1.5s ease-in-out infinite; }
 @keyframes pulseLive { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-.inspector-section { display: flex; flex-direction: column; gap: 6px; }
-.inspector-label { font-size: 12px; font-weight: 700; color: var(--ink-muted); }
-.inspect-card { border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font-size: 12px; background: var(--surface-alt); }
-.live-session-card { cursor: pointer; }
-.live-session-card:hover { border-color: var(--accent, #4f46e5); }
-.inspect-card-head { display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-weight: 600; gap: 6px; }
-.inspect-detail { margin-top: 6px; font-size: 11px; color: var(--ink-muted); }
-.last-ev-line { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
-.kv-grid { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font-size: 12px; }
-.pill-warn { background: #fef3c7; color: #92400e; }
+
+.progress-overview-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--card-shadow);
+}
+.progress-card-title { font-size: 12px; font-weight: 700; color: var(--ink); }
+.progress-row { display: flex; flex-direction: column; gap: 4px; }
+.progress-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-muted); }
+.progress-meta strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.progress-track { height: 7px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.progress-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+.fill-ok { background: var(--ok); }
+.fill-info { background: var(--info); }
+
+.inspector-section { display: flex; flex-direction: column; gap: 8px; }
+.inspector-label { font-size: 12px; font-weight: 700; color: var(--ink); letter-spacing: 0.01em; }
+.label-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+
+.inspect-card {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 12px;
+  background: var(--surface-alt);
+  box-shadow: var(--card-shadow);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.inspect-card.tone-live { border-left-color: var(--ok); }
+.inspect-card.tone-warn { border-left-color: var(--warn); }
+.inspect-card.tone-danger { border-left-color: var(--danger); }
+.inspect-card.tone-info { border-left-color: var(--info); }
+.inspect-card.tone-muted { border-left-color: var(--border-strong); opacity: 0.88; }
+.live-session-card, .clickable-card { cursor: pointer; }
+.live-session-card:hover, .clickable-card:hover { border-color: var(--accent); background: var(--surface); }
+
+.inspect-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  cursor: pointer;
+  font-weight: 600;
+  gap: 8px;
+}
+.card-title-inline { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 13px; color: var(--ink); }
+.model-chip { font-size: 11px; }
+.card-title-clamp {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.rev-tag { color: var(--ink-muted); font-weight: 500; font-size: 12px; }
+.card-head-right { display: flex; gap: 4px; align-items: center; flex-shrink: 0; }
+.inspect-detail {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.doc-row-btn { margin-top: 4px; }
+.last-ev-line {
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+}
+.kv-grid {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  font-size: 12px;
+  color: var(--ink-muted);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+}
+.kv-grid code { justify-self: end; font-weight: 600; }
 </style>

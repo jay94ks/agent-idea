@@ -486,4 +486,215 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     expect(capMiss.ok).toBe(true);
     expect(JSON.parse(capMiss.output).availableIds).toContain('builtin:workspace_exec');
   });
+
+  it('retires obsolete checklists via intake.propose SUPERSEDE / CANCEL / ARCHIVE actions', async () => {
+    const env = setupRuntime('agent-idea-intake-retire');
+    await env.runtime.commitDurableMutation('seed-c1', 'chk-old-1', 'CHECKLIST_COMMITTED', 'conversation', {
+      checklist: {
+        id: 'chk-old-1',
+        subject: 'Legacy 2D board task',
+        reasonId: 'r1',
+        generation: 1,
+        state: 'VERIFY',
+        activeDocumentRef: '.agent-idea/docs/checklists/chk-old-1.md',
+      },
+    });
+    await env.runtime.commitDurableMutation('seed-c2', 'chk-old-2', 'CHECKLIST_COMMITTED', 'conversation', {
+      checklist: {
+        id: 'chk-old-2',
+        subject: 'Old report task',
+        reasonId: 'r2',
+        generation: 1,
+        state: 'VERIFY',
+        activeDocumentRef: '.agent-idea/docs/checklists/chk-old-2.md',
+      },
+    });
+
+    const retireRes = await executeLiveToolCall(
+      {
+        projectId: 'proj-tools',
+        sessionId: 'conv-1',
+        role: 'conversation',
+        workspaceRoot: env.wsRoot,
+        effectiveMode: 'RESTRICTED',
+        runtime: env.runtime,
+        registry: env.registry,
+        skillManager: env.skillManager,
+        clock: env.clock,
+      },
+      {
+        callId: 'ret-1',
+        name: 'intake.propose',
+        argumentsJson: '{}',
+        parsedArguments: {
+          proposal: {
+            clauses: [
+              { action: 'SUPERSEDE', existingChecklistId: 'chk-old-1', subject: 'Legacy 2D board task' },
+              { action: 'ARCHIVE', existingChecklistId: 'chk-old-2', subject: 'Old report task' },
+            ],
+          },
+        },
+      },
+    );
+    expect(retireRes.ok).toBe(true);
+    expect(env.runtime.getState().checklists['chk-old-1']?.state).toBe('CANCELLED');
+    expect(env.runtime.getState().checklists['chk-old-2']?.state).toBe('ARCHIVED');
+  });
+
+  it('transitions VERIFY/EXEC checklists to REFORM when revised via intake.propose REVISE', async () => {
+    const env = setupRuntime('agent-idea-intake-reform');
+    await env.runtime.commitDurableMutation('seed-v1', 'chk-rev-1', 'CHECKLIST_COMMITTED', 'conversation', {
+      checklist: {
+        id: 'chk-rev-1',
+        subject: 'Old 2D board',
+        reasonId: 'r1',
+        generation: 1,
+        state: 'VERIFY',
+        activeDocumentRef: '.agent-idea/docs/checklists/chk-rev-1.md',
+      },
+    });
+    const revRes = await executeLiveToolCall(
+      {
+        projectId: 'proj-tools',
+        sessionId: 'conv-1',
+        role: 'conversation',
+        workspaceRoot: env.wsRoot,
+        effectiveMode: 'RESTRICTED',
+        runtime: env.runtime,
+        registry: env.registry,
+        skillManager: env.skillManager,
+        clock: env.clock,
+      },
+      {
+        callId: 'rev-1',
+        name: 'intake.propose',
+        argumentsJson: '{}',
+        parsedArguments: {
+          proposal: {
+            clauses: [{ action: 'REVISE', checklistId: 'chk-rev-1', subject: 'True real-time 3D walking-character board' }],
+          },
+        },
+      },
+    );
+    expect(revRes.ok).toBe(true);
+    expect(env.runtime.getState().checklists['chk-rev-1']?.state).toBe('REFORM');
+    expect(env.runtime.getState().checklists['chk-rev-1']?.generation).toBe(2);
+    expect(env.runtime.getState().checklists['chk-rev-1']?.subject).toBe('True real-time 3D walking-character board');
+  });
+
+  it('supersedes stale PLANNED and RUNNING milestones on plan.propose and fires onStateChanged', async () => {
+    const env = setupRuntime('agent-idea-ms-supersede');
+    await env.runtime.commitDurableMutation('seed-chk', 'chk-3d', 'CHECKLIST_COMMITTED', 'conversation', {
+      checklist: {
+        id: 'chk-3d',
+        subject: '3D game board',
+        reasonId: 'r1',
+        generation: 1,
+        state: 'NEW',
+        activeDocumentRef: '.agent-idea/docs/checklists/chk-3d.md',
+      },
+    });
+    await env.runtime.commitDurableMutation('seed-m1', 'ms-old-plan', 'MILESTONE_UPSERTED', 'coordinator', {
+      milestone: {
+        id: 'ms-old-plan',
+        title: 'Old planned',
+        description: '',
+        revision: 1,
+        state: 'PLANNED',
+        dependencyIds: [],
+        acceptanceCriteria: [],
+        targetChecklistGenerations: { 'chk-3d': 1 },
+      },
+    });
+    await env.runtime.commitDurableMutation('seed-m2', 'ms-old-run', 'MILESTONE_UPSERTED', 'coordinator', {
+      milestone: {
+        id: 'ms-old-run',
+        title: 'Old orphaned running',
+        description: '',
+        revision: 1,
+        state: 'RUNNING',
+        dependencyIds: [],
+        acceptanceCriteria: [],
+        targetChecklistGenerations: { 'chk-3d': 1 },
+      },
+    });
+
+    const reasons: string[] = [];
+    const planRes = await executeLiveToolCall(
+      {
+        projectId: 'proj-tools',
+        sessionId: 'coord-1',
+        role: 'coordinator',
+        workspaceRoot: env.wsRoot,
+        effectiveMode: 'RESTRICTED',
+        runtime: env.runtime,
+        registry: env.registry,
+        skillManager: env.skillManager,
+        clock: env.clock,
+        onStateChanged: (r) => reasons.push(r),
+      },
+      {
+        callId: 'plan-new',
+        name: 'plan.propose',
+        argumentsJson: '{}',
+        parsedArguments: {
+          proposal: {
+            milestones: [
+              {
+                id: 'ms-new-3d',
+                title: 'New 3D implementation',
+                checklistIds: ['chk-3d'],
+                dependencyIds: [],
+                acceptanceCriteria: ['True 3D canvas renders'],
+              },
+            ],
+          },
+        },
+      },
+    );
+    expect(planRes.ok).toBe(true);
+    expect(env.runtime.getState().milestones['ms-old-plan']?.state).toBe('SUPERSEDED');
+    expect(env.runtime.getState().milestones['ms-old-run']?.state).toBe('SUPERSEDED');
+    expect(env.runtime.getState().milestones['ms-new-3d']?.state).toBe('PLANNED');
+    expect(reasons).toContain('MILESTONE_PLANNED');
+  });
+
+  it('recovers orphaned RUNNING and VERIFYING milestones on PROJECT_REOPEN', async () => {
+    const appDataRoot = makeTempDir('agent-idea-orphan-ms-data-');
+    const projDir = makeTempDir('agent-idea-orphan-ms-proj-');
+    const h1 = new BackendIpcHandler(appDataRoot);
+    const open = await h1.handle({
+      id: 'op-1',
+      type: 'PROJECT_OPEN_FOLDER',
+      projectId: 'proj-orphan',
+      name: 'orphan-demo',
+      targetDir: projDir,
+    });
+    expect(open.ok).toBe(true);
+    // Inject orphaned RUNNING milestone into runtime state directly via store/internal entry
+    const rtEntry = (h1 as unknown as { runtimes: Map<string, { runtime: { commitDurableMutation: (...a: unknown[]) => Promise<void> } }> }).runtimes.get('proj-orphan');
+    await rtEntry!.runtime.commitDurableMutation('seed-orph', 'ms-orph-1', 'MILESTONE_UPSERTED', 'controller', {
+      milestone: {
+        id: 'ms-orph-1',
+        title: 'Interrupted task',
+        description: '',
+        revision: 1,
+        state: 'RUNNING',
+        dependencyIds: [],
+        acceptanceCriteria: [],
+        targetChecklistGenerations: {},
+      },
+    });
+    h1.shutdown();
+
+    const h2 = new BackendIpcHandler(appDataRoot);
+    const reopen = await h2.handle({ id: 're-1', type: 'PROJECT_REOPEN', projectId: 'proj-orphan' });
+    expect(reopen.ok).toBe(true);
+    const snap = await h2.handle({ id: 'sn-1', type: 'STATUS_SNAPSHOT', projectId: 'proj-orphan' });
+    const msList = ((snap.data as { milestones?: Array<{ id: string; state: string; reviewVerdict?: string }> }).milestones) ?? [];
+    const recovered = msList.find((m) => m.id === 'ms-orph-1');
+    expect(recovered?.state).toBe('FAILED');
+    expect(recovered?.reviewVerdict).toBe('STALE');
+    h2.shutdown();
+  });
 });

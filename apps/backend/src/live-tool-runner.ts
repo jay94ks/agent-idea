@@ -12,10 +12,15 @@ import {
   runFirmwareInQemuSandbox,
 } from '@agent-idea/workspace';
 import {
+  type ArtifactVerifyCheck,
   type BrowserVerifyAssertion,
+  type CliVerifyCheck,
   type DeliverableVerificationResult,
+  type EmulatorVerifyCheck,
   type HostBrowserVerifyFn,
   type InteractiveUiWidget,
+  type ServiceVerifyCheck,
+  type VerificationProfileKind,
   discoverDeliverables,
   normalizeInteractiveWidget,
   verifyDeliverable,
@@ -63,6 +68,7 @@ export interface LiveToolRunnerContext {
   onReportSubmitted?: (report: { kind: string; summary: string; checklistIds?: string[]; verdict?: string }) => void;
   onUiWidget?: (widget: InteractiveUiWidget) => void;
   onDeliverableVerified?: (result: DeliverableVerificationResult) => void;
+  onStateChanged?: (reason: string) => void;
   hostBrowserVerify?: HostBrowserVerifyFn;
 }
 
@@ -279,8 +285,34 @@ export async function executeLiveToolCall(
         action?: string,
       ) => {
         const existing = existingId ? ctx.runtime.getState().checklists[existingId] : undefined;
-        if (existing && (action === 'REVISE' || existingId)) {
+        const normalizedAction = (action ?? '').toUpperCase();
+        if (
+          existing &&
+          (normalizedAction === 'CANCEL' || normalizedAction === 'SUPERSEDE' || normalizedAction === 'ARCHIVE')
+        ) {
+          const nextState = normalizedAction === 'ARCHIVE' ? 'ARCHIVED' : 'CANCELLED';
+          await ctx.runtime.commitDurableMutation(
+            `retire-${existing.id}-${nextState.toLowerCase()}-${ctx.clock.now()}`,
+            existing.id,
+            'CHECKLIST_COMMITTED',
+            'conversation',
+            {
+              checklist: {
+                ...existing,
+                state: nextState,
+              },
+            },
+          );
+          ctx.onChecklistChanged?.(existing.id, existing.generation, existing.subject);
+          revisedIds.push(existing.id);
+          return;
+        }
+        if (existing && (normalizedAction === 'REVISE' || existingId)) {
           const nextGen = existing.generation + 1;
+          const nextState =
+            existing.state === 'DONE' || existing.state === 'VERIFY' || existing.state === 'EXEC'
+              ? 'REFORM'
+              : existing.state;
           await ctx.runtime.commitDurableMutation(
             `revise-${existing.id}-g${nextGen}-${ctx.clock.now()}`,
             existing.id,
@@ -289,7 +321,7 @@ export async function executeLiveToolCall(
             {
               checklistId: existing.id,
               generation: nextGen,
-              state: existing.state === 'DONE' ? 'REFORM' : existing.state,
+              state: nextState,
             },
           );
           if (subj && subj !== existing.subject) {
@@ -303,7 +335,7 @@ export async function executeLiveToolCall(
                   ...existing,
                   subject: subj,
                   generation: nextGen,
-                  state: existing.state === 'DONE' ? 'REFORM' : existing.state,
+                  state: nextState,
                 },
               },
             );
@@ -364,9 +396,13 @@ export async function executeLiveToolCall(
           const targetId =
             typeof item.checklistId === 'string'
               ? item.checklistId
-              : typeof item.id === 'string' && item.id.startsWith('chk-')
-                ? item.id
-                : undefined;
+              : typeof item.existingChecklistId === 'string'
+                ? item.existingChecklistId
+                : typeof item.targetChecklistId === 'string'
+                  ? item.targetChecklistId
+                  : typeof item.id === 'string' && item.id.startsWith('chk-')
+                    ? item.id
+                    : undefined;
           const action = typeof item.action === 'string' ? item.action.toUpperCase() : undefined;
           const subj = extractClauseSubject(item, Boolean(targetId && action === 'REVISE'));
           await upsertOrReviseChecklist(subj, i + 1, targetId, action);
@@ -378,6 +414,7 @@ export async function executeLiveToolCall(
         await upsertOrReviseChecklist(subj, 1, targetId, action);
       }
 
+      ctx.onStateChanged?.('CHECKLIST_UPDATED');
       return {
         ok: true,
         output: JSON.stringify({ admitted: true, checklistIds: committedIds, revisedChecklistIds: revisedIds }),
@@ -552,10 +589,12 @@ export async function executeLiveToolCall(
         }
         planned.push({ id: msId, title, description, checklistIds });
       }
-      // Automatically supersede obsolete BLOCKED/FAILED milestones replaced by this new plan
+      // Automatically supersede obsolete non-terminal milestones replaced by this new plan
       for (const existingMs of Object.values(ctx.runtime.getState().milestones)) {
         if (proposedIds.has(existingMs.id)) continue;
-        if (existingMs.state !== 'BLOCKED' && existingMs.state !== 'FAILED') continue;
+        if (existingMs.state === 'SUCCEEDED' || existingMs.state === 'SUPERSEDED' || existingMs.state === 'CANCELLED') {
+          continue;
+        }
         const genKeys = Object.keys(existingMs.targetChecklistGenerations ?? {});
         const overlaps = genKeys.length === 0 || genKeys.some((k) => touchedChecklistIds.has(k));
         if (overlaps) {
@@ -569,6 +608,7 @@ export async function executeLiveToolCall(
         }
       }
       ctx.onPlanProposed?.(planned);
+      ctx.onStateChanged?.('MILESTONE_PLANNED');
       return {
         ok: true,
         output: JSON.stringify({ accepted: true, milestones: planned }),
@@ -643,11 +683,16 @@ export async function executeLiveToolCall(
     }
 
     if (call.name === 'deliverable.inspect') {
-      const discovery = discoverDeliverables(ctx.workspaceRoot);
+      const discovery = discoverDeliverables(ctx.workspaceRoot, {
+        executionMode: ctx.effectiveMode,
+        sandboxBackend: ctx.sandboxBackend,
+        allowNetwork: ctx.sandboxAllowNetwork ?? false,
+        browserVerifyAvailable: Boolean(ctx.hostBrowserVerify),
+      });
       return {
         ok: true,
         output: JSON.stringify(discovery),
-        summary: `Discovered ${discovery.entries.length} HTML entr(ies), ${discovery.testFiles.length} test file(s)`,
+        summary: `Profile=${discovery.primaryProfile} (${discovery.targets.length} target(s), ${discovery.testFiles.length} test file(s))`,
       };
     }
 
@@ -656,11 +701,19 @@ export async function executeLiveToolCall(
         gw,
         ctx.workspaceRoot,
         {
+          profile: typeof args.profile === 'string' ? (args.profile as VerificationProfileKind) : undefined,
           entryPath: typeof args.entryPath === 'string' ? args.entryPath : undefined,
+          buildCommand: typeof args.buildCommand === 'string' ? args.buildCommand : undefined,
+          lintCommand: typeof args.lintCommand === 'string' ? args.lintCommand : undefined,
           testCommand: typeof args.testCommand === 'string' ? args.testCommand : undefined,
           runTests: typeof args.runTests === 'boolean' ? args.runTests : true,
           captureScreenshot: typeof args.captureScreenshot === 'boolean' ? args.captureScreenshot : true,
           assertions: Array.isArray(args.assertions) ? (args.assertions as BrowserVerifyAssertion[]) : undefined,
+          artifactChecks: Array.isArray(args.artifactChecks) ? (args.artifactChecks as ArtifactVerifyCheck[]) : undefined,
+          cliChecks: Array.isArray(args.cliChecks) ? (args.cliChecks as CliVerifyCheck[]) : undefined,
+          serviceCheck: args.serviceCheck && typeof args.serviceCheck === 'object' ? (args.serviceCheck as ServiceVerifyCheck) : undefined,
+          emulatorCheck: args.emulatorCheck && typeof args.emulatorCheck === 'object' ? (args.emulatorCheck as EmulatorVerifyCheck) : undefined,
+          timeoutMs: typeof args.timeoutMs === 'number' ? args.timeoutMs : undefined,
         },
         {
           effectiveMode: ctx.effectiveMode,
@@ -678,7 +731,7 @@ export async function executeLiveToolCall(
           // Keep raw PNG data out of model tool output context
           screenshotDataUrl: result.screenshotPath ? `[saved to ${result.screenshotPath}]` : undefined,
         }),
-        summary: `Deliverable verify ${result.overallStatus}${result.entryPath ? ` (${result.entryPath})` : ''}`,
+        summary: `Deliverable verify ${result.overallStatus} [${result.profile ?? 'auto'}]${result.entryPath ? ` (${result.entryPath})` : ''}`,
       };
     }
 
@@ -752,6 +805,7 @@ export async function executeLiveToolCall(
         }
       }
       ctx.onReportSubmitted?.({ kind, summary, checklistIds, verdict });
+      ctx.onStateChanged?.('REPORT_SUBMITTED');
       return {
         ok: true,
         output: JSON.stringify({ published: true, kind, verdict, checklistIds }),

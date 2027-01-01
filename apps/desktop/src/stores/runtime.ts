@@ -9,8 +9,10 @@ import type {
   ChatItem,
   ChatStepSummary,
   ChecklistInspectItem,
+  DeliverableAssetPreview,
   DeliverableDiscoveryResult,
   DeliverableVerificationResult,
+  VerificationProfileKind,
   DetailTabKind,
   EmulatorCapabilitiesState,
   EmulatorConfigState,
@@ -45,6 +47,36 @@ type BridgeCommand = (req: { id: string; type: string; [k: string]: unknown }) =
   data?: unknown;
   error?: string;
 }>;
+
+function dedupeChatMessages(messages: ChatItem[]): ChatItem[] {
+  const out: ChatItem[] = [];
+  const seenIds = new Set<string>();
+  for (const msg of messages) {
+    if (!msg) continue;
+    if (seenIds.has(msg.id)) continue;
+    const prev = out[out.length - 1];
+    const isNearDuplicate =
+      prev &&
+      prev.role === msg.role &&
+      prev.text.trim() === (msg.text ?? '').trim() &&
+      Math.abs((msg.timestamp ?? 0) - (prev.timestamp ?? 0)) < 15_000;
+    if (isNearDuplicate) {
+      // Keep the richer message (prefer one with steps, uiWidgets, or artifactRefs)
+      const prevScore =
+        (prev.steps?.length ?? 0) + (prev.uiWidgets?.length ?? 0) + (prev.artifactRefs?.length ?? 0);
+      const curScore =
+        (msg.steps?.length ?? 0) + (msg.uiWidgets?.length ?? 0) + (msg.artifactRefs?.length ?? 0);
+      if (curScore > prevScore || (!prev.id.startsWith('fd-') && msg.id.startsWith('fd-'))) {
+        seenIds.add(msg.id);
+        out[out.length - 1] = msg;
+      }
+      continue;
+    }
+    seenIds.add(msg.id);
+    out.push(msg);
+  }
+  return out;
+}
 
 function getBridgeApi():
   | {
@@ -155,6 +187,7 @@ export const useRuntimeStore = defineStore('runtime', {
     deliverableDiscovery: null as DeliverableDiscoveryResult | null,
     previewEntryPath: '' as string,
     previewHtml: '' as string,
+    previewAsset: null as DeliverableAssetPreview | null,
     previewConsoleLogs: [] as Array<{ level: 'warn' | 'error'; message: string; timestamp: number }>,
     verifyingDeliverable: false,
     pipelineRunning: false,
@@ -557,7 +590,7 @@ export const useRuntimeStore = defineStore('runtime', {
           };
           const proj = this.projects[projectId]!;
           if (d.sessions) proj.sessions = d.sessions;
-          if (d.messages && d.messages.length > 0) proj.messages = d.messages;
+          if (d.messages && d.messages.length > 0) proj.messages = dedupeChatMessages(d.messages);
           if (d.uiLayout?.mdiGroups && d.uiLayout.mdiGroups.length > 0) {
             proj.mdiGroups = d.uiLayout.mdiGroups;
           }
@@ -634,8 +667,22 @@ export const useRuntimeStore = defineStore('runtime', {
           screenshotDataUrl: v.screenshotDataUrl ?? existingMap.get(v.id),
         }));
       }
-      if (Array.isArray(snap.messages) && snap.messages.length >= proj.messages.length) {
-        proj.messages = snap.messages;
+      if (Array.isArray(snap.messages)) {
+        const nextMessages = [...snap.messages];
+        if (this.sendingChat) {
+          const inflight = proj.messages.filter(
+            (m) =>
+              m.id.startsWith('optimistic-u-') &&
+              !nextMessages.some(
+                (sm) =>
+                  sm.role === 'user' &&
+                  sm.text.trim() === m.text.trim() &&
+                  Math.abs((sm.timestamp ?? 0) - (m.timestamp ?? 0)) < 15_000,
+              ),
+          );
+          nextMessages.push(...inflight);
+        }
+        proj.messages = dedupeChatMessages(nextMessages);
       }
       if (snap.executionMode) proj.executionMode = snap.executionMode;
       if (typeof snap.stopped === 'boolean') proj.stopped = snap.stopped;
@@ -718,7 +765,7 @@ export const useRuntimeStore = defineStore('runtime', {
       if (!proj || (!text.trim() && attachments.length === 0)) return;
       const replyRef = this.replyToReportId ?? undefined;
       proj.messages.push({
-        id: `m-${Date.now()}`,
+        id: `optimistic-u-${Date.now()}`,
         role: 'user',
         text: replyRef ? `[Reply to ${replyRef}] ${text}` : text,
         attachments: attachments.length > 0 ? [...attachments] : undefined,
@@ -745,19 +792,36 @@ export const useRuntimeStore = defineStore('runtime', {
         });
         if (res.ok && res.data) {
           const d = res.data as {
+            assistantMessageId?: string;
             replyText?: string;
             steps?: ChatStepSummary[];
+            uiWidgets?: InteractiveUiWidget[];
+            messages?: ChatItem[];
             sessions?: SessionTimelineEntry[];
           };
           if (d.sessions) proj.sessions = d.sessions;
-          if (d.replyText) {
-            proj.messages.push({
-              id: `fd-${Date.now()}`,
-              role: 'assistant',
-              text: d.replyText,
-              steps: d.steps,
-              timestamp: Date.now(),
-            });
+          if (Array.isArray(d.messages) && d.messages.length > 0) {
+            proj.messages = dedupeChatMessages(d.messages);
+          } else if (d.replyText) {
+            const exists =
+              (d.assistantMessageId && proj.messages.some((m) => m.id === d.assistantMessageId)) ||
+              proj.messages.some(
+                (m) =>
+                  m.role === 'assistant' &&
+                  m.text.trim() === d.replyText!.trim() &&
+                  Math.abs(Date.now() - (m.timestamp ?? 0)) < 15_000,
+              );
+            if (!exists) {
+              proj.messages.push({
+                id: d.assistantMessageId ?? `fd-${Date.now()}`,
+                role: 'assistant',
+                text: d.replyText,
+                steps: d.steps,
+                uiWidgets: d.uiWidgets,
+                timestamp: Date.now(),
+              });
+            }
+            proj.messages = dedupeChatMessages(proj.messages);
           }
           await this.refreshProjectInspector(proj.projectId);
           if ((res.data as { pipelineRunning?: boolean }).pipelineRunning) {
@@ -1121,6 +1185,13 @@ export const useRuntimeStore = defineStore('runtime', {
           packageScripts: d.packageScripts ?? {},
           suggestedEntry: d.suggestedEntry,
           suggestedTestCommand: d.suggestedTestCommand,
+          suggestedBuildCommand: d.suggestedBuildCommand,
+          suggestedLintCommand: d.suggestedLintCommand,
+          primaryProfile: d.primaryProfile,
+          detectedProfiles: d.detectedProfiles,
+          targets: d.targets,
+          recommendedChecks: d.recommendedChecks,
+          environment: d.environment,
           totalFiles: d.totalFiles ?? 0,
         };
         const proj = this.projects[projectId];
@@ -1156,17 +1227,46 @@ export const useRuntimeStore = defineStore('runtime', {
     async loadDeliverablePreview(entryPath?: string) {
       const bdl = await this.fetchDeliverableBundle(entryPath);
       if (bdl) {
+        this.previewAsset = null;
         this.previewEntryPath = bdl.entryPath;
         this.previewHtml = bdl.bundledHtml;
       }
     },
 
+    async loadDeliverableAssetPreview(relPath: string): Promise<DeliverableAssetPreview | null> {
+      const proj = this.currentProject;
+      const send = getBridgeApi()?.sendCommand;
+      if (!proj || !send || !relPath) return null;
+      const res = await send({
+        id: `dlv-ast-${Date.now()}`,
+        type: 'DELIVERABLE_ASSET_PREVIEW',
+        projectId: proj.projectId,
+        path: relPath,
+      });
+      if (res.ok && res.data) {
+        const asset = res.data as DeliverableAssetPreview;
+        this.previewHtml = '';
+        this.previewEntryPath = asset.path;
+        this.previewAsset = asset;
+        return asset;
+      }
+      return null;
+    },
+
     async verifyDeliverable(options: {
+      profile?: VerificationProfileKind;
       entryPath?: string;
+      buildCommand?: string;
+      lintCommand?: string;
       testCommand?: string;
       runTests?: boolean;
       captureScreenshot?: boolean;
+      timeoutMs?: number;
       assertions?: Array<{ label?: string; selector?: string; click?: boolean; expectExists?: boolean; expectText?: string }>;
+      artifactChecks?: unknown[];
+      cliChecks?: unknown[];
+      serviceCheck?: Record<string, unknown>;
+      emulatorCheck?: Record<string, unknown>;
     } = {}): Promise<DeliverableVerificationResult | null> {
       const proj = this.currentProject;
       const send = getBridgeApi()?.sendCommand;
@@ -1177,11 +1277,19 @@ export const useRuntimeStore = defineStore('runtime', {
           id: `dlv-ver-${Date.now()}`,
           type: 'DELIVERABLE_VERIFY',
           projectId: proj.projectId,
+          profile: options.profile,
           entryPath: options.entryPath,
+          buildCommand: options.buildCommand,
+          lintCommand: options.lintCommand,
           testCommand: options.testCommand,
           runTests: options.runTests ?? true,
           captureScreenshot: options.captureScreenshot ?? true,
+          timeoutMs: options.timeoutMs,
           assertions: options.assertions,
+          artifactChecks: options.artifactChecks,
+          cliChecks: options.cliChecks,
+          serviceCheck: options.serviceCheck,
+          emulatorCheck: options.emulatorCheck,
         });
         if (res.ok && res.data) {
           const result = res.data as DeliverableVerificationResult;

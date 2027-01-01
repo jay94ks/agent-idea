@@ -4,6 +4,7 @@ import { useI18n } from '../i18n';
 import { type ChatAttachment, type ChatItem, type InteractiveUiWidget, useRuntimeStore } from '../stores/runtime';
 import { extractInlineWidgets } from '../utils/interactive-widgets';
 import InteractiveWidgetCard from './InteractiveWidgetCard.vue';
+import MarkdownContent from './MarkdownContent.vue';
 
 const props = defineProps<{
   compact?: boolean;
@@ -28,24 +29,11 @@ function insertSlashCommand(cmd: string) {
   showSlashMenu.value = false;
 }
 
-function renderMarkdownSafe(raw: string): string {
-  const escaped = raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-  return escaped
-    .replace(/```([\s\S]*?)```/g, '<pre class="md-pre"><code>$1</code></pre>')
-    .replace(/`([^`]+)`/g, '<code class="md-code">$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/^- (.+)$/gm, '<div class="md-li">• $1</div>')
-    .replace(/\n/g, '<br/>');
-}
-
-function getParsedMessage(m: ChatItem): { html: string; widgets: InteractiveUiWidget[] } {
+function getParsedMessage(m: ChatItem): { cleanText: string; widgets: InteractiveUiWidget[] } {
   const { cleanText, inlineWidgets } = extractInlineWidgets(m.text, m.id);
   const widgets = [...inlineWidgets, ...(m.uiWidgets ?? [])];
   return {
-    html: cleanText ? renderMarkdownSafe(cleanText) : '',
+    cleanText,
     widgets,
   };
 }
@@ -174,7 +162,10 @@ function onComposerKeydown(e: KeyboardEvent) {
                 </div>
               </div>
 
-              <div v-if="getParsedMessage(m).html" class="assistant-prose" v-html="getParsedMessage(m).html"></div>
+              <MarkdownContent
+                v-if="getParsedMessage(m).cleanText"
+                :content="getParsedMessage(m).cleanText"
+              />
 
               <div v-if="getParsedMessage(m).widgets.length > 0" class="message-widgets">
                 <InteractiveWidgetCard

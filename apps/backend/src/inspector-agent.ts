@@ -510,7 +510,7 @@ export async function runInspectorChatTurn(ctx: InspectorAgentContext): Promise<
       body: [
         '- Always inspect concrete runtime data via your `inspect.*` tools before drawing conclusions.',
         '- Cite exact sessionIds, event seq numbers, milestone IDs, checklist IDs, cache metrics, and file paths.',
-        '- End with concise actionable recommendations (prefixed clearly) that the user can forward to the Coordinator.',
+        '- Format your diagnostic reply in clean GitHub-Flavored Markdown (clear `##`/`###` headings, GFM summary tables for metrics/anomalies, inline code for identifiers/paths, and bulleted actionable recommendations ready to forward to the Coordinator).',
       ].join('\n'),
     },
   ]);
@@ -520,43 +520,55 @@ export async function runInspectorChatTurn(ctx: InspectorAgentContext): Promise<
   if (!ctx.openAiApiKey) {
     const lines: string[] = [];
     if (ctx.reportLanguage === 'ko') {
-      lines.push(`**런타임 진단 요약 (읽기 전용 오프라인 분석)**`);
-      lines.push(`- 세션 현황: 총 ${health.totalSessions}개 (실행 중 ${health.runningCount}, 웜 대기 ${health.warmIdleCount}, 보관 ${health.archivedCount})`);
-      lines.push(`- 프롬프트 캐시 적중률: **${health.avgCacheHitPct}%** (${health.totalCachedTokens.toLocaleString()} / ${health.totalInputTokens.toLocaleString()} tok)`);
-      lines.push(`- 열린 체크리스트: ${health.openChecklists}개 · 차단 마일스톤: ${health.blockedMilestones.join(', ') || '없음'} · 실패 마일스톤: ${health.failedMilestones.join(', ') || '없음'}`);
+      lines.push(`### 런타임 진단 요약 (읽기 전용 오프라인 분석)`);
+      lines.push('');
+      lines.push('| 항목 | 수치 / 상태 |');
+      lines.push('|---|---|');
+      lines.push(`| 세션 현황 | 총 **${health.totalSessions}**개 (실행 중 ${health.runningCount}, 웜 대기 ${health.warmIdleCount}, 보관 ${health.archivedCount}) |`);
+      lines.push(`| 프롬프트 캐시 적중률 | **${health.avgCacheHitPct}%** (\`${health.totalCachedTokens.toLocaleString()} / ${health.totalInputTokens.toLocaleString()}\` tok) |`);
+      lines.push(`| 열린 체크리스트 | **${health.openChecklists}**개 |`);
+      lines.push(`| 차단 / 실패 마일스톤 | ${health.blockedMilestones.join(', ') || '없음'} / ${health.failedMilestones.join(', ') || '없음'} |`);
       if (health.anomalies.length > 0) {
-        lines.push(`\n**감지된 이상 징후 (${health.anomalies.length}건)**`);
+        lines.push(`\n#### 감지된 이상 징후 (${health.anomalies.length}건)`);
+        lines.push('| 심각도 | 코드 | 설명 |');
+        lines.push('|---|---|---|');
         for (const a of health.anomalies) {
-          lines.push(`- [${a.severity.toUpperCase()}] \`${a.code}\`: ${a.message}`);
+          lines.push(`| **${a.severity.toUpperCase()}** | \`${a.code}\` | ${a.message} |`);
         }
       }
       if (health.recentToolErrors.length > 0) {
-        lines.push(`\n**최근 오류/차단 이벤트**`);
+        lines.push(`\n#### 최근 오류 / 차단 이벤트`);
         for (const e of health.recentToolErrors.slice(0, 5)) {
-          lines.push(`- \`${e.sessionId}#${e.seq}\` ${e.title}: ${e.summary}`);
+          lines.push(`- \`${e.sessionId}#${e.seq}\` **${e.title}**: ${e.summary}`);
         }
       }
-      lines.push(`\n**권장 조치 (코디네이터 전달 가능):**`);
+      lines.push(`\n#### 권장 조치 (코디네이터 전달 가능)`);
       lines.push(
         health.blockedMilestones.length > 0
-          ? `- 차단된 마일스톤(${health.blockedMilestones.join(', ')})을 새 실행 계획으로 대체하거나 의존성을 해소하세요.`
+          ? `- 차단된 마일스톤(\`${health.blockedMilestones.join(', ')}\`)을 새 실행 계획으로 대체하거나 의존성을 해소하세요.`
           : `- 현재 치명적 차단 마일스톤은 없습니다. 필요 시 코디네이터에 점검 결과를 전달하세요.`,
       );
     } else {
-      lines.push(`**Runtime Diagnostic Summary (Read-Only Deterministic Mode)**`);
-      lines.push(`- Sessions: ${health.totalSessions} total (${health.runningCount} running, ${health.warmIdleCount} warm idle, ${health.archivedCount} archived)`);
-      lines.push(`- Avg Prompt Cache Hit Rate: **${health.avgCacheHitPct}%** (${health.totalCachedTokens.toLocaleString()} / ${health.totalInputTokens.toLocaleString()} tok)`);
-      lines.push(`- Open Checklists: ${health.openChecklists} · Blocked Milestones: ${health.blockedMilestones.join(', ') || 'none'} · Failed: ${health.failedMilestones.join(', ') || 'none'}`);
+      lines.push(`### Runtime Diagnostic Summary (Read-Only Deterministic Mode)`);
+      lines.push('');
+      lines.push('| Metric | Value |');
+      lines.push('|---|---|');
+      lines.push(`| Sessions | **${health.totalSessions}** total (${health.runningCount} running, ${health.warmIdleCount} warm idle, ${health.archivedCount} archived) |`);
+      lines.push(`| Avg Prompt Cache Hit Rate | **${health.avgCacheHitPct}%** (\`${health.totalCachedTokens.toLocaleString()} / ${health.totalInputTokens.toLocaleString()}\` tok) |`);
+      lines.push(`| Open Checklists | **${health.openChecklists}** |`);
+      lines.push(`| Blocked / Failed Milestones | ${health.blockedMilestones.join(', ') || 'none'} / ${health.failedMilestones.join(', ') || 'none'} |`);
       if (health.anomalies.length > 0) {
-        lines.push(`\n**Detected Anomalies (${health.anomalies.length})**`);
+        lines.push(`\n#### Detected Anomalies (${health.anomalies.length})`);
+        lines.push('| Severity | Code | Message |');
+        lines.push('|---|---|---|');
         for (const a of health.anomalies) {
-          lines.push(`- [${a.severity.toUpperCase()}] \`${a.code}\`: ${a.message}`);
+          lines.push(`| **${a.severity.toUpperCase()}** | \`${a.code}\` | ${a.message} |`);
         }
       }
       if (health.recentToolErrors.length > 0) {
-        lines.push(`\n**Recent Error / Blocked Events**`);
+        lines.push(`\n#### Recent Error / Blocked Events`);
         for (const e of health.recentToolErrors.slice(0, 5)) {
-          lines.push(`- \`${e.sessionId}#${e.seq}\` ${e.title}: ${e.summary}`);
+          lines.push(`- \`${e.sessionId}#${e.seq}\` **${e.title}**: ${e.summary}`);
         }
       }
     }

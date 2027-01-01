@@ -78,6 +78,9 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
                       lastEvent: s.events[s.events.length - 1],
                     })),
                     checklists: cur.checklists,
+                    milestones: cur.milestones,
+                    pipelineRunning: store.pipelineRunning,
+                    deliverableVerificationsCount: cur.deliverableVerifications.length,
                     mdiGroups: cur.mdiGroups,
                     settingsOverride: cur.settingsOverride,
                   }
@@ -208,11 +211,18 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
         }
         case 'VERIFY_DELIVERABLE': {
           const res = await store.verifyDeliverable({
+            profile: p.profile ? (String(p.profile) as 'web' | 'cli' | 'api-service' | 'library' | 'desktop-gui' | 'firmware-os' | 'data-ml' | 'docs-assets') : undefined,
             entryPath: p.entryPath ? String(p.entryPath) : undefined,
+            buildCommand: p.buildCommand ? String(p.buildCommand) : undefined,
+            lintCommand: p.lintCommand ? String(p.lintCommand) : undefined,
             testCommand: p.testCommand ? String(p.testCommand) : undefined,
             runTests: typeof p.runTests === 'boolean' ? p.runTests : true,
             captureScreenshot: typeof p.captureScreenshot === 'boolean' ? p.captureScreenshot : true,
             assertions: Array.isArray(p.assertions) ? (p.assertions as Array<{ label?: string; selector?: string; click?: boolean; expectExists?: boolean; expectText?: string }>) : undefined,
+            artifactChecks: Array.isArray(p.artifactChecks) ? p.artifactChecks : undefined,
+            cliChecks: Array.isArray(p.cliChecks) ? p.cliChecks : undefined,
+            serviceCheck: p.serviceCheck && typeof p.serviceCheck === 'object' ? (p.serviceCheck as Record<string, unknown>) : undefined,
+            emulatorCheck: p.emulatorCheck && typeof p.emulatorCheck === 'object' ? (p.emulatorCheck as Record<string, unknown>) : undefined,
           });
           reply({
             ok: Boolean(res),

@@ -15,6 +15,43 @@ export type CanonicalToolProfileId =
   | 'reviewer-readonly'
   | 'reporter-readonly';
 
+const DELIVERABLE_INSPECT_TOOL: ToolDefinition = {
+  type: 'function',
+  name: 'deliverable.inspect',
+  description:
+    'Discover project verification profile(s) (web, cli, api-service, library, desktop-gui, firmware-os, data-ml, docs-assets), targets, test files, package/build manifests, suggested build/lint/test commands, and available sandbox toolchains.',
+  parameters: { type: 'object', properties: {}, additionalProperties: false },
+};
+
+const DELIVERABLE_VERIFY_TOOL: ToolDefinition = {
+  type: 'function',
+  name: 'deliverable.verify',
+  description:
+    'Run multi-domain deliverable verification: zero-execution static/format/magic-byte/link artifactChecks (works in RESTRICTED and TRUSTED modes), sandboxed buildCommand/lintCommand/testCommand, behavioral cliChecks (stdin, exit code, stdout/stderr, JSONPath, created files), ephemeral in-sandbox HTTP serviceCheck, QEMU emulatorCheck, and headless Chromium DOM assertions/screenshots for Web entries.',
+  parameters: {
+    type: 'object',
+    properties: {
+      profile: {
+        type: 'string',
+        enum: ['web', 'cli', 'api-service', 'library', 'desktop-gui', 'firmware-os', 'data-ml', 'docs-assets'],
+      },
+      entryPath: { type: 'string' },
+      buildCommand: { type: 'string' },
+      lintCommand: { type: 'string' },
+      testCommand: { type: 'string' },
+      runTests: { type: 'boolean' },
+      captureScreenshot: { type: 'boolean' },
+      timeoutMs: { type: 'number' },
+      assertions: { type: 'array', items: { type: 'object' } },
+      artifactChecks: { type: 'array', items: { type: 'object' } },
+      cliChecks: { type: 'array', items: { type: 'object' } },
+      serviceCheck: { type: 'object' },
+      emulatorCheck: { type: 'object' },
+    },
+    additionalProperties: false,
+  },
+};
+
 const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> = {
   'frontdesk-intake': [
     {
@@ -144,12 +181,7 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
       description: 'Intentionally search authorized experiential memory entries for this role',
       parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
     },
-    {
-      type: 'function',
-      name: 'deliverable.inspect',
-      description: 'Discover HTML deliverable entry points, test files, and package scripts in the project workspace',
-      parameters: { type: 'object', properties: {}, additionalProperties: false },
-    },
+    DELIVERABLE_INSPECT_TOOL,
     {
       type: 'function',
       name: 'sessions.list_relevant',
@@ -228,28 +260,8 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
       description: 'Intentionally search authorized experiential memory entries for this role',
       parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
     },
-    {
-      type: 'function',
-      name: 'deliverable.inspect',
-      description: 'Discover HTML deliverable entry points, test files, and package scripts in the project workspace',
-      parameters: { type: 'object', properties: {}, additionalProperties: false },
-    },
-    {
-      type: 'function',
-      name: 'deliverable.verify',
-      description: 'Verify deliverable bundle assets/JS syntax, optionally run tests (in TRUSTED_HOST_EXECUTION), and inspect rendered DOM/errors/screenshot in a sandboxed headless browser',
-      parameters: {
-        type: 'object',
-        properties: {
-          entryPath: { type: 'string' },
-          testCommand: { type: 'string' },
-          runTests: { type: 'boolean' },
-          captureScreenshot: { type: 'boolean' },
-          assertions: { type: 'array', items: { type: 'object' } },
-        },
-        additionalProperties: false,
-      },
-    },
+    DELIVERABLE_INSPECT_TOOL,
+    DELIVERABLE_VERIFY_TOOL,
     {
       type: 'function',
       name: 'execution.checkpoint',
@@ -309,28 +321,8 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
       description: 'Read an artifact or file in the isolated review workspace',
       parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
     },
-    {
-      type: 'function',
-      name: 'deliverable.inspect',
-      description: 'Discover HTML deliverable entry points, test files, and package scripts in the project workspace',
-      parameters: { type: 'object', properties: {}, additionalProperties: false },
-    },
-    {
-      type: 'function',
-      name: 'deliverable.verify',
-      description: 'Verify deliverable bundle assets/JS syntax, optionally run tests (in TRUSTED_HOST_EXECUTION), and inspect rendered DOM/errors/screenshot in a sandboxed headless browser',
-      parameters: {
-        type: 'object',
-        properties: {
-          entryPath: { type: 'string' },
-          testCommand: { type: 'string' },
-          runTests: { type: 'boolean' },
-          captureScreenshot: { type: 'boolean' },
-          assertions: { type: 'array', items: { type: 'object' } },
-        },
-        additionalProperties: false,
-      },
-    },
+    DELIVERABLE_INSPECT_TOOL,
+    DELIVERABLE_VERIFY_TOOL,
     {
       type: 'function',
       name: 'review.submit_verdict',
@@ -385,28 +377,8 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
       description: 'Read an artifact or file in the workspace for verification',
       parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
     },
-    {
-      type: 'function',
-      name: 'deliverable.inspect',
-      description: 'Discover HTML deliverable entry points, test files, and package scripts in the project workspace',
-      parameters: { type: 'object', properties: {}, additionalProperties: false },
-    },
-    {
-      type: 'function',
-      name: 'deliverable.verify',
-      description: 'Verify deliverable bundle assets/JS syntax, optionally run tests (in TRUSTED_HOST_EXECUTION), and inspect rendered DOM/errors/screenshot in a sandboxed headless browser',
-      parameters: {
-        type: 'object',
-        properties: {
-          entryPath: { type: 'string' },
-          testCommand: { type: 'string' },
-          runTests: { type: 'boolean' },
-          captureScreenshot: { type: 'boolean' },
-          assertions: { type: 'array', items: { type: 'object' } },
-        },
-        additionalProperties: false,
-      },
-    },
+    DELIVERABLE_INSPECT_TOOL,
+    DELIVERABLE_VERIFY_TOOL,
     {
       type: 'function',
       name: 'ui.render_widget',
@@ -563,14 +535,16 @@ function buildLanguagePolicySection(
 ): string {
   const code = (reportLanguage || 'en').toLowerCase();
   const label = REPORT_LANGUAGE_LABELS[code] ?? code;
+  const markdownRule =
+    'Format all human-facing replies and published reports in clean GitHub-Flavored Markdown (clear `##`/`###` headings, bullet or numbered lists, GFM tables for structured comparisons/statuses, inline code for paths/identifiers, and fenced code blocks with language tags; avoid raw unformatted JSON blobs in prose).';
   if (thinkInEnglish) {
     if (role === 'conversation' || role === 'reporter') {
-      return `## Pipeline Language Policy\nThink, reason, decompose checklists, invoke tools, and author internal artifacts/references in canonical English for precision and prompt-cache efficiency. Write all user-facing replies and published reports in ${label} (${code}).`;
+      return `## Pipeline Language Policy\nThink, reason, decompose checklists, invoke tools, and author internal artifacts/references in canonical English for precision and prompt-cache efficiency. Write all user-facing replies and published reports in ${label} (${code}).\n${markdownRule}`;
     }
     return `## Pipeline Language Policy\nThink in English: perform all reasoning, planning, code, comments, tool arguments, HANDOFF documents, review verdicts, and inter-session messages in canonical English. (Only the Front Desk and Reporter translate user-facing reports into ${label} (${code}) according to project settings.)`;
   }
   if (role === 'conversation' || role === 'reporter') {
-    return `## Pipeline Language Policy\nCommunicate and report in ${label} (${code}), while keeping JSON keys, tool names, and code identifiers canonical.`;
+    return `## Pipeline Language Policy\nCommunicate and report in ${label} (${code}), while keeping JSON keys, tool names, and code identifiers canonical.\n${markdownRule}`;
   }
   return `## Pipeline Language Policy\nPreferred project language is ${label} (${code}). Keep JSON schemas, tool names, and code identifiers canonical.`;
 }

@@ -120,7 +120,12 @@ export class ToolGateway {
     return this.runCommandWithTelemetry(ctx, command, args).stdout;
   }
 
-  runCommandWithTelemetry(ctx: ToolGatewayContext, command: string, args: string[]): SandboxExecResult {
+  runCommandWithTelemetry(
+    ctx: ToolGatewayContext,
+    command: string,
+    args: string[],
+    execExtra?: { stdin?: string; timeoutMs?: number },
+  ): SandboxExecResult {
     if (!ctx.fenceValid) {
       throw new Error(`FENCE_DENIED:${ctx.fenceReason ?? 'INVALID'}`);
     }
@@ -132,6 +137,10 @@ export class ToolGateway {
     }
     // Reviewer and reporter always run with read-only sandbox even if writable was requested
     const effectiveWritable = ctx.role === 'executor' && ctx.writable;
+    const clampedTimeout =
+      typeof execExtra?.timeoutMs === 'number' && Number.isFinite(execExtra.timeoutMs)
+        ? Math.max(1000, Math.min(60_000, Math.round(execExtra.timeoutMs)))
+        : undefined;
     return runInSystemSandbox(command, args, {
       projectId: ctx.projectId,
       preferredBackend: ctx.preferredSandboxBackend,
@@ -143,6 +152,8 @@ export class ToolGateway {
       ],
       writable: effectiveWritable,
       allowNetwork: ctx.allowNetwork ?? false,
+      ...(execExtra?.stdin !== undefined ? { stdin: execExtra.stdin } : {}),
+      ...(clampedTimeout !== undefined ? { timeoutMs: clampedTimeout } : {}),
     });
   }
 

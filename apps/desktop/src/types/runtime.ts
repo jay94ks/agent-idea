@@ -38,34 +38,158 @@ export interface InteractiveUiWidget {
   verificationId?: string;
 }
 
+export type VerificationProfileKind =
+  | 'web'
+  | 'cli'
+  | 'api-service'
+  | 'library'
+  | 'desktop-gui'
+  | 'firmware-os'
+  | 'data-ml'
+  | 'docs-assets';
+
+export interface DiscoveredTarget {
+  kind:
+    | 'web-entry'
+    | 'cli-entry'
+    | 'service-entry'
+    | 'test-suite'
+    | 'build-manifest'
+    | 'desktop-package'
+    | 'firmware-image'
+    | 'data-notebook'
+    | 'doc-or-asset';
+  path: string;
+  language?: string;
+  detail?: string;
+}
+
+export interface VerificationEnvironmentSummary {
+  executionMode?: 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION';
+  sandboxBackend: string;
+  allowNetwork?: boolean;
+  browserVerifyAvailable: boolean;
+  qemuArchitectures: string[];
+  toolchains: Record<string, boolean>;
+}
+
+export interface CommandVerifyResult {
+  command: string;
+  status: 'PASS' | 'FAIL' | 'SKIPPED';
+  exitCode?: number;
+  stdout: string;
+  stderr: string;
+  durationMs?: number;
+  backend?: string;
+  reason?: string;
+}
+
+export interface ArtifactVerifyResult {
+  label: string;
+  path: string;
+  status: 'PASS' | 'FAIL';
+  exists: boolean;
+  byteLength?: number;
+  detectedFormat?: string;
+  dimensions?: { width: number; height: number };
+  archiveEntriesCount?: number;
+  embeddedPeDetails?: string[];
+  assertionResults: Array<{ label: string; passed: boolean; detail?: string }>;
+}
+
+export interface CliVerifyResult {
+  label: string;
+  command: string;
+  status: 'PASS' | 'FAIL' | 'SKIPPED';
+  exitCode?: number;
+  stdout: string;
+  stderr: string;
+  durationMs?: number;
+  backend?: string;
+  assertionResults: Array<{ label: string; passed: boolean; detail?: string }>;
+  reason?: string;
+}
+
+export interface ServiceVerifyResult {
+  label: string;
+  startCommand: string;
+  status: 'PASS' | 'FAIL' | 'SKIPPED';
+  ready: boolean;
+  durationMs?: number;
+  backend?: string;
+  serverStderr?: string;
+  requestResults: Array<{
+    label: string;
+    method: string;
+    path: string;
+    statusCode?: number;
+    passed: boolean;
+    detail?: string;
+  }>;
+  reason?: string;
+}
+
+export interface EmulatorVerifyResult {
+  label: string;
+  arch: string;
+  accel?: string;
+  status: 'PASS' | 'FAIL' | 'SKIPPED' | 'UNAVAILABLE';
+  serialOutput: string;
+  durationMs?: number;
+  backend?: string;
+  assertionResults: Array<{ label: string; passed: boolean; detail?: string }>;
+  reason?: string;
+}
+
+export interface DeliverableAssetPreview {
+  path: string;
+  kind: 'image' | 'markdown' | 'code' | 'binary';
+  byteLength: number;
+  detectedFormat?: string;
+  mimeType?: string;
+  dimensions?: { width: number; height: number };
+  dataUrl?: string;
+  text?: string;
+  truncated?: boolean;
+}
+
 export interface DeliverableDiscoveryResult {
   entries: string[];
   testFiles: string[];
   packageScripts: Record<string, string>;
   suggestedEntry?: string;
   suggestedTestCommand?: string;
+  suggestedBuildCommand?: string;
+  suggestedLintCommand?: string;
+  primaryProfile?: VerificationProfileKind;
+  detectedProfiles?: VerificationProfileKind[];
+  targets?: DiscoveredTarget[];
+  recommendedChecks?: string[];
+  environment?: VerificationEnvironmentSummary;
   totalFiles: number;
 }
 
 export interface DeliverableVerificationResult {
   id: string;
   entryPath?: string;
+  profile?: VerificationProfileKind;
   overallStatus: 'PASS' | 'WARN' | 'FAIL';
   staticChecks: {
     entryExists: boolean;
     missingAssets: string[];
     syntaxErrors: Array<{ file: string; message: string }>;
     inlinedAssetsCount: number;
+    checkedFilesCount?: number;
+    brokenLinks?: Array<{ file: string; target: string }>;
+    detectedFormats?: string[];
   };
-  testRun?: {
-    command: string;
-    status: 'PASS' | 'FAIL' | 'SKIPPED';
-    exitCode?: number;
-    stdout: string;
-    stderr: string;
-    backend?: string;
-    reason?: string;
-  };
+  buildRun?: CommandVerifyResult;
+  lintRun?: CommandVerifyResult;
+  testRun?: CommandVerifyResult;
+  artifactResults?: ArtifactVerifyResult[];
+  cliResults?: CliVerifyResult[];
+  serviceResult?: ServiceVerifyResult;
+  emulatorResult?: EmulatorVerifyResult;
   browserRun?: {
     status: 'PASS' | 'FAIL' | 'UNAVAILABLE';
     title?: string;

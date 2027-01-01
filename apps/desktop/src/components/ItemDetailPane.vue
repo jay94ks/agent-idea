@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 import type { DetailTabKind, SessionTimelineEvent } from '../types/runtime';
+import MarkdownContent from './MarkdownContent.vue';
 
 const props = defineProps<{
   detailKind?: DetailTabKind;
@@ -245,7 +246,9 @@ watch(
             </button>
           </div>
           <div v-if="docLoading" class="muted-text">{{ t('detail.loadingDoc') }}</div>
-          <pre v-else-if="docContent" class="doc-pre">{{ docContent }}</pre>
+          <div v-else-if="docContent" class="doc-md-box">
+            <MarkdownContent :content="docContent" compact />
+          </div>
           <div v-else class="muted-text">{{ t('detail.noDocument') }}</div>
         </div>
 
@@ -459,7 +462,9 @@ watch(
             </button>
           </div>
           <div v-if="docLoading" class="muted-text">{{ t('detail.loadingDoc') }}</div>
-          <pre v-else-if="docContent" class="doc-pre">{{ docContent }}</pre>
+          <div v-else-if="docContent" class="doc-md-box">
+            <MarkdownContent :content="docContent" compact />
+          </div>
           <div v-else class="muted-text">{{ t('detail.noDocument') }}</div>
         </div>
       </section>

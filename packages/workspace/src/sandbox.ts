@@ -74,6 +74,7 @@ export interface SandboxExecOptions {
   dnsServers?: string[];
   timeoutMs?: number;
   maxBufferBytes?: number;
+  stdin?: string;
 }
 
 export interface SandboxExecResult {
@@ -636,6 +637,7 @@ export function runInSystemSandbox(
       encoding: 'utf8',
       timeout: timeoutMs,
       maxBuffer: maxBufferBytes,
+      ...(options.stdin !== undefined ? { input: options.stdin } : {}),
     });
 
     return {

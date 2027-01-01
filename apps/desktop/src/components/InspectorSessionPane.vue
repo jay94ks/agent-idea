@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from 'vue';
 import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 import type { InspectorChatMessage } from '../types/runtime';
+import MarkdownContent from './MarkdownContent.vue';
 
 const store = useRuntimeStore();
 const { t } = useI18n();
@@ -68,18 +69,6 @@ function anomalyClass(sev: string): string {
   if (sev === 'critical') return 'pill-danger';
   if (sev === 'warn') return 'pill-warn';
   return 'pill-info';
-}
-
-function renderMd(raw: string): string {
-  const esc = raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-  return esc
-    .replace(/`([^`]+)`/g, '<code class="md-code">$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/^- (.+)$/gm, '<div class="md-li">• $1</div>')
-    .replace(/\n/g, '<br/>');
 }
 
 onMounted(() => {
@@ -159,7 +148,7 @@ watch(
                 </div>
               </div>
             </div>
-            <div class="insp-prose" v-html="renderMd(m.text)"></div>
+            <MarkdownContent :content="m.text" compact />
 
             <!-- Inline Forward to Coordinator Form -->
             <div v-if="forwardOpenFor === m.id" class="forward-box">

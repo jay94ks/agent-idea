@@ -11,11 +11,17 @@ const tasksExpanded = ref(false);
 
 const proj = computed(() => store.currentProject);
 
-const checklistTotal = computed(() => proj.value?.checklists.length ?? 0);
-const checklistDone = computed(() => proj.value?.checklists.filter((c) => c.state === 'DONE').length ?? 0);
-const milestoneTotal = computed(() => proj.value?.milestones.length ?? 0);
+const activeChecklists = computed(() =>
+  (proj.value?.checklists ?? []).filter((c) => c.state !== 'CANCELLED' && c.state !== 'ARCHIVED'),
+);
+const checklistTotal = computed(() => activeChecklists.value.length);
+const checklistDone = computed(() => activeChecklists.value.filter((c) => c.state === 'DONE').length);
+const activeMilestones = computed(() =>
+  (proj.value?.milestones ?? []).filter((m) => m.state !== 'SUPERSEDED' && m.state !== 'CANCELLED'),
+);
+const milestoneTotal = computed(() => activeMilestones.value.length);
 const milestoneDone = computed(
-  () => proj.value?.milestones.filter((m) => m.state === 'DONE' || m.state === 'MERGED').length ?? 0,
+  () => activeMilestones.value.filter((m) => m.state === 'SUCCEEDED' || m.state === 'DONE' || m.state === 'MERGED').length,
 );
 const activeWorkers = computed(
   () => proj.value?.sessions.filter((s) => !s.archived && s.state === 'RUNNING').length ?? 0,

@@ -43,11 +43,34 @@ const filteredDocs = computed(() => {
   return list.filter((d) => d.category === docFilter.value);
 });
 
+function stateRank(state?: string): number {
+  if (!state) return 4;
+  if (state === 'RUNNING' || state === 'EXEC' || state === 'VERIFY' || state === 'VERIFYING') return 0;
+  if (state === 'FAILED' || state === 'FAIL' || state === 'BLOCKED') return 1;
+  if (state === 'NEW' || state === 'DOC' || state === 'PLANNED' || state === 'READY' || state === 'REFORM') return 2;
+  if (state === 'DONE' || state === 'SUCCEEDED' || state === 'PASS') return 3;
+  return 4;
+}
+
+const activeChecklists = computed(() =>
+  (proj.value?.checklists ?? []).filter((c) => c.state !== 'CANCELLED' && c.state !== 'ARCHIVED'),
+);
+const sortedChecklists = computed(() =>
+  [...(proj.value?.checklists ?? [])].sort((a, b) => stateRank(a.state) - stateRank(b.state)),
+);
+const activeMilestones = computed(() =>
+  (proj.value?.milestones ?? []).filter((m) => m.state !== 'SUPERSEDED' && m.state !== 'CANCELLED'),
+);
+const sortedMilestones = computed(() =>
+  [...(proj.value?.milestones ?? [])].sort((a, b) => stateRank(a.state) - stateRank(b.state)),
+);
+
 function stateTone(state?: string): string {
   if (!state) return 'pill-muted';
   if (state === 'RUNNING' || state === 'EXEC' || state === 'VERIFY' || state === 'VERIFYING') return 'pill-warn';
   if (state === 'DONE' || state === 'SUCCEEDED' || state === 'PASS') return 'pill-live';
   if (state === 'FAILED' || state === 'FAIL' || state === 'BLOCKED') return 'pill-danger';
+  if (state === 'SUPERSEDED' || state === 'CANCELLED' || state === 'ARCHIVED') return 'pill-muted';
   return 'pill-info';
 }
 
@@ -124,10 +147,10 @@ watch(
     <section class="dag-grid">
       <div class="dag-panel">
         <div class="panel-title">
-          {{ t('pipeline.checklistsTitle', { done: proj.checklists.filter((c) => c.state === 'DONE').length, total: proj.checklists.length }) }}
+          {{ t('pipeline.checklistsTitle', { done: activeChecklists.filter((c) => c.state === 'DONE').length, total: activeChecklists.length }) }}
         </div>
         <div
-          v-for="c in proj.checklists"
+          v-for="c in sortedChecklists"
           :key="c.id"
           class="dag-card"
           style="cursor: pointer;"
@@ -153,9 +176,9 @@ watch(
       </div>
 
       <div class="dag-panel">
-        <div class="panel-title">{{ t('pipeline.milestonesTitle', { count: proj.milestones.length }) }}</div>
+        <div class="panel-title">{{ t('pipeline.milestonesTitle', { count: activeMilestones.length }) }}</div>
         <div
-          v-for="m in proj.milestones"
+          v-for="m in sortedMilestones"
           :key="m.id"
           class="dag-card"
           style="cursor: pointer;"
@@ -476,22 +499,14 @@ watch(
 .btn-link {
   background: none;
   border: none;
-  color: var(--accent, #4f46e5);
+  color: var(--accent);
   cursor: pointer;
   padding: 0;
-  font-size: 11px;
+  font-size: 12px;
   text-decoration: underline;
 }
 .btn-active {
-  background: var(--accent, #4f46e5);
+  background: var(--accent);
   color: #fff;
-}
-.pill-warn {
-  background: #fef3c7;
-  color: #92400e;
-}
-.pill-danger {
-  background: #fee2e2;
-  color: #991b1b;
 }
 </style>

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useI18n } from '../i18n';
 import { type MethodologyCatalogEntry, useRuntimeStore } from '../stores/runtime';
+import MarkdownContent from './MarkdownContent.vue';
 
 const props = defineProps<{
   scope: 'app' | 'project';
@@ -28,6 +29,9 @@ const activeFilePath = ref<string>('METHODOLOGY.md');
 const activeFileContent = ref<string>('');
 const activeFileOutbound = ref<Array<{ label: string; targetPath: string; exists: boolean }>>([]);
 const fileLoading = ref(false);
+const viewRawFile = ref(false);
+
+const isMarkdownFile = computed(() => /\.(md|mdx)$/i.test(activeFilePath.value));
 
 const addFileOpen = ref(false);
 const fileForm = ref({
@@ -413,7 +417,15 @@ function canEditContent(m: MethodologyCatalogEntry): boolean {
               <template v-else>
                 <div class="viewer-header">
                   <code>{{ activeFilePath }}</code>
-                  <div v-if="activeFileOutbound.length > 0" class="outbound-links">
+                  <div class="outbound-links">
+                    <button
+                      v-if="isMarkdownFile"
+                      type="button"
+                      class="btn-xs"
+                      @click="viewRawFile = !viewRawFile"
+                    >
+                      {{ viewRawFile ? 'Rendered' : 'Raw' }}
+                    </button>
                     <button
                       v-for="(ol, i) in activeFileOutbound"
                       :key="i"
@@ -426,7 +438,10 @@ function canEditContent(m: MethodologyCatalogEntry): boolean {
                     </button>
                   </div>
                 </div>
-                <pre v-if="!fileLoading" class="viewer-pre">{{ activeFileContent }}</pre>
+                <div v-if="!fileLoading && isMarkdownFile && !viewRawFile" class="viewer-md">
+                  <MarkdownContent :content="activeFileContent" compact />
+                </div>
+                <pre v-else-if="!fileLoading" class="viewer-pre">{{ activeFileContent }}</pre>
               </template>
             </div>
           </div>
@@ -470,6 +485,7 @@ function canEditContent(m: MethodologyCatalogEntry): boolean {
 .viewer-header { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; }
 .outbound-links { display: flex; gap: 4px; flex-wrap: wrap; }
 .viewer-pre { margin: 0; padding: 10px; border-radius: 8px; background: #141513; color: #eef2ec; font-size: 11.5px; line-height: 1.5; max-height: 300px; overflow: auto; white-space: pre-wrap; }
+.viewer-md { padding: 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); max-height: 340px; overflow: auto; }
 .add-file-form { display: flex; flex-direction: column; gap: 8px; }
 .insert-link-check { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-muted); }
 </style>

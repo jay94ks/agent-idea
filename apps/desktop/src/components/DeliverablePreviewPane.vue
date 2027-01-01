@@ -2,16 +2,33 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
+import MarkdownContent from './MarkdownContent.vue';
 
 const store = useRuntimeStore();
 const { t } = useI18n();
 
 const viewport = ref<'desktop' | 'tablet' | 'mobile'>('desktop');
 const reloadKey = ref(0);
+const buildCmdDraft = ref('');
 const testCmdDraft = ref('');
 const selectedEntry = ref('');
 
-const entries = computed(() => store.deliverableDiscovery?.entries ?? []);
+const discovery = computed(() => store.deliverableDiscovery);
+const entries = computed(() => discovery.value?.entries ?? []);
+const otherTargets = computed(() =>
+  (discovery.value?.targets ?? []).filter((tgt) => tgt.kind !== 'web-entry'),
+);
+const primaryProfile = computed(() => discovery.value?.primaryProfile ?? 'docs-assets');
+const detectedProfiles = computed(() => discovery.value?.detectedProfiles ?? []);
+const environment = computed(() => discovery.value?.environment ?? null);
+const activeToolchains = computed(() => {
+  const tc = environment.value?.toolchains ?? {};
+  return Object.entries(tc)
+    .filter(([, ok]) => ok)
+    .map(([name]) => name);
+});
+
+const isHtmlSelected = computed(() => /\.html?$/i.test(selectedEntry.value));
 const verifications = computed(() =>
   [...(store.currentProject?.deliverableVerifications ?? [])].reverse(),
 );
@@ -32,6 +49,24 @@ function onPreviewMessage(ev: MessageEvent) {
   );
 }
 
+async function loadSelectedTarget() {
+  if (!selectedEntry.value) {
+    store.previewHtml = '';
+    store.previewAsset = null;
+    return;
+  }
+  if (/\.html?$/i.test(selectedEntry.value)) {
+    await store.loadDeliverablePreview(selectedEntry.value);
+  } else {
+    await store.loadDeliverableAssetPreview(selectedEntry.value);
+  }
+}
+
+async function selectTargetFromOverview(path: string) {
+  selectedEntry.value = path;
+  await loadSelectedTarget();
+}
+
 async function initPane() {
   if (!store.currentProject) return;
   await store.refreshDeliverables();
@@ -39,51 +74,105 @@ async function initPane() {
   if (!testCmdDraft.value) {
     testCmdDraft.value = store.deliverableDiscovery?.suggestedTestCommand ?? '';
   }
-  if (selectedEntry.value) {
-    await store.loadDeliverablePreview(selectedEntry.value);
+  if (!buildCmdDraft.value) {
+    buildCmdDraft.value = store.deliverableDiscovery?.suggestedBuildCommand ?? '';
   }
+  await loadSelectedTarget();
 }
 
 async function onReload() {
   reloadKey.value += 1;
   store.previewConsoleLogs = [];
   if (selectedEntry.value) {
-    await store.loadDeliverablePreview(selectedEntry.value);
+    await loadSelectedTarget();
   } else {
     await initPane();
   }
 }
 
+function guessArtifactFormat(relPath: string): string | undefined {
+  const low = relPath.toLowerCase();
+  if (low.endsWith('.json') || low.endsWith('.ipynb')) return 'json';
+  if (low.endsWith('.svg')) return 'svg';
+  if (low.endsWith('.xml')) return 'xml';
+  if (low.endsWith('.md') || low.endsWith('.markdown')) return 'markdown';
+  if (low.endsWith('.png')) return 'png';
+  if (low.endsWith('.jpg') || low.endsWith('.jpeg')) return 'jpeg';
+  if (low.endsWith('.webp')) return 'webp';
+  if (low.endsWith('.gif')) return 'gif';
+  if (low.endsWith('.pdf')) return 'pdf';
+  if (low.endsWith('.wasm')) return 'wasm';
+  if (low.endsWith('.elf')) return 'elf';
+  if (low.endsWith('.glb')) return 'glb';
+  return undefined;
+}
+
 async function onVerify() {
+  const isHtml = isHtmlSelected.value;
+  const artifactChecks =
+    !isHtml && selectedEntry.value
+      ? [
+          {
+            label: selectedEntry.value,
+            path: selectedEntry.value,
+            expectExists: true,
+            ...(guessArtifactFormat(selectedEntry.value) ? { expectFormat: guessArtifactFormat(selectedEntry.value) } : {}),
+            ...(selectedEntry.value.toLowerCase().endsWith('.md') ? { checkRelativeLinks: true } : {}),
+          },
+        ]
+      : undefined;
+
   await store.verifyDeliverable({
+    profile: primaryProfile.value,
     entryPath: selectedEntry.value || undefined,
+    buildCommand: buildCmdDraft.value.trim() || undefined,
     testCommand: testCmdDraft.value.trim() || undefined,
     runTests: true,
-    captureScreenshot: true,
-    assertions: [
-      { label: 'DOM rendered', selector: 'body', expectExists: true },
-      { label: 'Interactive/Canvas present', selector: 'button, canvas, svg, main, #app, #board', expectExists: true },
-    ],
+    captureScreenshot: isHtml,
+    assertions: isHtml
+      ? [
+          { label: 'DOM rendered', selector: 'body', expectExists: true },
+          { label: 'Interactive/Canvas present', selector: 'button, canvas, svg, main, #app, #board', expectExists: true },
+        ]
+      : undefined,
+    artifactChecks,
   });
 }
 
 function sendSummaryToChat() {
   const v = activeVerification.value;
   if (!v) return;
-  const summary = [
-    `Verification Report (${v.overallStatus}) for ${v.entryPath ?? 'deliverable'}:`,
-    v.staticChecks.missingAssets.length ? `- Missing assets: ${v.staticChecks.missingAssets.join(', ')}` : '- Assets: OK',
+  const lines = [
+    `### Verification Report — ${v.overallStatus} (${v.profile ?? 'auto'})`,
+    '',
+    `- **Target:** \`${v.entryPath ?? 'workspace'}\``,
+    v.staticChecks.inlinedAssetsCount > 0 ? `- **Inlined assets:** ${v.staticChecks.inlinedAssetsCount}` : '',
+    v.staticChecks.checkedFilesCount !== undefined ? `- **Files scanned:** ${v.staticChecks.checkedFilesCount}` : '',
+    v.staticChecks.missingAssets.length ? `- **Missing assets:** ${v.staticChecks.missingAssets.join(', ')}` : '- **Assets:** OK',
     v.staticChecks.syntaxErrors.length
-      ? `- JS syntax errors: ${v.staticChecks.syntaxErrors.map((e) => `${e.file}: ${e.message}`).join('; ')}`
-      : '- JS syntax: OK',
-    v.testRun ? `- Tests (${v.testRun.command}): ${v.testRun.status}` : '',
-    v.browserRun
-      ? `- Browser verify: ${v.browserRun.status} (consoleErrors=${v.browserRun.consoleErrors.length}, pageErrors=${v.browserRun.pageErrors.length})`
+      ? `- **Syntax errors:** ${v.staticChecks.syntaxErrors.map((e) => `${e.file}: ${e.message}`).join('; ')}`
+      : '- **Syntax:** OK',
+    v.staticChecks.brokenLinks && v.staticChecks.brokenLinks.length
+      ? `- **Broken links:** ${v.staticChecks.brokenLinks.map((b) => `${b.file} → ${b.target}`).join('; ')}`
       : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
-  store.discussInMainChat(summary);
+    v.buildRun ? `- **Build** (\`${v.buildRun.command}\`): **${v.buildRun.status}**` : '',
+    v.lintRun ? `- **Lint** (\`${v.lintRun.command}\`): **${v.lintRun.status}**` : '',
+    v.testRun ? `- **Tests** (\`${v.testRun.command}\`): **${v.testRun.status}**` : '',
+    v.artifactResults?.length
+      ? `- **Artifact checks:** ${v.artifactResults.filter((a) => a.status === 'PASS').length}/${v.artifactResults.length} PASS`
+      : '',
+    v.cliResults?.length
+      ? `- **CLI checks:** ${v.cliResults.filter((c) => c.status === 'PASS').length}/${v.cliResults.length} PASS`
+      : '',
+    v.serviceResult
+      ? `- **HTTP service:** **${v.serviceResult.status}** (${v.serviceResult.requestResults.filter((r) => r.passed).length}/${v.serviceResult.requestResults.length} OK)`
+      : '',
+    v.emulatorResult ? `- **QEMU (${v.emulatorResult.arch}):** **${v.emulatorResult.status}**` : '',
+    v.browserRun
+      ? `- **Browser verify:** **${v.browserRun.status}** (consoleErrors=${v.browserRun.consoleErrors.length}, pageErrors=${v.browserRun.pageErrors.length})`
+      : '',
+  ].filter(Boolean);
+  store.discussInMainChat(lines.join('\n'));
 }
 
 onMounted(() => {
@@ -98,6 +187,8 @@ onBeforeUnmount(() => {
 watch(
   () => store.activeProjectId,
   () => {
+    buildCmdDraft.value = '';
+    testCmdDraft.value = '';
     void initPane();
   },
 );
@@ -117,10 +208,26 @@ watch(
     <header class="preview-toolbar">
       <div class="preview-toolbar-left">
         <strong class="preview-heading">{{ t('preview.title') }}</strong>
+        <span class="pill pill-accent" data-testid="verification-profile-pill">
+          {{ t('preview.profileLabel') }}: {{ primaryProfile }}
+        </span>
         <select v-model="selectedEntry" class="preview-select" @change="onReload">
-          <option v-if="entries.length === 0" value="">{{ t('preview.noEntry') }}</option>
-          <option v-for="ent in entries" :key="ent" :value="ent">{{ ent }}</option>
+          <option value="">{{ t('preview.overviewOption') }}</option>
+          <optgroup v-if="entries.length > 0" :label="t('preview.groupWeb')">
+            <option v-for="ent in entries" :key="ent" :value="ent">{{ ent }}</option>
+          </optgroup>
+          <optgroup v-if="otherTargets.length > 0" :label="t('preview.groupTargets')">
+            <option v-for="tgt in otherTargets" :key="`${tgt.kind}:${tgt.path}`" :value="tgt.path">
+              [{{ tgt.kind }}] {{ tgt.path }}
+            </option>
+          </optgroup>
         </select>
+        <input
+          v-model="buildCmdDraft"
+          type="text"
+          class="preview-cmd-input preview-cmd-sm"
+          :placeholder="t('preview.buildCmdPlaceholder')"
+        />
         <input
           v-model="testCmdDraft"
           type="text"
@@ -130,7 +237,7 @@ watch(
       </div>
 
       <div class="preview-toolbar-right">
-        <div class="vp-group">
+        <div v-if="isHtmlSelected" class="vp-group">
           <button
             type="button"
             :class="['btn-xs', { 'vp-active': viewport === 'desktop' }]"
@@ -175,35 +282,108 @@ watch(
 
     <div class="preview-content-grid">
       <section class="preview-stage-col">
-        <div class="preview-frame-well">
-          <div v-if="!store.previewHtml" class="preview-empty">
-            {{ t('preview.noEntryHint') }}
+        <!-- HTML Sandboxed Iframe -->
+        <template v-if="isHtmlSelected && store.previewHtml">
+          <div class="preview-frame-well">
+            <iframe
+              :key="reloadKey"
+              class="preview-iframe"
+              sandbox="allow-scripts"
+              :srcdoc="store.previewHtml"
+              :style="{ width: iframeWidthStyle }"
+              :title="selectedEntry || 'Deliverable Preview'"
+            />
           </div>
-          <iframe
-            v-else
-            :key="reloadKey"
-            class="preview-iframe"
-            sandbox="allow-scripts"
-            :srcdoc="store.previewHtml"
-            :style="{ width: iframeWidthStyle }"
-            :title="selectedEntry || 'Deliverable Preview'"
-          />
+          <div class="preview-console">
+            <div class="console-header">
+              <span>{{ t('preview.consoleTitle', { count: store.previewConsoleLogs.length }) }}</span>
+              <button type="button" class="btn-xs" @click="store.previewConsoleLogs = []">{{ t('preview.clearConsole') }}</button>
+            </div>
+            <div v-if="store.previewConsoleLogs.length === 0" class="console-empty">
+              {{ t('preview.consoleEmpty') }}
+            </div>
+            <div
+              v-for="(log, idx) in store.previewConsoleLogs"
+              :key="idx"
+              :class="['console-line', log.level === 'error' ? 'console-err' : 'console-warn']"
+            >
+              <strong>[{{ log.level.toUpperCase() }}]</strong> {{ log.message }}
+            </div>
+          </div>
+        </template>
+
+        <!-- Non-HTML Asset Preview -->
+        <div v-else-if="store.previewAsset" class="asset-viewer">
+          <div class="asset-meta">
+            <strong>{{ store.previewAsset.path }}</strong>
+            <span class="pill pill-muted">{{ store.previewAsset.detectedFormat ?? store.previewAsset.kind }}</span>
+            <span class="pill pill-muted">{{ store.previewAsset.byteLength }} B</span>
+            <span v-if="store.previewAsset.dimensions" class="pill pill-muted">
+              {{ store.previewAsset.dimensions.width }}×{{ store.previewAsset.dimensions.height }}
+            </span>
+          </div>
+          <div v-if="store.previewAsset.kind === 'image' && store.previewAsset.dataUrl" class="asset-image-well">
+            <img :src="store.previewAsset.dataUrl" :alt="store.previewAsset.path" class="asset-image" />
+          </div>
+          <div v-else-if="store.previewAsset.kind === 'markdown'" class="asset-md-well">
+            <MarkdownContent :source="store.previewAsset.text ?? ''" />
+          </div>
+          <pre v-else class="asset-code-well">{{ store.previewAsset.text ?? '' }}</pre>
         </div>
 
-        <div class="preview-console">
-          <div class="console-header">
-            <span>{{ t('preview.consoleTitle', { count: store.previewConsoleLogs.length }) }}</span>
-            <button type="button" class="btn-xs" @click="store.previewConsoleLogs = []">{{ t('preview.clearConsole') }}</button>
+        <!-- Project Overview & Toolchain Dashboard -->
+        <div v-else class="overview-dashboard">
+          <p class="overview-hint">{{ t('preview.overviewHint') }}</p>
+
+          <div class="overview-card">
+            <div class="verify-section-title">{{ t('preview.profileLabel') }}</div>
+            <div class="chip-row">
+              <span
+                v-for="prof in detectedProfiles"
+                :key="prof"
+                :class="['pill', prof === primaryProfile ? 'pill-ok' : 'pill-muted']"
+              >
+                {{ prof }}
+              </span>
+            </div>
+            <div v-if="discovery?.recommendedChecks?.length" class="verify-section-title" style="margin-top:8px">
+              {{ t('preview.recommendedTitle') }}
+            </div>
+            <div v-if="discovery?.recommendedChecks?.length" class="chip-row">
+              <span v-for="rc in discovery.recommendedChecks" :key="rc" class="chip">{{ rc }}</span>
+            </div>
           </div>
-          <div v-if="store.previewConsoleLogs.length === 0" class="console-empty">
-            {{ t('preview.consoleEmpty') }}
+
+          <div v-if="environment" class="overview-card">
+            <div class="verify-section-title">{{ t('preview.toolchainsTitle') }}</div>
+            <div class="chip-row">
+              <span class="pill pill-muted">sandbox: {{ environment.sandboxBackend }}</span>
+              <span v-if="environment.allowNetwork !== undefined" class="pill pill-muted">
+                network: {{ environment.allowNetwork ? 'open' : 'offline' }}
+              </span>
+              <span v-if="environment.browserVerifyAvailable" class="pill pill-ok">chromium</span>
+              <span v-for="arch in environment.qemuArchitectures" :key="arch" class="pill pill-ok">
+                qemu:{{ arch }}
+              </span>
+              <span v-for="tc in activeToolchains" :key="tc" class="chip">{{ tc }}</span>
+            </div>
           </div>
-          <div
-            v-for="(log, idx) in store.previewConsoleLogs"
-            :key="idx"
-            :class="['console-line', log.level === 'error' ? 'console-err' : 'console-warn']"
-          >
-            <strong>[{{ log.level.toUpperCase() }}]</strong> {{ log.message }}
+
+          <div class="overview-card">
+            <div class="verify-section-title">
+              {{ t('preview.targetsTitle', { count: discovery?.targets?.length ?? 0 }) }}
+            </div>
+            <div v-if="!discovery?.targets?.length" class="console-empty">{{ t('preview.noEntryHint') }}</div>
+            <button
+              v-for="tgt in (discovery?.targets ?? []).slice(0, 30)"
+              :key="`${tgt.kind}-${tgt.path}`"
+              type="button"
+              class="target-row"
+              @click="selectTargetFromOverview(tgt.path)"
+            >
+              <span class="pill pill-muted">{{ tgt.kind }}</span>
+              <span class="target-path">{{ tgt.path }}</span>
+            </button>
           </div>
         </div>
       </section>
@@ -232,11 +412,20 @@ watch(
           </div>
 
           <template v-else>
+            <div v-if="activeVerification.profile" class="verify-kv">
+              <span>{{ t('preview.profileLabel') }}</span>
+              <span class="pill pill-muted">{{ activeVerification.profile }}</span>
+            </div>
+
             <div class="verify-section">
               <div class="verify-section-title">{{ t('preview.staticChecks') }}</div>
-              <div class="verify-kv">
+              <div v-if="activeVerification.staticChecks.inlinedAssetsCount > 0" class="verify-kv">
                 <span>{{ t('preview.inlinedAssets') }}</span>
                 <strong>{{ activeVerification.staticChecks.inlinedAssetsCount }}</strong>
+              </div>
+              <div v-if="activeVerification.staticChecks.checkedFilesCount !== undefined" class="verify-kv">
+                <span>{{ t('preview.checkedFiles') }}</span>
+                <strong>{{ activeVerification.staticChecks.checkedFilesCount }}</strong>
               </div>
               <div class="verify-kv">
                 <span>{{ t('preview.missingAssets') }}</span>
@@ -250,6 +439,12 @@ watch(
                   {{ activeVerification.staticChecks.syntaxErrors.length }}
                 </strong>
               </div>
+              <div v-if="activeVerification.staticChecks.brokenLinks !== undefined" class="verify-kv">
+                <span>{{ t('preview.brokenLinks') }}</span>
+                <strong :class="activeVerification.staticChecks.brokenLinks.length ? 'text-fail' : ''">
+                  {{ activeVerification.staticChecks.brokenLinks.length }}
+                </strong>
+              </div>
               <div
                 v-for="(se, i) in activeVerification.staticChecks.syntaxErrors"
                 :key="i"
@@ -257,6 +452,31 @@ watch(
               >
                 {{ se.file }}: {{ se.message }}
               </div>
+              <div
+                v-for="(bl, i) in activeVerification.staticChecks.brokenLinks ?? []"
+                :key="`bl-${i}`"
+                class="console-line console-err"
+              >
+                {{ bl.file }} → {{ bl.target }}
+              </div>
+            </div>
+
+            <div v-if="activeVerification.buildRun" class="verify-section">
+              <div class="verify-section-title">
+                {{ t('preview.buildRunTitle') }} · {{ activeVerification.buildRun.status }}
+              </div>
+              <code class="verify-cmd">{{ activeVerification.buildRun.command }}</code>
+              <pre v-if="activeVerification.buildRun.stdout" class="verify-pre">{{ activeVerification.buildRun.stdout }}</pre>
+              <pre v-if="activeVerification.buildRun.stderr" class="verify-pre verify-pre-err">{{ activeVerification.buildRun.stderr }}</pre>
+            </div>
+
+            <div v-if="activeVerification.lintRun" class="verify-section">
+              <div class="verify-section-title">
+                {{ t('preview.lintRunTitle') }} · {{ activeVerification.lintRun.status }}
+              </div>
+              <code class="verify-cmd">{{ activeVerification.lintRun.command }}</code>
+              <pre v-if="activeVerification.lintRun.stdout" class="verify-pre">{{ activeVerification.lintRun.stdout }}</pre>
+              <pre v-if="activeVerification.lintRun.stderr" class="verify-pre verify-pre-err">{{ activeVerification.lintRun.stderr }}</pre>
             </div>
 
             <div v-if="activeVerification.testRun" class="verify-section">
@@ -269,6 +489,65 @@ watch(
               </div>
               <pre v-if="activeVerification.testRun.stdout" class="verify-pre">{{ activeVerification.testRun.stdout }}</pre>
               <pre v-if="activeVerification.testRun.stderr" class="verify-pre verify-pre-err">{{ activeVerification.testRun.stderr }}</pre>
+            </div>
+
+            <div v-if="activeVerification.artifactResults?.length" class="verify-section">
+              <div class="verify-section-title">
+                {{ t('preview.artifactChecksTitle', { count: activeVerification.artifactResults.length }) }}
+              </div>
+              <div v-for="(ar, i) in activeVerification.artifactResults" :key="`art-${i}`" class="sub-result">
+                <div class="verify-kv">
+                  <strong>{{ ar.label }}</strong>
+                  <span :class="ar.status === 'PASS' ? 'text-ok' : 'text-fail'">{{ ar.status }}</span>
+                </div>
+                <div v-for="(sr, j) in ar.assertionResults" :key="j" :class="['console-line', sr.passed ? 'console-ok' : 'console-err']">
+                  {{ sr.passed ? '✓' : '✕' }} {{ sr.label }} — {{ sr.detail }}
+                </div>
+              </div>
+            </div>
+
+            <div v-if="activeVerification.cliResults?.length" class="verify-section">
+              <div class="verify-section-title">
+                {{ t('preview.cliChecksTitle', { count: activeVerification.cliResults.length }) }}
+              </div>
+              <div v-for="(cr, i) in activeVerification.cliResults" :key="`cli-${i}`" class="sub-result">
+                <div class="verify-kv">
+                  <strong>{{ cr.label }}</strong>
+                  <span :class="cr.status === 'PASS' ? 'text-ok' : cr.status === 'FAIL' ? 'text-fail' : ''">{{ cr.status }}</span>
+                </div>
+                <code class="verify-cmd">{{ cr.command }}</code>
+                <div v-for="(sr, j) in cr.assertionResults" :key="j" :class="['console-line', sr.passed ? 'console-ok' : 'console-err']">
+                  {{ sr.passed ? '✓' : '✕' }} {{ sr.label }} — {{ sr.detail }}
+                </div>
+              </div>
+            </div>
+
+            <div v-if="activeVerification.serviceResult" class="verify-section">
+              <div class="verify-section-title">
+                {{ t('preview.serviceCheckTitle') }} · {{ activeVerification.serviceResult.status }}
+              </div>
+              <code class="verify-cmd">{{ activeVerification.serviceResult.startCommand }}</code>
+              <div
+                v-for="(rr, i) in activeVerification.serviceResult.requestResults"
+                :key="`svc-${i}`"
+                :class="['console-line', rr.passed ? 'console-ok' : 'console-err']"
+              >
+                {{ rr.passed ? '✓' : '✕' }} {{ rr.method }} {{ rr.path }} — {{ rr.detail }}
+              </div>
+            </div>
+
+            <div v-if="activeVerification.emulatorResult" class="verify-section">
+              <div class="verify-section-title">
+                {{ t('preview.emulatorRunTitle') }} · {{ activeVerification.emulatorResult.status }}
+              </div>
+              <div class="verify-stats">
+                <span>{{ activeVerification.emulatorResult.arch }}</span>
+                <span v-if="activeVerification.emulatorResult.accel">{{ activeVerification.emulatorResult.accel }}</span>
+              </div>
+              <div v-if="activeVerification.emulatorResult.reason" class="console-empty">
+                {{ activeVerification.emulatorResult.reason }}
+              </div>
+              <pre v-if="activeVerification.emulatorResult.serialOutput" class="verify-pre">{{ activeVerification.emulatorResult.serialOutput }}</pre>
             </div>
 
             <div v-if="activeVerification.browserRun" class="verify-section">
@@ -317,7 +596,7 @@ watch(
         <div v-if="verifications.length > 1" class="verify-card">
           <div class="verify-section-title">{{ t('preview.historyTitle', { count: verifications.length }) }}</div>
           <div v-for="v in verifications.slice(0, 6)" :key="v.id" class="verify-history-row">
-            <span>{{ v.entryPath || 'workspace' }}</span>
+            <span>{{ v.entryPath || v.profile || 'workspace' }}</span>
             <span
               :class="[
                 'pill',
@@ -338,15 +617,30 @@ watch(
 .preview-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .preview-toolbar-left, .preview-toolbar-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .preview-heading { font-size: 13px; color: var(--ink); }
+.pill-accent { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); }
 .preview-select, .preview-cmd-input { padding: 4px 8px; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-alt); color: var(--ink); }
-.preview-cmd-input { min-width: 170px; }
+.preview-cmd-input { min-width: 155px; }
+.preview-cmd-sm { min-width: 125px; }
 .vp-group { display: inline-flex; gap: 2px; }
 .vp-active { border-color: var(--accent) !important; color: var(--accent) !important; background: var(--accent-soft) !important; }
 .preview-content-grid { flex: 1; display: flex; min-height: 0; min-width: 0; gap: 1px; background: var(--border); overflow: hidden; }
-.preview-stage-col { flex: 1.4; min-width: 280px; min-height: 0; display: flex; flex-direction: column; background: var(--paper); }
+.preview-stage-col { flex: 1.4; min-width: 280px; min-height: 0; display: flex; flex-direction: column; background: var(--paper); overflow: auto; }
 .preview-frame-well { flex: 1; min-height: 200px; display: flex; justify-content: center; align-items: stretch; padding: 10px; overflow: auto; background: var(--surface-alt); }
 .preview-iframe { height: 100%; min-height: 360px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
-.preview-empty { align-self: center; font-size: 12px; color: var(--ink-muted); padding: 24px; text-align: center; }
+.asset-viewer { padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1; overflow: auto; }
+.asset-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.asset-image-well { display: flex; justify-content: center; align-items: center; padding: 16px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; }
+.asset-image { max-width: 100%; max-height: 460px; object-fit: contain; }
+.asset-md-well { padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: auto; }
+.asset-code-well { margin: 0; padding: 12px; background: #141513; color: #e9ede6; border-radius: 8px; font-size: 12px; overflow: auto; flex: 1; }
+.overview-dashboard { padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.overview-hint { margin: 0; font-size: 12px; color: var(--ink-muted); }
+.overview-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--surface-alt); border: 1px solid var(--border); color: var(--ink-muted); font-family: monospace; }
+.target-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; text-align: left; }
+.target-row:hover { background: var(--surface-alt); border-color: var(--border); }
+.target-path { font-size: 12px; font-family: monospace; word-break: break-all; }
 .preview-console { max-height: 140px; overflow-y: auto; background: var(--surface); border-top: 1px solid var(--border); padding: 6px 10px; }
 .console-header { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 600; color: var(--ink-muted); margin-bottom: 4px; }
 .console-empty { font-size: 11px; color: var(--ink-subtle); }
@@ -359,7 +653,7 @@ watch(
 .verify-card-header { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
 .verify-section { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
 .verify-section-title { font-size: 11px; font-weight: 600; color: var(--ink-muted); }
-.verify-kv { display: flex; justify-content: space-between; font-size: 12px; }
+.verify-kv { display: flex; justify-content: space-between; font-size: 12px; align-items: center; gap: 6px; }
 .verify-stats { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--ink-muted); }
 .verify-cmd { font-size: 11px; background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; }
 .verify-pre { margin: 0; font-size: 11px; background: #141513; color: #e9ede6; padding: 6px; border-radius: 6px; max-height: 110px; overflow: auto; white-space: pre-wrap; }
@@ -367,5 +661,7 @@ watch(
 .verify-screenshot { width: 100%; border-radius: 6px; border: 1px solid var(--border); }
 .verify-path { font-size: 10px; color: var(--ink-subtle); }
 .verify-history-row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; }
+.sub-result { display: flex; flex-direction: column; gap: 3px; }
 .text-fail { color: #b91c1c; }
+.text-ok { color: #15803d; }
 </style>

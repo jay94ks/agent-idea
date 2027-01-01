@@ -30,14 +30,14 @@ const elapsedLabel = computed(() => {
 });
 
 const checklistStats = computed(() => {
-  const list = proj.value?.checklists ?? [];
-  const done = list.filter((c) => c.state === 'DONE' || c.state === 'ARCHIVED').length;
+  const list = (proj.value?.checklists ?? []).filter((c) => c.state !== 'CANCELLED' && c.state !== 'ARCHIVED');
+  const done = list.filter((c) => c.state === 'DONE').length;
   const pct = list.length > 0 ? Math.round((done / list.length) * 100) : 0;
   return { done, total: list.length, pct };
 });
 
 const milestoneStats = computed(() => {
-  const list = proj.value?.milestones ?? [];
+  const list = (proj.value?.milestones ?? []).filter((m) => m.state !== 'SUPERSEDED' && m.state !== 'CANCELLED');
   const done = list.filter((m) => m.state === 'SUCCEEDED').length;
   const pct = list.length > 0 ? Math.round((done / list.length) * 100) : 0;
   return { done, total: list.length, pct };

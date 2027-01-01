@@ -87,3 +87,15 @@ Concrete implementation choices and tunable defaults recorded prior to implement
 
 ### D-2.4-01: Windows Packaging (`electron-builder` NSIS)
 - **Target:** Unsigned Windows x64 NSIS installer (`apps/desktop/electron-builder.yml`) bundling `apps/desktop/dist`, `apps/desktop/dist-electron`, and `apps/backend/dist` with Node.js LTS runtime & `better-sqlite3` native binding. Executed in `.github/workflows/ci.yml` on `windows-latest`.
+
+---
+
+## Multi-Domain Deliverable Verification
+
+### D-2.5-01: Multi-Domain Verification Profiles & Sandboxed Test Harnesses
+- **Profiles:** Extend `deliverable.inspect` and `deliverable.verify` beyond Web/HTML to cover `web`, `cli`, `api-service`, `library`, `desktop-gui`, `firmware-os`, `data-ml`, and `docs-assets`.
+- **Zero-Execution Static & Artifact Checks:** JSON/notebook parsing, JS syntax, SVG/XML well-formedness, Markdown relative link checks, and magic-byte/dimension checks (PNG/JPEG/GIF/WebP/PDF/WASM/ELF/PE/GLB/SQLite/ZIP) run inside `ToolGateway` containment in **both** `RESTRICTED` and `TRUSTED_HOST_EXECUTION` modes without executing workspace code.
+- **Sandboxed CLI & Ephemeral HTTP Service Checks (`TRUSTED_HOST_EXECUTION` only):**
+  - `cliChecks` pipe optional `stdin` through `ToolGateway.runCommandWithTelemetry` with clamped `timeoutMs` (`1000–60000 ms`) and capture non-zero exits cleanly for exit-code, stdout/stderr, JSONPath, and created-file assertions.
+  - `serviceCheck` runs an ephemeral Node HTTP verification harness inside the sandbox (bringing up private loopback `lo` inside `linux-unshare -r -n`, binding an OS-assigned `127.0.0.1` port, passing config via `stdin` to avoid shell injection, zero host port exposure, and guaranteed child shutdown).
+- **Graceful Degradation:** Missing optional toolchains or QEMU binaries degrade cleanly to `UNAVAILABLE` (`WARN`) rather than crashing verification or fabricating `PASS` (`INV-12`).

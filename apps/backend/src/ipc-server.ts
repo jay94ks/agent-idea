@@ -47,6 +47,7 @@ import {
   type InteractiveUiWidget,
   buildSelfContainedPreviewBundle,
   discoverDeliverables,
+  inspectDeliverableAsset,
   verifyDeliverable,
 } from './deliverable-verifier.js';
 import { executeLiveToolCall } from './live-tool-runner.js';
@@ -166,12 +167,24 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     id: z.string(),
+    type: z.literal('DELIVERABLE_ASSET_PREVIEW'),
+    projectId: z.string(),
+    path: z.string().min(1),
+  }),
+  z.object({
+    id: z.string(),
     type: z.literal('DELIVERABLE_VERIFY'),
     projectId: z.string(),
+    profile: z
+      .enum(['web', 'cli', 'api-service', 'library', 'desktop-gui', 'firmware-os', 'data-ml', 'docs-assets'])
+      .optional(),
     entryPath: z.string().optional(),
+    buildCommand: z.string().optional(),
+    lintCommand: z.string().optional(),
     testCommand: z.string().optional(),
     runTests: z.boolean().optional(),
     captureScreenshot: z.boolean().optional(),
+    timeoutMs: z.number().optional(),
     assertions: z
       .array(
         z.object({
@@ -182,6 +195,93 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
           expectText: z.string().optional(),
         }),
       )
+      .optional(),
+    artifactChecks: z
+      .array(
+        z.object({
+          label: z.string().optional(),
+          path: z.string().min(1),
+          expectExists: z.boolean().optional(),
+          minBytes: z.number().optional(),
+          maxBytes: z.number().optional(),
+          expectFormat: z
+            .enum([
+              'json', 'svg', 'xml', 'markdown', 'png', 'jpeg', 'gif', 'webp',
+              'pdf', 'wasm', 'elf', 'pe', 'glb', 'sqlite', 'zip', 'text',
+            ])
+            .optional(),
+          expectContains: z.string().optional(),
+          expectRegex: z.string().optional(),
+          expectJsonPaths: z
+            .array(z.object({ path: z.string(), equals: z.unknown().optional(), exists: z.boolean().optional() }))
+            .optional(),
+          checkRelativeLinks: z.boolean().optional(),
+          expectArchiveEntries: z.array(z.string()).optional(),
+          expectArchiveContainsPe: z.boolean().optional(),
+        }),
+      )
+      .optional(),
+    cliChecks: z
+      .array(
+        z.object({
+          label: z.string().optional(),
+          command: z.string().min(1),
+          stdin: z.string().optional(),
+          expectExitCode: z.number().optional(),
+          expectStdoutContains: z.string().optional(),
+          expectStdoutRegex: z.string().optional(),
+          expectStderrContains: z.string().optional(),
+          expectStderrEmpty: z.boolean().optional(),
+          expectJsonStdout: z.boolean().optional(),
+          expectJsonPaths: z
+            .array(z.object({ path: z.string(), equals: z.unknown().optional(), exists: z.boolean().optional() }))
+            .optional(),
+          expectFilesCreated: z.array(z.string()).optional(),
+          timeoutMs: z.number().optional(),
+        }),
+      )
+      .optional(),
+    serviceCheck: z
+      .object({
+        label: z.string().optional(),
+        startCommand: z.string().min(1),
+        readyPath: z.string().optional(),
+        readyTimeoutMs: z.number().optional(),
+        portEnvVar: z.string().optional(),
+        timeoutMs: z.number().optional(),
+        requests: z.array(
+          z.object({
+            label: z.string().optional(),
+            method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']).optional(),
+            path: z.string().min(1),
+            headers: z.record(z.string(), z.string()).optional(),
+            body: z.string().optional(),
+            expectStatus: z.number().optional(),
+            expectBodyContains: z.string().optional(),
+            expectJsonPaths: z
+              .array(z.object({ path: z.string(), equals: z.unknown().optional(), exists: z.boolean().optional() }))
+              .optional(),
+            expectHeaders: z.record(z.string(), z.string()).optional(),
+          }),
+        ),
+      })
+      .optional(),
+    emulatorCheck: z
+      .object({
+        label: z.string().optional(),
+        arch: z.enum(['x86_64', 'aarch64', 'riscv64', 'arm']),
+        accel: z.enum(['auto', 'kvm', 'hvf', 'whpx', 'tcg']).optional(),
+        machine: z.string().optional(),
+        memoryMb: z.number().optional(),
+        kernelPath: z.string().optional(),
+        biosOrFirmwarePath: z.string().optional(),
+        initrdPath: z.string().optional(),
+        drivePath: z.string().optional(),
+        appendArgs: z.string().optional(),
+        timeoutMs: z.number().optional(),
+        expectSerialContains: z.array(z.string()).optional(),
+        forbidSerialContains: z.array(z.string()).optional(),
+      })
       .optional(),
   }),
   z.object({
@@ -1023,20 +1123,28 @@ export class BackendIpcHandler {
           this.ensureRuntime(result.project.projectId, result.project.dbPath);
           await this.ensureCoreSessions(result.project.projectId, result.action, result.deskSummary);
           await this.sanitizeLegacyChecklists(result.project.projectId);
+          await this.recoverOrphanedMilestones(result.project.projectId);
           this.activeProjectId = result.project.projectId;
-          const initMsg: PersistedChatMessage = {
-            id: `desk-init-${this.clock.now()}`,
-            role: 'assistant',
-            text: result.deskSummary,
-            timestamp: this.clock.now(),
-          };
-          this.projectMessages.set(result.project.projectId, [initMsg]);
+          const deskMarkdown = result.deskSummary.trim().startsWith('#')
+            ? result.deskSummary
+            : `### Project Ready — \`${result.project.name}\`\n\n${result.deskSummary}\n\n- **Action:** \`${result.action}\`\n- **Folder:** \`${result.project.source.canonicalIdentity}\``;
+          const existingMsgs = this.projectMessages.get(result.project.projectId) ?? [];
+          if (existingMsgs.length === 0) {
+            existingMsgs.push({
+              id: `desk-init-${this.clock.now()}`,
+              role: 'assistant',
+              text: deskMarkdown,
+              timestamp: this.clock.now(),
+            });
+            this.projectMessages.set(result.project.projectId, existingMsgs);
+          }
           this.savePersistedSettings();
           return {
             id: req.id,
             ok: true,
             data: {
               ...result,
+              deskSummary: deskMarkdown,
               sessions: this.projectSessions.get(result.project.projectId) ?? [],
               messages: this.projectMessages.get(result.project.projectId) ?? [],
               uiLayout: this.projectUiLayouts.get(result.project.projectId),
@@ -1048,6 +1156,7 @@ export class BackendIpcHandler {
           this.ensureRuntime(rec.projectId, rec.dbPath);
           await this.ensureCoreSessions(rec.projectId, 'NEW', `Reopened project at ${rec.source.canonicalIdentity}.`);
           await this.sanitizeLegacyChecklists(rec.projectId);
+          await this.recoverOrphanedMilestones(rec.projectId);
           const legacyAliases = new Set(['chat-latest', 'gpt-4.1-mini', 'gpt-4.1', 'o4-mini']);
           const eff = this.getEffectiveSettings(rec.projectId);
           const sessList = this.projectSessions.get(rec.projectId) ?? [];
@@ -1099,7 +1208,7 @@ export class BackendIpcHandler {
             if (!existsSync(dir) || files.length >= 200) return;
             for (const ent of readdirSync(dir, { withFileTypes: true })) {
               if (files.length >= 200) break;
-              if (ent.name === '.git' || ent.name === 'node_modules') continue;
+              if (ent.name === '.git' || ent.name === 'node_modules' || ent.name === 'dist') continue;
               const full = join(dir, ent.name);
               if (ent.isDirectory()) {
                 walk(full);
@@ -1109,7 +1218,7 @@ export class BackendIpcHandler {
                   ? 'checklist'
                   : rel.startsWith('.agent-idea/docs/handoffs/')
                     ? 'handoff'
-                    : rel.startsWith('.agent-idea/docs/reports/')
+                    : rel.startsWith('.agent-idea/docs/reports/') || rel.startsWith('.agent-idea/docs/reviews/')
                       ? 'report'
                       : 'artifact';
                 files.push({ path: rel, category });
@@ -1141,9 +1250,32 @@ export class BackendIpcHandler {
         case 'DELIVERABLE_LIST': {
           const proj = this.onboarding.getProject(req.projectId);
           if (!proj) return { id: req.id, ok: false, error: 'PROJECT_NOT_FOUND' };
-          const discovery = discoverDeliverables(proj.source.managedWorkspaceRef);
+          const eff = this.getEffectiveSettings(req.projectId).effective;
+          const discovery = discoverDeliverables(proj.source.managedWorkspaceRef, {
+            executionMode: eff.executionMode,
+            sandboxBackend: eff.sandboxBackend,
+            allowNetwork: eff.sandboxConfig.allowNetwork,
+            browserVerifyAvailable: Boolean(this.hostBrowserVerify),
+          });
           const verifications = this.projectDeliverableVerifications.get(req.projectId) ?? [];
           return { id: req.id, ok: true, data: { ...discovery, verifications } };
+        }
+        case 'DELIVERABLE_ASSET_PREVIEW': {
+          const proj = this.onboarding.getProject(req.projectId);
+          if (!proj) return { id: req.id, ok: false, error: 'PROJECT_NOT_FOUND' };
+          const wsRoot = proj.source.managedWorkspaceRef;
+          const { ToolGateway } = await import('@agent-idea/workspace');
+          const gw = new ToolGateway();
+          const asset = inspectDeliverableAsset(gw, wsRoot, req.path, {
+            projectId: req.projectId,
+            role: 'reviewer',
+            executionMode: 'RESTRICTED',
+            workspaceRoot: wsRoot,
+            readOnlySkillRoots: [],
+            writable: false,
+            fenceValid: true,
+          });
+          return { id: req.id, ok: true, data: asset };
         }
         case 'DELIVERABLE_PREVIEW_BUNDLE': {
           const proj = this.onboarding.getProject(req.projectId);
@@ -1191,11 +1323,19 @@ export class BackendIpcHandler {
             gw,
             wsRoot,
             {
+              profile: req.profile,
               entryPath: req.entryPath,
+              buildCommand: req.buildCommand,
+              lintCommand: req.lintCommand,
               testCommand: req.testCommand,
               runTests: req.runTests ?? true,
               captureScreenshot: req.captureScreenshot ?? true,
               assertions: req.assertions,
+              artifactChecks: req.artifactChecks,
+              cliChecks: req.cliChecks,
+              serviceCheck: req.serviceCheck,
+              emulatorCheck: req.emulatorCheck,
+              timeoutMs: req.timeoutMs,
             },
             {
               effectiveMode: eff.executionMode,
@@ -1251,20 +1391,55 @@ export class BackendIpcHandler {
           const proj = this.onboarding.getProject(req.projectId);
           const projection = entry.runtime.getStatusProjection();
           const history = this.projectMessages.get(req.projectId) ?? [];
-          history.push({
-            id: `u-${this.clock.now()}`,
-            role: 'user',
-            text: req.replyToReportId ? `[Reply to ${req.replyToReportId}] ${req.text}` : req.text,
-            attachments: req.attachments?.map((a) => ({
-              name: a.name,
-              mimeType: a.mimeType,
-              sizeBytes: a.dataUrl?.length ?? 0,
-            })),
-            timestamp: this.clock.now(),
-          });
-          this.projectMessages.set(req.projectId, history);
-          this.savePersistedSettings();
-          this.emitProjectUpdate(req.projectId, 'MESSAGE_ADDED');
+          const incomingUserText = req.replyToReportId ? `[Reply to ${req.replyToReportId}] ${req.text}` : req.text;
+          const nowTs = this.clock.now();
+          let lastUserIdx = -1;
+          for (let i = history.length - 1; i >= 0; i--) {
+            if (history[i]?.role === 'user') {
+              lastUserIdx = i;
+              break;
+            }
+          }
+          const lastUserHist = lastUserIdx >= 0 ? history[lastUserIdx] : undefined;
+          const isRapidDuplicateUser =
+            Boolean(lastUserHist) &&
+            lastUserHist!.text.trim() === incomingUserText.trim() &&
+            Math.abs(nowTs - lastUserHist!.timestamp) < 1500;
+          if (isRapidDuplicateUser) {
+            const existingAssistant = history.slice(lastUserIdx + 1).find((m) => m.role === 'assistant');
+            if (existingAssistant) {
+              return {
+                id: req.id,
+                ok: true,
+                data: {
+                  providerUsed: this.openAiApiKey ? 'OpenAIResponsesProvider (Deduplicated)' : 'ScriptedTestProvider (Deduplicated)',
+                  deduplicated: true,
+                  assistantMessageId: existingAssistant.id,
+                  replyText: existingAssistant.text,
+                  steps: existingAssistant.steps,
+                  uiWidgets: existingAssistant.uiWidgets,
+                  messages: history,
+                  projection: entry.runtime.getStatusProjection(),
+                  sessions: this.projectSessions.get(req.projectId) ?? [],
+                },
+              };
+            }
+          } else {
+            history.push({
+              id: `u-${nowTs}`,
+              role: 'user',
+              text: incomingUserText,
+              attachments: req.attachments?.map((a) => ({
+                name: a.name,
+                mimeType: a.mimeType,
+                sizeBytes: a.dataUrl?.length ?? 0,
+              })),
+              timestamp: nowTs,
+            });
+            this.projectMessages.set(req.projectId, history);
+            this.savePersistedSettings();
+            this.emitProjectUpdate(req.projectId, 'MESSAGE_ADDED');
+          }
 
           if (!this.openAiApiKey) {
             const autoResult = await this.runDeterministicTurnLifecycle(
@@ -1272,8 +1447,9 @@ export class BackendIpcHandler {
               req.text,
               entry.runtime,
             );
+            const assistantMessageId = `fd-${this.clock.now()}`;
             history.push({
-              id: `fd-${this.clock.now()}`,
+              id: assistantMessageId,
               role: 'assistant',
               text: autoResult.replyText,
               steps: autoResult.steps,
@@ -1287,9 +1463,11 @@ export class BackendIpcHandler {
               ok: true,
               data: {
                 providerUsed: 'ScriptedTestProvider (Deterministic)',
+                assistantMessageId,
                 replyText: autoResult.replyText,
                 steps: autoResult.steps,
                 uiWidgets: autoResult.uiWidgets,
+                messages: history,
                 projection: entry.runtime.getStatusProjection(),
                 sessions: this.projectSessions.get(req.projectId) ?? [],
               },
@@ -1358,10 +1536,23 @@ export class BackendIpcHandler {
             void this.runLiveProjectPipeline(req.projectId);
           }
 
+          const assistantMessageId = `fd-${this.clock.now()}`;
+          const resolvedLang = this.resolveProjectLanguagePolicy(req.projectId).resolvedReportLanguage;
+          const synthesizedFallback = (() => {
+            const stepList = finalSteps
+              .slice(0, 8)
+              .map((st) => `- \`${st.label}\` (${st.status})`)
+              .join('\n');
+            if (resolvedLang === 'ko') {
+              return `### 요청 처리 완료\n\n도구 실행을 마쳤습니다.\n\n${stepList}`;
+            }
+            return `### Request Processed\n\nCompleted tool execution.\n\n${stepList}`;
+          })();
+          const finalReplyText = replyText.trim() ? replyText : synthesizedFallback;
           history.push({
-            id: `fd-${this.clock.now()}`,
+            id: assistantMessageId,
             role: 'assistant',
-            text: replyText || '(No text output)',
+            text: finalReplyText,
             steps: finalSteps,
             uiWidgets: fdRes.uiWidgets && fdRes.uiWidgets.length > 0 ? fdRes.uiWidgets : undefined,
             timestamp: this.clock.now(),
@@ -1373,8 +1564,11 @@ export class BackendIpcHandler {
             ok: true,
             data: {
               providerUsed: `OpenAIResponsesProvider (${fdRes.modelId})`,
-              replyText: replyText || '(No text output)',
+              assistantMessageId,
+              replyText: finalReplyText,
               steps: finalSteps,
+              uiWidgets: fdRes.uiWidgets && fdRes.uiWidgets.length > 0 ? fdRes.uiWidgets : undefined,
+              messages: history,
               projection: entry.runtime.getStatusProjection(),
               sessions: this.projectSessions.get(req.projectId) ?? [],
               pipelineRunning: this.runningPipelines.has(req.projectId),
@@ -2642,6 +2836,35 @@ export class BackendIpcHandler {
     };
   }
 
+  private async recoverOrphanedMilestones(projectId: string): Promise<number> {
+    if (this.runningPipelines.has(projectId)) return 0;
+    const entry = this.runtimes.get(projectId);
+    if (!entry) return 0;
+    let recovered = 0;
+    for (const ms of Object.values(entry.runtime.getState().milestones)) {
+      if (ms.state !== 'RUNNING' && ms.state !== 'VERIFYING') continue;
+      await entry.runtime.commitDurableMutation(
+        `recover-ms-${ms.id}-${this.clock.now()}`,
+        ms.id,
+        'MILESTONE_UPSERTED',
+        'controller',
+        {
+          milestone: {
+            ...ms,
+            state: 'FAILED',
+            reviewVerdict: ms.reviewVerdict ?? 'STALE',
+            reviewSummary: ms.reviewSummary ?? 'Interrupted by runtime restart (recovered)',
+          },
+        },
+      );
+      recovered += 1;
+    }
+    if (recovered > 0) {
+      this.emitProjectUpdate(projectId, 'ORPHANED_MILESTONES_RECOVERED');
+    }
+    return recovered;
+  }
+
   private async sanitizeLegacyChecklists(projectId: string): Promise<number> {
     const entry = this.runtimes.get(projectId);
     if (!entry) return 0;
@@ -3059,6 +3282,9 @@ export class BackendIpcHandler {
               this.savePersistedSettings();
               this.emitProjectUpdate(params.projectId, 'DELIVERABLE_VERIFIED');
             },
+            onStateChanged: (reason) => {
+              this.emitProjectUpdate(params.projectId, reason);
+            },
             hostBrowserVerify: this.hostBrowserVerify,
           },
           call,
@@ -3290,13 +3516,29 @@ export class BackendIpcHandler {
         .map((c) => `- ${c.id} (gen=${c.generation}, state=${c.state}, doc=${c.activeDocumentRef ?? 'none'}): ${c.subject}`)
         .join('\n');
 
+      const pipelineWsRoot = this.onboarding.getProject(projectId)?.source.managedWorkspaceRef;
+      const needsElaboration = openChecklists.filter((c) => {
+        if (c.state === 'NEW' || c.state === 'REFORM' || !c.activeDocumentRef) return true;
+        if (pipelineWsRoot && !existsSync(join(pipelineWsRoot, c.activeDocumentRef))) return true;
+        return false;
+      });
+      const alreadyElaborated = openChecklists.filter((c) => !needsElaboration.includes(c));
+      const elaborationPromptSection =
+        needsElaboration.length > 0
+          ? `Checklists requiring specification elaboration (${needsElaboration.length}):\n${needsElaboration.map((c) => `- ${c.id} (gen=${c.generation}, state=${c.state}, doc=${c.activeDocumentRef ?? 'none'}): ${c.subject}`).join('\n')}${
+              alreadyElaborated.length > 0
+                ? `\n\nPreviously elaborated open checklists (${alreadyElaborated.length} — DO NOT rewrite their spec docs unless superseded or modified by the new request):\n${alreadyElaborated.map((c) => `- ${c.id} (gen=${c.generation}, state=${c.state}, doc=${c.activeDocumentRef ?? 'none'}): ${c.subject}`).join('\n')}`
+                : ''
+            }`
+          : `All open checklists already have specification documents:\n${checklistSummary}`;
+
       // 1. Coordinator: Elaborate per-checklist spec documents & plan milestones
       const coordRes = await this.runLiveRoleSession({
         projectId,
         sessionId: coordId,
         role: 'coordinator',
         maxRounds: 10,
-        latestTurn: `Elaborate the following open checklists:\n${checklistSummary}\n\nSteps:\n1) Inspect available documents via documents.list (and read via documents.read).\n2) Review PROJECT_EFFECTIVE_DEFAULTS and MODEL_CATALOG_DECISION_GUIDE (model pros & cons).\n3) For EACH checklist, update or write a structured requirement & design specification document using documents.write (passing checklistId and docRef=".agent-idea/docs/checklists/<id>.md").\n4) Call plan.propose with concrete runnable milestones (new IDs such as ms-v2-1, ms-v2-2), dependencyIds, acceptanceCriteria, assignedModel, modelSelectionRationale, and sandboxProfile ({ backend, allowNetwork, blastRadiusNote }).`,
+        latestTurn: `${elaborationPromptSection}\n\nSteps:\n1) Inspect available documents via documents.list (and read via documents.read).\n2) Review PROJECT_EFFECTIVE_DEFAULTS and MODEL_CATALOG_DECISION_GUIDE (model pros & cons).\n3) Write or update a structured requirement & design specification document using documents.write (passing checklistId and docRef=".agent-idea/docs/checklists/<id>.md") for each checklist requiring elaboration above.\n4) Call plan.propose with concrete runnable milestones (new IDs such as ms-v2-1, ms-v2-2), dependencyIds, acceptanceCriteria, assignedModel, modelSelectionRationale, and sandboxProfile ({ backend, allowNetwork, blastRadiusNote }).`,
       });
 
       const hasRunnableMilestone = () => {
@@ -3335,8 +3577,14 @@ export class BackendIpcHandler {
       }
 
       // 2. DAG Parallel Milestone Wave Scheduler (Executor waves -> Reviewer verification)
-      const transitionChecklists = async (targetState: 'DOC' | 'EXEC' | 'VERIFY' | 'DONE') => {
+      const transitionChecklists = async (
+        targetState: 'DOC' | 'EXEC' | 'VERIFY' | 'DONE',
+        scopedChecklistIds?: Set<string>,
+      ) => {
         for (const c of Object.values(entry.runtime.getState().checklists)) {
+          if (scopedChecklistIds && scopedChecklistIds.size > 0 && !scopedChecklistIds.has(c.id)) {
+            continue;
+          }
           if (c.state !== 'DONE' && c.state !== 'CANCELLED' && c.state !== 'ARCHIVED') {
             await entry.runtime.commitDurableMutation(
               `chk-${targetState}-${c.id}-${this.clock.now()}`,
@@ -3351,11 +3599,14 @@ export class BackendIpcHandler {
       };
 
       const handoffRefs: string[] = [];
+      const reviewDocRefs: string[] = [];
       const runMilestoneIds = new Set<string>();
       const milestoneAttempts = new Map<string, number>();
       let seenNoticeCount = (this.pendingChecklistNotices.get(projectId) ?? []).length;
       let latestExecSteps: Array<{ label: string; role: string; sessionId: string; status: 'done' | 'running' | 'failed' }> = [];
       let latestReviewRes: Awaited<ReturnType<BackendIpcHandler['runLiveRoleSession']>> | null = null;
+      let latestWaveVerdictStr = 'PARTIAL';
+      let latestWaveReviewDetail = '';
       const seqBase = list.length + 1;
       let waveIdx = 0;
 
@@ -3391,6 +3642,7 @@ export class BackendIpcHandler {
         if (allMilestones.length === 0) break;
 
         // Cap corrective retries at 2 attempts per milestone; mark exhausted FAILED milestones BLOCKED
+        let blockedAny = false;
         for (const m of allMilestones) {
           if (m.state === 'FAILED' && (milestoneAttempts.get(m.id) ?? 0) >= 2) {
             await entry.runtime.commitDurableMutation(
@@ -3400,7 +3652,11 @@ export class BackendIpcHandler {
               'controller',
               { milestone: { ...m, state: 'BLOCKED' } },
             );
+            blockedAny = true;
           }
+        }
+        if (blockedAny) {
+          this.emitProjectUpdate(projectId, 'MILESTONE_UPDATED');
         }
 
         const readyMilestones = Object.values(entry.runtime.getState().milestones).filter((m) => {
@@ -3410,12 +3666,16 @@ export class BackendIpcHandler {
         });
         if (readyMilestones.length === 0) break;
 
+        const waveChecklistIds = new Set<string>();
         for (const m of readyMilestones) {
           milestoneAttempts.set(m.id, (milestoneAttempts.get(m.id) ?? 0) + 1);
           runMilestoneIds.add(m.id);
+          for (const cid of Object.keys(m.targetChecklistGenerations ?? {})) {
+            waveChecklistIds.add(cid);
+          }
         }
 
-        await transitionChecklists('EXEC');
+        await transitionChecklists('EXEC', waveChecklistIds);
 
         // Dispatch all ready milestones concurrently reusing warm Executor slot sessions across waves
         const waveResults = await Promise.all(
@@ -3483,6 +3743,7 @@ export class BackendIpcHandler {
                 },
               },
             );
+            this.emitProjectUpdate(projectId, 'MILESTONE_UPDATED');
 
             const msHandoffRef = `.agent-idea/docs/handoffs/${ms.id}-${execId}.md`;
             const upstreamHandoffs = ms.dependencyIds
@@ -3542,6 +3803,35 @@ export class BackendIpcHandler {
             });
 
             if (!execRes.error) {
+              if (pipelineWsRoot) {
+                const absHandoff = join(pipelineWsRoot, msHandoffRef);
+                if (!existsSync(absHandoff)) {
+                  try {
+                    mkdirSync(dirname(absHandoff), { recursive: true });
+                    const stepLines = execRes.steps
+                      .slice(0, 30)
+                      .map((st) => `- [${st.status}] ${st.label}`)
+                      .join('\n');
+                    const fallbackHandoff = [
+                      `# HANDOFF — ${ms.id}${ms.title ? `: ${ms.title}` : ''}`,
+                      '',
+                      `- **Executor Session:** \`${execId}\``,
+                      `- **Model:** \`${chosenModelId}\``,
+                      `- **Note:** Auto-materialized from executor session output (executor did not write \`${msHandoffRef}\`).`,
+                      '',
+                      '## Tool Steps',
+                      stepLines || '- (no tool steps recorded)',
+                      '',
+                      '## Summary',
+                      execRes.replyText.trim() || '(no reply text recorded)',
+                      '',
+                    ].join('\n');
+                    writeFileSync(absHandoff, fallbackHandoff, 'utf8');
+                  } catch {
+                    // Best-effort handoff materialization
+                  }
+                }
+              }
               handoffRefs.push(msHandoffRef);
               latestExecSteps = [...latestExecSteps, ...execRes.steps];
               const curMs = entry.runtime.getState().milestones[ms.id] ?? ms;
@@ -3552,6 +3842,7 @@ export class BackendIpcHandler {
                 'controller',
                 { milestone: { ...curMs, state: 'HANDOFF', assignedSessionId: execId, handoffRef: msHandoffRef } },
               );
+              this.emitProjectUpdate(projectId, 'MILESTONE_UPDATED');
               this.recordRoleMemoryLesson(
                 projectId,
                 'executor',
@@ -3570,7 +3861,7 @@ export class BackendIpcHandler {
         }
 
         // Independent Reviewer verifies the wave's HANDOFFs & artifacts (reused warm session)
-        await transitionChecklists('VERIFY');
+        await transitionChecklists('VERIFY', waveChecklistIds);
         const revDecision = selectModelFromCatalog(this.catalogCache, {
           role: 'reviewer',
           riskTier: 'HIGH_ASSURANCE',
@@ -3596,6 +3887,7 @@ export class BackendIpcHandler {
             { milestone: { ...curMs, state: 'VERIFYING' } },
           );
         }
+        this.emitProjectUpdate(projectId, 'MILESTONE_UPDATED');
 
         latestReviewRes = await this.runLiveRoleSession({
           projectId,
@@ -3615,18 +3907,55 @@ export class BackendIpcHandler {
           parsedProseVerdict ??
           'PARTIAL'
         ).toUpperCase();
-        const verdictSum = latestReviewRes.reviewVerdict?.summary ?? latestReviewRes.replyText.slice(0, 140);
+        const structuredFindings = Array.isArray(latestReviewRes.reviewVerdict?.findings)
+          ? latestReviewRes.reviewVerdict.findings
+          : [];
+        const replyBody = latestReviewRes.replyText.trim();
+        const findingsSection =
+          structuredFindings.length > 0 && !replyBody.includes('## Findings')
+            ? `\n\n## Structured Findings\n${structuredFindings.map((f) => `- ${typeof f === 'string' ? f : JSON.stringify(f)}`).join('\n')}`
+            : '';
+        const verdictSummaryRaw = (latestReviewRes.reviewVerdict?.summary ?? '').trim();
+        const fullReviewMarkdown = [
+          `# Wave ${waveIdx} Review — ${verdictStr}`,
+          '',
+          `- **Reviewer Session:** \`${revId}\``,
+          `- **Milestones:** ${waveResults.map((w) => `\`${w.ms.id}\``).join(', ')}`,
+          `- **Verdict:** **${verdictStr}**`,
+          '',
+          verdictSummaryRaw && !replyBody.includes(verdictSummaryRaw) ? `## Summary\n${verdictSummaryRaw}\n` : '',
+          replyBody || verdictSummaryRaw || '(no review body provided)',
+          findingsSection,
+          '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+        const reviewDocRef = `.agent-idea/docs/reviews/wave-${waveIdx}-${this.clock.now()}.md`;
+        if (pipelineWsRoot) {
+          try {
+            const absRev = join(pipelineWsRoot, reviewDocRef);
+            mkdirSync(dirname(absRev), { recursive: true });
+            writeFileSync(absRev, fullReviewMarkdown, 'utf8');
+            reviewDocRefs.push(reviewDocRef);
+          } catch {
+            // Best-effort review persistence
+          }
+        }
+        const verdictHeadline = (verdictSummaryRaw || replyBody || verdictStr).replace(/\s+/g, ' ').slice(0, 180);
+        const reviewDetail = `${fullReviewMarkdown.slice(0, 4000)}${reviewDocRefs.includes(reviewDocRef) ? `\n\nFull review document: ${reviewDocRef}` : ''}`;
+        latestWaveVerdictStr = verdictStr;
+        latestWaveReviewDetail = reviewDetail;
         this.recordSessionEvent(projectId, revId, {
           kind: 'REVIEW',
           title: `Review Verdict: ${verdictStr}`,
-          summary: `${verdictSum} · kept warm (hits=${revSess.cacheHitRatePct ?? 0}%)`,
+          summary: `${verdictHeadline} · kept warm (hits=${revSess.cacheHitRatePct ?? 0}%)`,
         });
         this.recordRoleMemoryLesson(
           projectId,
           'reviewer',
           'domain',
-          `Wave ${waveIdx} review (${verdictStr}): ${verdictSum}`,
-          waveResults.map((w) => w.msHandoffRef),
+          `Wave ${waveIdx} review (${verdictStr}): ${verdictHeadline}`,
+          [...waveResults.map((w) => w.msHandoffRef), ...(reviewDocRefs.includes(reviewDocRef) ? [reviewDocRef] : [])],
         );
 
         for (const w of waveResults) {
@@ -3641,10 +3970,42 @@ export class BackendIpcHandler {
                 ...curMs,
                 state: verdictStr === 'PASS' ? 'SUCCEEDED' : 'FAILED',
                 reviewVerdict: verdictStr,
-                reviewSummary: verdictSum,
+                reviewSummary: reviewDetail,
               },
             },
           );
+        }
+        this.emitProjectUpdate(projectId, 'MILESTONE_UPDATED');
+
+        // INV-12: Transition a checklist to DONE ONLY when Reviewer issued PASS and
+        // ALL active (non-superseded, non-cancelled) milestones targeting it are SUCCEEDED.
+        if (verdictStr === 'PASS') {
+          const latestState = entry.runtime.getState();
+          const allMs = Object.values(latestState.milestones);
+          let completedAny = false;
+          for (const cid of waveChecklistIds) {
+            const chk = latestState.checklists[cid];
+            if (!chk || chk.state === 'DONE' || chk.state === 'CANCELLED' || chk.state === 'ARCHIVED') continue;
+            const targeting = allMs.filter(
+              (m) =>
+                m.state !== 'SUPERSEDED' &&
+                m.state !== 'CANCELLED' &&
+                Boolean(m.targetChecklistGenerations && cid in m.targetChecklistGenerations),
+            );
+            if (targeting.length > 0 && targeting.every((m) => m.state === 'SUCCEEDED')) {
+              await entry.runtime.commitDurableMutation(
+                `chk-done-${cid}-${this.clock.now()}`,
+                cid,
+                'CHECKLIST_COMMITTED',
+                'controller',
+                { checklist: { ...chk, state: 'DONE' } },
+              );
+              completedAny = true;
+            }
+          }
+          if (completedAny) {
+            this.emitProjectUpdate(projectId, 'CHECKLIST_COMPLETED');
+          }
         }
       }
 
@@ -3682,8 +4043,8 @@ export class BackendIpcHandler {
         sessionId: repId,
         role: 'reporter',
         maxRounds: 8,
-        workingContext: `Reviewer verdict: ${JSON.stringify(revRes.reviewVerdict ?? { verdict: 'PASS', summary: revRes.replyText })}\nExecutor HANDOFF: ${handoffDocRef}`,
-        latestTurn: `Reconcile the evidence for:\n${checklistSummary}\n\nSteps:\n1) Inspect available docs via documents.list / artifacts.lookup.\n2) Write a concise report document to "${reportDocRef}" via documents.write (in English for canonical artifact caching).\n3) Call report.submit with kind="FINAL" (or "INTERMEDIATE" if not PASS), verdict="${revRes.reviewVerdict?.verdict ?? 'PASS'}", checklistIds=${JSON.stringify(openChecklists.map((c) => c.id))}, and summary.\n4) Write your final user-facing response in ${langPolicy.reportLanguageLabel} (${langPolicy.resolvedReportLanguage}) summarizing what was built and verified.`,
+        workingContext: `Reviewer verdict: ${JSON.stringify(revRes.reviewVerdict ?? { verdict: latestWaveVerdictStr, summary: latestWaveReviewDetail || revRes.replyText })}\nReview docs: ${reviewDocRefs.join(', ') || 'none'}\nExecutor HANDOFF: ${handoffDocRef}`,
+        latestTurn: `Reconcile the evidence for:\n${checklistSummary}\n\nSteps:\n1) Inspect available docs via documents.list / artifacts.lookup.\n2) Write a concise report document to "${reportDocRef}" via documents.write (in English for canonical artifact caching).\n3) Call report.submit with kind="FINAL" (or "INTERMEDIATE" if not PASS), verdict="${revRes.reviewVerdict?.verdict ?? latestWaveVerdictStr}", checklistIds=${JSON.stringify(openChecklists.map((c) => c.id))}, and summary.\n4) Write your final user-facing response in ${langPolicy.reportLanguageLabel} (${langPolicy.resolvedReportLanguage}) summarizing what was built and verified.`,
       });
       repSess.state = 'IDLE';
       this.recordSessionEvent(projectId, repId, {
@@ -3693,7 +4054,7 @@ export class BackendIpcHandler {
       });
 
       const history = this.projectMessages.get(projectId) ?? [];
-      const finalVerdict = (repRes.reportSubmitted?.verdict ?? revRes.reviewVerdict?.verdict ?? 'PASS').toUpperCase();
+      const finalVerdict = (repRes.reportSubmitted?.verdict ?? revRes.reviewVerdict?.verdict ?? latestWaveVerdictStr).toUpperCase();
       const allMsForReport = Object.values(entry.runtime.getState().milestones);
       const scopedMs =
         runMilestoneIds.size > 0

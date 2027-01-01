@@ -1,18 +1,26 @@
-/* Novela.so/ko Design System — Warm Paper, Charcoal Ink & Emerald Accent */
+/* Novela.so/ko Design System — High-Contrast Warm Paper, Charcoal Ink & Emerald Accent */
 .orch-shell {
-  --paper: #f0f2ed;
+  --paper: #ecefe9;
   --surface: #ffffff;
-  --surface-alt: #f7f8f5;
-  --border: #dde0da;
-  --border-strong: #c5c9c1;
-  --accent: #008265;
-  --accent-hover: #006e58;
-  --accent-soft: rgba(0, 130, 101, 0.09);
-  --ink: #1a1a16;
-  --ink-muted: #5c5f58;
-  --ink-subtle: #9a9890;
+  --surface-alt: #f4f6f2;
+  --border: #cfd5cb;
+  --border-strong: #aeb6aa;
+  --accent: #00735a;
+  --accent-hover: #005c48;
+  --accent-soft: rgba(0, 115, 90, 0.11);
+  --ink: #141612;
+  --ink-muted: #42473f;
+  --ink-subtle: #666c62;
+  --ok: #047857;
+  --ok-soft: #dcfce7;
+  --warn: #9a3412;
+  --warn-soft: #fef3c7;
+  --info: #1d4ed8;
+  --info-soft: #dbeafe;
   --danger: #b91c1c;
   --danger-soft: #fee2e2;
+  --code-bg: rgba(20, 22, 18, 0.065);
+  --card-shadow: 0 1px 2px rgba(15, 23, 18, 0.05);
 
   display: flex;
   height: 100vh;
@@ -24,24 +32,41 @@
 }
 
 .orch-shell ::selection {
-  background: #c9e3da;
+  background: #b7ded1;
   color: var(--ink);
 }
 
+.orch-shell code {
+  font-family: 'Geist Mono', 'Nanum Gothic Coding', ui-monospace, monospace;
+  font-size: 0.9em;
+  background: var(--code-bg);
+  color: var(--ink);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
 .orch-shell.dark {
-  --paper: #141513;
-  --surface: #1b1d1a;
-  --surface-alt: #222521;
-  --border: #2e322c;
-  --border-strong: #40453d;
-  --accent: #10a37f;
-  --accent-hover: #0d8c6d;
-  --accent-soft: rgba(16, 163, 127, 0.14);
-  --ink: #f0f2ed;
-  --ink-muted: #a6aaa0;
-  --ink-subtle: #74786e;
+  --paper: #111311;
+  --surface: #181b18;
+  --surface-alt: #212621;
+  --border: #323931;
+  --border-strong: #485247;
+  --accent: #10b981;
+  --accent-hover: #059669;
+  --accent-soft: rgba(16, 185, 129, 0.16);
+  --ink: #f3f5f1;
+  --ink-muted: #c2c8be;
+  --ink-subtle: #969e92;
+  --ok: #34d399;
+  --ok-soft: rgba(16, 185, 129, 0.18);
+  --warn: #fbbf24;
+  --warn-soft: rgba(245, 158, 11, 0.18);
+  --info: #60a5fa;
+  --info-soft: rgba(59, 130, 246, 0.18);
   --danger: #f87171;
-  --danger-soft: rgba(185, 28, 28, 0.25);
+  --danger-soft: rgba(239, 68, 68, 0.22);
+  --code-bg: rgba(243, 245, 241, 0.09);
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
 }
 
 .brand-dot {
@@ -62,7 +87,7 @@
 .select-light {
   background: var(--surface);
   color: var(--ink);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 7px 9px;
   font-size: 13px;
@@ -73,6 +98,7 @@
 .select-light:focus {
   outline: none;
   border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .btn-primary {
@@ -82,20 +108,20 @@
   border-radius: 6px;
   padding: 7px 13px;
   cursor: pointer;
-  font-weight: 500;
+  font-weight: 600;
   transition: background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
 }
 
 .btn-primary:hover {
   background: var(--accent-hover);
   transform: translateY(-1px);
-  box-shadow: 0 6px 20px -4px rgba(0, 130, 101, 0.35);
+  box-shadow: 0 6px 20px -4px rgba(0, 115, 90, 0.35);
 }
 
 .btn-secondary {
   background: var(--surface-alt);
   color: var(--ink);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 7px 12px;
   font-weight: 500;
@@ -104,8 +130,8 @@
 
 .btn-ghost {
   background: var(--surface-alt);
-  color: var(--ink-muted);
-  border: 1px solid var(--border);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   cursor: pointer;
 }
@@ -113,7 +139,7 @@
 .btn-ghost-dark {
   background: transparent;
   color: var(--ink-muted);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   cursor: pointer;
 }
@@ -130,27 +156,51 @@
 }
 
 .btn-sm { padding: 6px 10px; font-size: 12px; }
-.btn-xs { padding: 3px 8px; font-size: 11px; font-weight: 500; border-radius: 5px; border: 1px solid var(--border); background: var(--surface); color: var(--ink-muted); cursor: pointer; }
+.btn-xs {
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.btn-xs:hover {
+  background: var(--surface-alt);
+  border-color: var(--accent);
+}
 
-.pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
-.pill-muted { background: var(--paper); color: var(--ink-muted); border: 1px solid var(--border); }
-.pill-info { background: var(--accent-soft); color: var(--accent); }
-.pill-live { background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(0, 130, 101, 0.3); }
-.pill-ok { background: var(--accent-soft); color: var(--accent); }
-.pill-danger { background: var(--danger-soft); color: var(--danger); }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  line-height: 1.2;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pill-muted { background: var(--surface-alt); color: var(--ink-muted); border: 1px solid var(--border-strong); }
+.pill-info { background: var(--info-soft); color: var(--info); border: 1px solid transparent; }
+.pill-warn { background: var(--warn-soft); color: var(--warn); border: 1px solid transparent; }
+.pill-live { background: var(--ok-soft); color: var(--ok); border: 1px solid transparent; }
+.pill-ok { background: var(--ok-soft); color: var(--ok); border: 1px solid transparent; }
+.pill-danger { background: var(--danger-soft); color: var(--danger); border: 1px solid transparent; }
 
 .muted-text { font-size: 12px; color: var(--ink-muted); }
 .empty-hint { font-size: 13px; color: var(--ink-muted); }
-.status-ok { font-size: 13px; color: var(--accent); margin-top: 8px; }
-.error-banner { background: var(--danger-soft); color: var(--danger); padding: 7px 9px; border-radius: 6px; font-size: 12px; }
+.status-ok { font-size: 13px; color: var(--ok); margin-top: 8px; }
+.error-banner { background: var(--danger-soft); color: var(--danger); padding: 7px 9px; border-radius: 6px; font-size: 12px; font-weight: 500; }
 
 .json-pre {
   background: #141513;
-  color: #e6eae2;
-  padding: 9px;
+  color: #edf1ea;
+  padding: 10px;
   border-radius: 8px;
   font-family: 'Geist Mono', 'Nanum Gothic Coding', monospace;
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1.45;
   overflow-x: auto;
   margin-top: 8px;
 }

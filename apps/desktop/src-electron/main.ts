@@ -326,6 +326,10 @@ export class BackendSupervisor {
 export async function bootstrapElectronMain(): Promise<void> {
   const electron = await import('electron');
   const { app, BrowserWindow, dialog, ipcMain, safeStorage } = electron;
+  if (process.platform === 'linux') {
+    app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+    app.commandLine.appendSwitch('ignore-gpu-blocklist');
+  }
   const here = dirname(fileURLToPath(import.meta.url));
   const backendCli = join(here, '../../backend/dist/cli.js');
   const userDataDir = app.getPath('userData');
