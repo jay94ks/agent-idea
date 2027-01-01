@@ -148,15 +148,39 @@ export class MemoryStore {
   search(agentId: string, query: string, now: number): MemoryEntry[] {
     const role = this.agentRoles.get(agentId);
     if (!role) return [];
-    const q = query.toLowerCase();
-    return [...this.entries.values()].filter((e) => {
-      if (this.tombstones.has(e.id)) return false;
-      if (e.validity !== 'active') return false;
-      if (e.expiresAt !== undefined && e.expiresAt <= now) return false;
-      if (e.scope.projectId !== this.projectId) return false;
-      if (!checkRoleMemoryAllowlist(role, e).allowed) return false;
-      return e.content.toLowerCase().includes(q) || e.applicableWhen.some((w) => w.toLowerCase().includes(q));
-    });
+    const q = query.trim().toLowerCase();
+    const tokens = q
+      .split(/[\s,.;:!?()[\]{}"'`/\\|-]+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 2);
+
+    const scored: Array<{ entry: MemoryEntry; exact: number; tokenHits: number }> = [];
+    for (const e of this.entries.values()) {
+      if (this.tombstones.has(e.id)) continue;
+      if (e.validity !== 'active') continue;
+      if (e.expiresAt !== undefined && e.expiresAt <= now) continue;
+      if (e.scope.projectId !== this.projectId) continue;
+      if (!checkRoleMemoryAllowlist(role, e).allowed) continue;
+
+      const haystack = `${e.content} ${e.kind} ${e.applicableWhen.join(' ')} ${e.sourceRefs.join(' ')}`.toLowerCase();
+      if (!q) {
+        scored.push({ entry: e, exact: 1, tokenHits: 1 });
+        continue;
+      }
+      const exact = haystack.includes(q) ? 1 : 0;
+      const tokenHits = tokens.filter((t) => haystack.includes(t)).length;
+      if (exact || tokenHits > 0) {
+        scored.push({ entry: e, exact, tokenHits });
+      }
+    }
+    scored.sort(
+      (a, b) =>
+        b.exact - a.exact ||
+        b.tokenHits - a.tokenHits ||
+        b.entry.significance - a.entry.significance ||
+        a.entry.id.localeCompare(b.entry.id),
+    );
+    return scored.map((s) => s.entry);
   }
 
   show(id: string): MemoryEntry | undefined {

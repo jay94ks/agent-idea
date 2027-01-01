@@ -132,7 +132,9 @@ export interface RuntimeInternalSnapshot {
   };
 }
 
-export type MdiTabKind = 'chat' | 'observer' | 'pipeline' | 'watch' | 'memory' | 'capabilities' | 'settings' | 'inspector';
+export type MdiTabKind = 'chat' | 'observer' | 'pipeline' | 'watch' | 'memory' | 'detail' | 'capabilities' | 'settings' | 'inspector';
+
+export type DetailTabKind = 'activity' | 'checklist' | 'milestone';
 
 export type ReportLanguageSetting = 'auto' | 'en' | 'ko' | 'ja' | 'zh';
 
@@ -189,6 +191,9 @@ export interface MdiTab {
   title: string;
   closable: boolean;
   sessionId?: string;
+  detailKind?: DetailTabKind;
+  entityId?: string;
+  eventSeq?: number;
 }
 
 export interface MdiTabGroup {

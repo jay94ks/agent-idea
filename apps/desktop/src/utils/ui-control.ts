@@ -162,7 +162,22 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
           return;
         }
         case 'OPEN_TAB': {
-          store.openMdiTab(p.kind as 'chat' | 'observer' | 'pipeline' | 'watch' | 'memory' | 'capabilities' | 'settings' | 'inspector', String(p.title ?? 'Tab'));
+          store.openMdiTab(p.kind as 'chat' | 'observer' | 'pipeline' | 'watch' | 'memory' | 'detail' | 'capabilities' | 'settings' | 'inspector', String(p.title ?? 'Tab'));
+          reply({ ok: true });
+          return;
+        }
+        case 'OPEN_DETAIL': {
+          const dk = String(p.detailKind ?? '');
+          if (dk === 'checklist') {
+            store.openChecklistDetail(String(p.entityId ?? ''));
+          } else if (dk === 'milestone') {
+            store.openMilestoneDetail(String(p.entityId ?? ''));
+          } else if (dk === 'activity') {
+            store.openActivityDetail(String(p.sessionId ?? ''), Number(p.eventSeq ?? 0), p.title ? String(p.title) : undefined);
+          } else {
+            reply({ ok: false, error: `UNKNOWN_DETAIL_KIND:${dk}` });
+            return;
+          }
           reply({ ok: true });
           return;
         }
@@ -197,6 +212,11 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
         case 'RESUME': {
           await store.triggerResume();
           reply({ ok: true, stopped: store.currentProject?.stopped });
+          return;
+        }
+        case 'SYNC_WORKSPACE': {
+          await store.syncWorkspaceToSource();
+          reply({ ok: true, syncedCount: store.syncNotice });
           return;
         }
         case 'QUERY_DOM': {

@@ -287,13 +287,19 @@ watch(
         </div>
       </div>
       <div class="watch-feed">
-        <div v-for="ev in mergedFeed" :key="ev.key" class="watch-feed-row">
+        <div
+          v-for="ev in mergedFeed"
+          :key="ev.key"
+          class="watch-feed-row clickable-item"
+          :title="t('detail.openDetailTooltip')"
+          @click="store.openActivityDetail(ev.sessionId, ev.seq, ev.title)"
+        >
           <code class="feed-time">{{ fmtTime(ev.timestamp) }}</code>
           <span class="pill pill-info feed-role">{{ ev.role }}</span>
           <span :class="['pill', ev.kind === 'COMPACT' ? 'pill-warn' : ev.kind === 'REVIEW' ? 'pill-live' : 'pill-muted']">
             {{ ev.kind }}
           </span>
-          <button class="feed-session-link" @click="store.openObserverForSession(ev.sessionId)">
+          <button class="feed-session-link" @click.stop="store.openObserverForSession(ev.sessionId)">
             {{ ev.sessionId.slice(0, 14) }}
           </button>
           <div class="feed-text">
@@ -314,7 +320,13 @@ watch(
           <strong>{{ t('watch.checklistMilestoneProgress') }}</strong>
         </div>
         <div class="tracker-list">
-          <div v-for="c in proj.checklists" :key="c.id" class="tracker-card">
+          <div
+            v-for="c in proj.checklists"
+            :key="c.id"
+            class="tracker-card clickable-item"
+            :title="t('detail.openDetailTooltip')"
+            @click="store.openChecklistDetail(c.id)"
+          >
             <div class="tracker-top">
               <span style="font-weight: 600;">{{ c.subject }}</span>
               <span :class="['pill', statePillClass(c.state)]">{{ c.state }}</span>
@@ -329,12 +341,18 @@ watch(
               </span>
             </div>
             <div v-if="c.activeDocumentRef" style="margin-top: 4px;">
-              <button class="btn-link" @click="store.openDocumentInPipeline(c.activeDocumentRef)">
+              <button class="btn-link" @click.stop="store.openDocumentInPipeline(c.activeDocumentRef)">
                 📄 {{ c.activeDocumentRef }}
               </button>
             </div>
           </div>
-          <div v-for="m in proj.milestones" :key="m.id" class="tracker-card milestone">
+          <div
+            v-for="m in proj.milestones"
+            :key="m.id"
+            class="tracker-card milestone clickable-item"
+            :title="t('detail.openDetailTooltip')"
+            @click="store.openMilestoneDetail(m.id)"
+          >
             <div class="tracker-top">
               <span style="font-weight: 600;">{{ m.title || m.id }} (r{{ m.revision }})</span>
               <span :class="['pill', statePillClass(m.state)]">{{ m.state }}</span>
@@ -690,6 +708,8 @@ watch(
   font-size: 11px;
 }
 .btn-active { background: var(--accent, #4f46e5); color: #fff; }
+.clickable-item { cursor: pointer; }
+.clickable-item:hover { border-color: var(--accent, #4f46e5); }
 .btn-link { background: none; border: none; color: var(--accent, #4f46e5); cursor: pointer; padding: 0; font-size: 11px; text-decoration: underline; }
 .pill-warn { background: #fef3c7; color: #92400e; }
 .pill-danger { background: #fee2e2; color: #991b1b; }

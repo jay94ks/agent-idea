@@ -65,6 +65,10 @@ const { t } = useI18n();
       <button class="tab-btn" @click="store.openMdiTab('memory', t('tabs.memory'))">{{ t('menubar.addMemory') }}</button>
       <button class="tab-btn" @click="store.openMdiTab('observer', t('tabs.observer'))">{{ t('menubar.addObserver') }}</button>
       <button class="tab-btn" @click="store.openMdiTab('capabilities', t('tabs.capabilities')); store.refreshCapabilities()">{{ t('menubar.addCapabilities') }}</button>
+      <button class="tab-btn" @click="store.syncWorkspaceToSource()">{{ t('menubar.syncWorkspace') }}</button>
+      <span v-if="store.syncNotice !== ''" class="pill pill-live">
+        {{ t('menubar.syncedFiles', { count: store.syncNotice }) }}
+      </span>
       <button class="tab-btn" @click="store.globalSettingsVisible = false; store.projectSettingsVisible = true">{{ t('menubar.settings') }}</button>
       <button class="tab-btn" @click="store.setInspectorOpen(!store.inspectorOpen)">
         {{ store.inspectorOpen ? t('menubar.hideInspector') : t('menubar.inspector') }}

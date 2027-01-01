@@ -288,4 +288,25 @@ describe('M2.2 & M2.3 Adaptive Memory, Recall, Transitive Forgetting & Adaptatio
     expect(restored.listEntries()).toEqual([]);
     expect(restored.getValidityEpoch()).toBe(snap.memoryValidityEpoch + 1);
   });
+
+  it('matches multi-word tokenized queries across non-contiguous words and sourceRefs', () => {
+    const roles = new Map<string, Role>([['coord-1', 'coordinator']]);
+    const store = new MemoryStore('proj-1', roles);
+    const entry: MemoryEntry = {
+      ...makeEntry('m-chord', 'domain', 'Implemented chord reveal logic for Minesweeper grid.'),
+      sourceRefs: ['game.js'],
+      applicableWhen: ['board'],
+    };
+    store.applyPatch({
+      id: 'p-tok',
+      agentId: 'coord-1',
+      baseHead: 'HEAD_INIT',
+      contextEpoch: 1,
+      generationVector: {},
+      observedThrough: 'ev-tok',
+      operations: [{ op: 'ADD', targetIds: ['m-chord'], entry, sourceRefs: ['game.js'] }],
+    });
+    const hits = store.search('coord-1', 'minesweeper chord game.js', 100);
+    expect(hits.map((e) => e.id)).toEqual(['m-chord']);
+  });
 });

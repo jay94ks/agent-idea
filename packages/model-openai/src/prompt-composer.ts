@@ -32,6 +32,12 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     },
     {
       type: 'function',
+      name: 'documents.list',
+      description: 'List available checklist, handoff, plan, review, and report documents in the project',
+      parameters: { type: 'object', properties: { prefix: { type: 'string' } }, additionalProperties: false },
+    },
+    {
+      type: 'function',
       name: 'documents.read',
       description: 'Read a versioned project or checklist document',
       parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
@@ -67,6 +73,12 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
       name: 'capabilities.describe',
       description: 'Describe a capability descriptor by ID',
       parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'documents.list',
+      description: 'List available checklist, handoff, plan, review, and report documents in the project',
+      parameters: { type: 'object', properties: { prefix: { type: 'string' } }, additionalProperties: false },
     },
     {
       type: 'function',
@@ -133,6 +145,12 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
       name: 'capabilities.describe',
       description: 'Describe a capability descriptor by ID',
       parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'documents.list',
+      description: 'List available checklist, handoff, plan, review, and report documents in the project',
+      parameters: { type: 'object', properties: { prefix: { type: 'string' } }, additionalProperties: false },
     },
     {
       type: 'function',
@@ -217,6 +235,12 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     },
     {
       type: 'function',
+      name: 'documents.list',
+      description: 'List available checklist, handoff, plan, review, and report documents in the project',
+      parameters: { type: 'object', properties: { prefix: { type: 'string' } }, additionalProperties: false },
+    },
+    {
+      type: 'function',
       name: 'documents.read',
       description: 'Read a versioned checklist or HANDOFF document',
       parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
@@ -246,6 +270,12 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
       name: 'capabilities.list',
       description: 'List filtered capability metadata and availability',
       parameters: { type: 'object', properties: { filter: { type: 'string' } }, additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'documents.list',
+      description: 'List available checklist, handoff, plan, review, and report documents in the project',
+      parameters: { type: 'object', properties: { prefix: { type: 'string' } }, additionalProperties: false },
     },
     {
       type: 'function',

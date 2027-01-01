@@ -126,7 +126,14 @@ watch(
         <div class="panel-title">
           {{ t('pipeline.checklistsTitle', { done: proj.checklists.filter((c) => c.state === 'DONE').length, total: proj.checklists.length }) }}
         </div>
-        <div v-for="c in proj.checklists" :key="c.id" class="dag-card">
+        <div
+          v-for="c in proj.checklists"
+          :key="c.id"
+          class="dag-card"
+          style="cursor: pointer;"
+          :title="t('detail.openDetailTooltip')"
+          @click="store.openChecklistDetail(c.id)"
+        >
           <div class="dag-card-head">
             <span style="font-weight: 600;">{{ c.subject }}</span>
             <span :class="['pill', stateTone(c.state)]">{{ c.state }}</span>
@@ -136,7 +143,7 @@ watch(
             <button
               v-if="c.activeDocumentRef"
               class="btn-link"
-              @click="store.openDocumentInPipeline(c.activeDocumentRef)"
+              @click.stop="store.openDocumentInPipeline(c.activeDocumentRef)"
             >
               📄 {{ c.activeDocumentRef }}
             </button>
@@ -147,7 +154,14 @@ watch(
 
       <div class="dag-panel">
         <div class="panel-title">{{ t('pipeline.milestonesTitle', { count: proj.milestones.length }) }}</div>
-        <div v-for="m in proj.milestones" :key="m.id" class="dag-card">
+        <div
+          v-for="m in proj.milestones"
+          :key="m.id"
+          class="dag-card"
+          style="cursor: pointer;"
+          :title="t('detail.openDetailTooltip')"
+          @click="store.openMilestoneDetail(m.id)"
+        >
           <div class="dag-card-head">
             <span style="font-weight: 600;">{{ m.title || m.id }} (r{{ m.revision }})</span>
             <span :class="['pill', stateTone(m.state)]">{{ m.state }}</span>
@@ -167,10 +181,10 @@ watch(
             >
               sandbox: {{ m.sandboxProfile.backend || 'default' }} · net:{{ m.sandboxProfile.allowNetwork ? 'on' : 'off' }}
             </span>
-            <button v-if="m.assignedSessionId" class="btn-link" @click="inspectSession(m.assignedSessionId)">
+            <button v-if="m.assignedSessionId" class="btn-link" @click.stop="inspectSession(m.assignedSessionId)">
               exec: {{ m.assignedSessionId }}
             </button>
-            <button v-if="m.handoffRef" class="btn-link" @click="store.openDocumentInPipeline(m.handoffRef)">
+            <button v-if="m.handoffRef" class="btn-link" @click.stop="store.openDocumentInPipeline(m.handoffRef)">
               📋 {{ m.handoffRef }}
             </button>
           </div>

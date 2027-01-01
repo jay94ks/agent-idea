@@ -303,4 +303,121 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     expect(eff.projectOverrides.sessionCompactThresholdTokens).toBe(32_000);
     expect(eff.effective.sessionCompactThresholdTokens).toBe(32_000);
   });
+
+  it('normalizes nested intake.propose REVISE payloads, lists docs via documents.list, and smart-resolves documents.read', async () => {
+    const env = setupRuntime('agent-idea-intake-docs');
+    const baseCtx = {
+      projectId: 'proj-tools',
+      sessionId: 'conv-proj-tools',
+      role: 'conversation' as const,
+      workspaceRoot: env.wsRoot,
+      effectiveMode: 'RESTRICTED' as const,
+      runtime: env.runtime,
+      registry: env.registry,
+      skillManager: env.skillManager,
+      clock: env.clock,
+    };
+
+    const addRes = await executeLiveToolCall(baseCtx, {
+      callId: 'i1',
+      name: 'intake.propose',
+      argumentsJson: '{}',
+      parsedArguments: { proposal: { clauses: [{ title: 'Original Minesweeper board' }] } },
+    });
+    expect(addRes.ok).toBe(true);
+    const createdId = (JSON.parse(addRes.output) as { checklistIds: string[] }).checklistIds[0]!;
+    expect(env.runtime.getState().checklists[createdId]?.subject).toBe('Original Minesweeper board');
+
+    // Nested REVISE payload must extract clean subject text rather than JSON.stringify
+    const revRes = await executeLiveToolCall(baseCtx, {
+      callId: 'i2',
+      name: 'intake.propose',
+      argumentsJson: '{}',
+      parsedArguments: {
+        proposal: {
+          clauses: [{ checklistId: createdId, action: 'REVISE', change: { subject: 'Upgraded SVG characters & chord reveal' } }],
+        },
+      },
+    });
+    expect(revRes.ok).toBe(true);
+    expect(env.runtime.getState().checklists[createdId]?.subject).toBe('Upgraded SVG characters & chord reveal');
+    expect(env.runtime.getState().checklists[createdId]?.subject.startsWith('{')).toBe(false);
+
+    // documents.list discovers generated checklist doc
+    const listRes = await executeLiveToolCall(baseCtx, {
+      callId: 'dl1',
+      name: 'documents.list',
+      argumentsJson: '{}',
+      parsedArguments: {},
+    });
+    expect(listRes.ok).toBe(true);
+    const docs = (JSON.parse(listRes.output) as { documents: string[] }).documents;
+    expect(docs).toContain(`.agent-idea/docs/checklists/${createdId}.md`);
+
+    // documents.read resolves short filename inside checklists/
+    const shortRead = await executeLiveToolCall(baseCtx, {
+      callId: 'dr1',
+      name: 'documents.read',
+      argumentsJson: '{}',
+      parsedArguments: { docRef: `${createdId}.md` },
+    });
+    expect(shortRead.ok).toBe(true);
+    expect(shortRead.output).toContain('Original Minesweeper board');
+
+    // Missing document returns structured DOCUMENT_NOT_FOUND with availableDocuments instead of raw ENOENT throw
+    const missRead = await executeLiveToolCall(baseCtx, {
+      callId: 'dr2',
+      name: 'documents.read',
+      argumentsJson: '{}',
+      parsedArguments: { docRef: 'nonexistent.md' },
+    });
+    expect(missRead.ok).toBe(false);
+    expect(JSON.parse(missRead.output).error).toBe('DOCUMENT_NOT_FOUND');
+    expect(JSON.parse(missRead.output).availableDocuments).toContain(`.agent-idea/docs/checklists/${createdId}.md`);
+  });
+
+  it('automatically supersedes obsolete BLOCKED milestones when plan.propose targets the same checklist', async () => {
+    const env = setupRuntime('agent-idea-supersede');
+    const coordCtx = {
+      projectId: 'proj-tools',
+      sessionId: 'coord-proj-tools',
+      role: 'coordinator' as const,
+      workspaceRoot: env.wsRoot,
+      effectiveMode: 'RESTRICTED' as const,
+      runtime: env.runtime,
+      registry: env.registry,
+      skillManager: env.skillManager,
+      clock: env.clock,
+    };
+
+    await env.runtime.commitDurableMutation('chk-s1', 'chk-s1', 'CHECKLIST_COMMITTED', 'conversation', {
+      checklist: { id: 'chk-s1', subject: 'Upgrade game', generation: 1, state: 'NEW' },
+    });
+    await env.runtime.commitDurableMutation('ms-old', 'ms-old', 'MILESTONE_UPSERTED', 'coordinator', {
+      milestone: {
+        id: 'ms-old',
+        revision: 1,
+        state: 'BLOCKED',
+        targetChecklistGenerations: { 'chk-s1': 1 },
+        dependencyIds: [],
+        ownerCoordinatorId: 'coord-proj-tools',
+        ownershipEpoch: 1,
+        workGroupId: 'wg-main',
+      },
+    });
+
+    const planRes = await executeLiveToolCall(coordCtx, {
+      callId: 'pl1',
+      name: 'plan.propose',
+      argumentsJson: '{}',
+      parsedArguments: {
+        proposal: {
+          milestones: [{ id: 'ms-new-1', title: 'New pass', checklistIds: ['chk-s1'], dependencyIds: [] }],
+        },
+      },
+    });
+    expect(planRes.ok).toBe(true);
+    expect(env.runtime.getState().milestones['ms-old']?.state).toBe('SUPERSEDED');
+    expect(env.runtime.getState().milestones['ms-new-1']?.state).toBe('PLANNED');
+  });
 });

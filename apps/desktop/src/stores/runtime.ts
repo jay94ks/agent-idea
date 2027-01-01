@@ -7,6 +7,7 @@ import type {
   ChatItem,
   ChatStepSummary,
   ChecklistInspectItem,
+  DetailTabKind,
   EmulatorCapabilitiesState,
   EmulatorConfigState,
   EmulatorProfileState,
@@ -261,6 +262,7 @@ export const useRuntimeStore = defineStore('runtime', {
     } | null,
     replyToReportId: null as string | null,
     sendingChat: false,
+    syncNotice: '' as string,
   }),
 
   getters: {
@@ -728,6 +730,25 @@ export const useRuntimeStore = defineStore('runtime', {
       }
     },
 
+    async syncWorkspaceToSource() {
+      const proj = this.currentProject;
+      if (!proj) return;
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return;
+      const res = await send({
+        id: `sync-${Date.now()}`,
+        type: 'WORKSPACE_SYNC_TO_SOURCE',
+        projectId: proj.projectId,
+      });
+      if (res.ok && res.data) {
+        const d = res.data as { count?: number; alreadyInPlace?: boolean };
+        this.syncNotice = d.alreadyInPlace ? '0' : String(d.count ?? 0);
+        setTimeout(() => {
+          this.syncNotice = '';
+        }, 4000);
+      }
+    },
+
     discussInMainChat(refLabel: string) {
       const proj = this.currentProject;
       if (!proj) return;
@@ -805,19 +826,79 @@ export const useRuntimeStore = defineStore('runtime', {
       }
     },
 
-    openMdiTab(kind: MdiTabKind, title: string, options: { sessionId?: string; targetGroupId?: string; closable?: boolean } = {}) {
+    async readDocumentContent(path: string): Promise<string> {
+      const proj = this.currentProject;
+      if (!proj || !path) return '';
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return '';
+      const res = await send({
+        id: `docread-${Date.now()}`,
+        type: 'PROJECT_DOCUMENT_READ',
+        projectId: proj.projectId,
+        path,
+      });
+      if (res.ok && res.data) {
+        return (res.data as { content?: string }).content ?? '';
+      }
+      return `Failed to read ${path}: ${res.error ?? 'Unknown error'}`;
+    },
+
+    openChecklistDetail(checklistId: string) {
+      const chk = this.currentProject?.checklists.find((c) => c.id === checklistId);
+      const label = chk ? `Chk: ${chk.subject.slice(0, 18)}` : `Chk: ${checklistId}`;
+      this.openMdiTab('detail', label, {
+        detailKind: 'checklist',
+        entityId: checklistId,
+      });
+    },
+
+    openMilestoneDetail(milestoneId: string) {
+      const ms = this.currentProject?.milestones.find((m) => m.id === milestoneId);
+      const label = ms ? `MS: ${(ms.title || ms.id).slice(0, 18)}` : `MS: ${milestoneId}`;
+      this.openMdiTab('detail', label, {
+        detailKind: 'milestone',
+        entityId: milestoneId,
+      });
+    },
+
+    openActivityDetail(sessionId: string, eventSeq: number, title?: string) {
+      this.openMdiTab('detail', title ? `Act #${eventSeq}: ${title.slice(0, 16)}` : `Activity #${eventSeq}`, {
+        detailKind: 'activity',
+        sessionId,
+        eventSeq,
+        entityId: `${sessionId}:${eventSeq}`,
+      });
+    },
+
+    openMdiTab(
+      kind: MdiTabKind,
+      title: string,
+      options: {
+        sessionId?: string;
+        detailKind?: DetailTabKind;
+        entityId?: string;
+        eventSeq?: number;
+        targetGroupId?: string;
+        closable?: boolean;
+      } = {},
+    ) {
       const proj = this.currentProject;
       if (!proj) return;
       const groupId = options.targetGroupId ?? proj.activeGroupId;
       const group = proj.mdiGroups.find((g) => g.groupId === groupId) ?? proj.mdiGroups[0];
       if (!group) return;
 
-      const tabId = options.sessionId ? `tab-${kind}-${options.sessionId}` : `tab-${kind}`;
+      const tabId =
+        kind === 'detail'
+          ? `tab-detail-${options.detailKind ?? 'item'}-${options.entityId ?? options.sessionId ?? 'x'}${options.eventSeq !== undefined ? `-${options.eventSeq}` : ''}`
+          : options.sessionId
+            ? `tab-${kind}-${options.sessionId}`
+            : `tab-${kind}`;
       const existingInGroup = group.tabs.find((t) => t.id === tabId);
       if (existingInGroup) {
         group.activeTabId = existingInGroup.id;
         proj.activeGroupId = group.groupId;
-        if (options.sessionId) this.selectedObserverSessionId = options.sessionId;
+        if (options.sessionId && kind === 'observer') this.selectedObserverSessionId = options.sessionId;
         return;
       }
 
@@ -827,6 +908,9 @@ export const useRuntimeStore = defineStore('runtime', {
         title,
         closable: options.closable ?? kind !== 'chat',
         sessionId: options.sessionId,
+        detailKind: options.detailKind,
+        entityId: options.entityId,
+        eventSeq: options.eventSeq,
       };
       group.tabs.push(newTab);
       group.activeTabId = newTab.id;

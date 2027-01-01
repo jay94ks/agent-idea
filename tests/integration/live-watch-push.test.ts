@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -176,5 +177,160 @@ describe('Real-Time Push Updates for Read-Only Inspector & Active Watch', () => 
     expect(data.memorySummary.countsByKind.procedural).toBeGreaterThanOrEqual(2);
     expect(data.memorySummary.countsByValidity.active).toBeGreaterThanOrEqual(4);
     expect(data.memorySummary.entries[0]?.confidence).toBeGreaterThan(0);
+  });
+
+  it('recovers orphaned RUNNING sessions on boot (warm pool -> IDLE, legacy -> CLOSED/archived)', async () => {
+    const appDataRoot = makeTempDir('agent-idea-orphan-data-');
+    const targetDir = makeTempDir('agent-idea-orphan-proj-');
+    mkdirSync(targetDir, { recursive: true });
+
+    const h1 = new BackendIpcHandler(appDataRoot);
+    await h1.handle({
+      id: 'o-open',
+      type: 'PROJECT_OPEN_FOLDER',
+      projectId: 'proj-orphan',
+      name: 'orphan-demo',
+      targetDir,
+    });
+    h1.shutdown();
+
+    const settingsPath = join(appDataRoot, 'settings.json');
+    const raw = JSON.parse(readFileSync(settingsPath, 'utf8')) as {
+      projectSessions?: Record<string, Array<Record<string, unknown>>>;
+    };
+    raw.projectSessions = {
+      'proj-orphan': [
+        {
+          sessionId: 'coord-proj-orphan',
+          projectId: 'proj-orphan',
+          role: 'coordinator',
+          state: 'RUNNING',
+          archived: false,
+          modelId: 'gpt-6.3-astra',
+          modelSource: 'coordinator-auto',
+          modelRationale: 'test',
+          ownershipEpoch: 1,
+          events: [],
+        },
+        {
+          sessionId: 'rev-legacy-9999',
+          projectId: 'proj-orphan',
+          role: 'reviewer',
+          state: 'RUNNING',
+          archived: false,
+          modelId: 'gpt-6.3-astra',
+          modelSource: 'coordinator-auto',
+          modelRationale: 'test',
+          ownershipEpoch: 1,
+          events: [],
+        },
+      ],
+    };
+    writeFileSync(settingsPath, JSON.stringify(raw, null, 2), 'utf8');
+
+    const h2 = new BackendIpcHandler(appDataRoot);
+    await h2.handle({ id: 'o-reopen', type: 'PROJECT_REOPEN', projectId: 'proj-orphan' });
+    const snap = await h2.handle({ id: 'o-snap', type: 'STATUS_SNAPSHOT', projectId: 'proj-orphan' });
+    expect(snap.ok).toBe(true);
+    const sessions = (snap.data as { sessions: Array<{ sessionId: string; state: string; archived: boolean }> }).sessions;
+    const warmCoord = sessions.find((s) => s.sessionId === 'coord-proj-orphan');
+    const orphanRev = sessions.find((s) => s.sessionId === 'rev-legacy-9999');
+    expect(warmCoord?.state).toBe('IDLE');
+    expect(warmCoord?.archived).toBe(false);
+    expect(orphanRev?.state).toBe('CLOSED');
+    expect(orphanRev?.archived).toBe(true);
+    h2.shutdown();
+  });
+
+  it('sanitizes legacy raw-JSON checklist subjects on PROJECT_REOPEN and syncs managed workspace files to source without .git/.agent-idea', async () => {
+    const appDataRoot = makeTempDir('agent-idea-sync-data-');
+    const sourceDir = makeTempDir('agent-idea-sync-src-');
+    execFileSync('git', ['init', '-b', 'main', sourceDir]);
+    execFileSync('git', ['-C', sourceDir, 'config', 'user.email', 'test@example.com']);
+    execFileSync('git', ['-C', sourceDir, 'config', 'user.name', 'Test User']);
+    writeFileSync(join(sourceDir, 'keep.txt'), 'original', 'utf8');
+    execFileSync('git', ['-C', sourceDir, 'add', '.']);
+    execFileSync('git', ['-C', sourceDir, 'commit', '-m', 'init']);
+
+    const h1 = new BackendIpcHandler(appDataRoot);
+    const openRes = await h1.handle({
+      id: 'sy-open',
+      type: 'PROJECT_OPEN_FOLDER',
+      projectId: 'proj-sync',
+      name: 'sync-demo',
+      targetDir: sourceDir,
+    });
+    expect(openRes.ok).toBe(true);
+    const managedRef = (openRes.data as { project: { source: { managedWorkspaceRef: string } } }).project.source.managedWorkspaceRef;
+
+    // Seed a legacy corrupted JSON checklist directly on disk (via CHAT_SEND or runtime)
+    const h1Internal = h1 as unknown as {
+      runtimes: Map<string, { runtime: { commitDurableMutation: (...args: unknown[]) => Promise<void> } }>;
+    };
+    const rt = h1Internal.runtimes.get('proj-sync')!.runtime;
+    await rt.commitDurableMutation('chk-bad', 'chk-bad', 'CHECKLIST_COMMITTED', 'conversation', {
+      checklist: {
+        id: 'chk-bad',
+        subject: JSON.stringify({ checklistId: 'chk-bad', action: 'REVISE', change: { subject: 'Clean Minesweeper Title' } }),
+        generation: 1,
+        state: 'NEW',
+      },
+    });
+    writeFileSync(join(managedRef, 'index.html'), '<h1>Starlight</h1>', 'utf8');
+    mkdirSync(join(managedRef, '.agent-idea', 'docs'), { recursive: true });
+    writeFileSync(join(managedRef, '.agent-idea', 'docs', 'internal.md'), 'internal', 'utf8');
+    h1.shutdown();
+
+    const h2 = new BackendIpcHandler(appDataRoot);
+    const reopen = await h2.handle({ id: 'sy-reopen', type: 'PROJECT_REOPEN', projectId: 'proj-sync' });
+    expect(reopen.ok).toBe(true);
+
+    const snap = await h2.handle({ id: 'sy-snap', type: 'STATUS_SNAPSHOT', projectId: 'proj-sync' });
+    const chk = (snap.data as { checklistsFull: Array<{ id: string; subject: string }> }).checklistsFull.find((c) => c.id === 'chk-bad');
+    expect(chk?.subject).toBe('Clean Minesweeper Title');
+
+    const syncRes = await h2.handle({ id: 'sy-sync', type: 'WORKSPACE_SYNC_TO_SOURCE', projectId: 'proj-sync' });
+    expect(syncRes.ok).toBe(true);
+    expect(readFileSync(join(sourceDir, 'index.html'), 'utf8')).toBe('<h1>Starlight</h1>');
+    expect(readFileSync(join(sourceDir, 'keep.txt'), 'utf8')).toBe('original');
+    expect((syncRes.data as { syncedFiles: string[] }).syncedFiles).not.toContain('.agent-idea/docs/internal.md');
+
+    const layRes = await h2.handle({
+      id: 'lay-detail',
+      type: 'SET_PROJECT_UI_LAYOUT',
+      projectId: 'proj-sync',
+      layout: {
+        activeGroupId: 'grp-main',
+        mdiGroups: [
+          {
+            groupId: 'grp-main',
+            activeTabId: 'tab-detail-chk',
+            tabs: [
+              { id: 'tab-mem', kind: 'memory', title: 'Memory', closable: true },
+              {
+                id: 'tab-detail-chk',
+                kind: 'detail',
+                title: 'Checklist: chk-bad',
+                closable: true,
+                detailKind: 'checklist',
+                entityId: 'chk-bad',
+              },
+              {
+                id: 'tab-detail-act',
+                kind: 'detail',
+                title: 'Activity #1',
+                closable: true,
+                detailKind: 'activity',
+                sessionId: 'conv-proj-sync',
+                entityId: 'conv-proj-sync:1',
+                eventSeq: 1,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(layRes.ok).toBe(true);
+    h2.shutdown();
   });
 });

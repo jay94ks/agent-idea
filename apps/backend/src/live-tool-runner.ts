@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import type { CapabilityRegistry, SkillManager } from '@agent-idea/capabilities';
 import type { Clock, Role } from '@agent-idea/contracts';
 import type { ToolCallItem } from '@agent-idea/model-openai';
@@ -212,22 +212,44 @@ export async function executeLiveToolCall(
         committedIds.push(chkId);
       };
 
+      const extractClauseSubject = (obj: Record<string, unknown>, isRevision: boolean): string => {
+        const directKeys = ['text', 'subject', 'title', 'summary', 'description', 'goal'] as const;
+        for (const k of directKeys) {
+          const val = obj[k];
+          if (typeof val === 'string') {
+            const trimmed = val.trim();
+            if (trimmed && !trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+              return trimmed.slice(0, 120);
+            }
+          }
+        }
+        for (const nestedKey of ['change', 'delta', 'update'] as const) {
+          const nested = obj[nestedKey];
+          if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+            const sub = extractClauseSubject(nested as Record<string, unknown>, true);
+            if (sub) return sub;
+          }
+        }
+        return isRevision ? '' : 'Checklist item';
+      };
+
       if (rawClauses && rawClauses.length > 0) {
         for (let i = 0; i < rawClauses.length; i++) {
-          const item = rawClauses[i] as Record<string, unknown>;
-          const subj = String(
-            item.text ?? item.subject ?? item.title ?? item.summary ?? item.kind ?? JSON.stringify(item),
-          ).slice(0, 120);
-          const targetId = typeof item.checklistId === 'string' ? item.checklistId : typeof item.id === 'string' && item.id.startsWith('chk-') ? item.id : undefined;
+          const item = (rawClauses[i] ?? {}) as Record<string, unknown>;
+          const targetId =
+            typeof item.checklistId === 'string'
+              ? item.checklistId
+              : typeof item.id === 'string' && item.id.startsWith('chk-')
+                ? item.id
+                : undefined;
           const action = typeof item.action === 'string' ? item.action.toUpperCase() : undefined;
+          const subj = extractClauseSubject(item, Boolean(targetId && action === 'REVISE'));
           await upsertOrReviseChecklist(subj, i + 1, targetId, action);
         }
       } else {
-        const subj = String(
-          proposal.summary ?? proposal.title ?? proposal.goal ?? JSON.stringify(proposal),
-        ).slice(0, 120);
         const targetId = typeof proposal.checklistId === 'string' ? proposal.checklistId : undefined;
         const action = typeof proposal.action === 'string' ? proposal.action.toUpperCase() : undefined;
+        const subj = extractClauseSubject(proposal, Boolean(targetId && action === 'REVISE'));
         await upsertOrReviseChecklist(subj, 1, targetId, action);
       }
 
@@ -268,11 +290,66 @@ export async function executeLiveToolCall(
       };
     }
 
+    const listProjectDocuments = (prefix?: string): string[] => {
+      const results: string[] = [];
+      const docsRoot = join(ctx.workspaceRoot, '.agent-idea', 'docs');
+      const walk = (dir: string) => {
+        if (!existsSync(dir)) return;
+        for (const ent of readdirSync(dir, { withFileTypes: true })) {
+          const full = join(dir, ent.name);
+          if (ent.isDirectory()) walk(full);
+          else results.push(relative(ctx.workspaceRoot, full).replace(/\\/g, '/'));
+        }
+      };
+      walk(docsRoot);
+      if (existsSync(ctx.workspaceRoot)) {
+        for (const ent of readdirSync(ctx.workspaceRoot, { withFileTypes: true })) {
+          if (ent.isFile() && (/^README/i.test(ent.name) || /^HANDOFF/i.test(ent.name))) {
+            results.push(ent.name);
+          }
+        }
+      }
+      const normPrefix = (prefix ?? '').trim().toLowerCase();
+      return results
+        .filter((p) => (!normPrefix ? true : p.toLowerCase().includes(normPrefix)))
+        .sort();
+    };
+
+    if (call.name === 'documents.list') {
+      const docs = listProjectDocuments(typeof args.prefix === 'string' ? args.prefix : undefined);
+      return {
+        ok: true,
+        output: JSON.stringify({ documents: docs }),
+        summary: `Listed ${docs.length} document(s)`,
+      };
+    }
+
     if (call.name === 'documents.read') {
-      const rawRef = String(args.docRef ?? '');
-      const relPath = normalizeDocRelPath(rawRef);
-      const text = gw.readWorkspaceFile(readGrant, existsSync(join(ctx.workspaceRoot, rawRef)) ? rawRef : relPath);
-      return { ok: true, output: text, summary: `Read document ${relPath}` };
+      const rawRef = String(args.docRef ?? '').trim();
+      const base = basename(rawRef);
+      const candidates = [
+        rawRef,
+        normalizeDocRelPath(rawRef),
+        `.agent-idea/docs/checklists/${base}`,
+        `.agent-idea/docs/handoffs/${base}`,
+        `.agent-idea/docs/reports/${base}`,
+        base,
+      ].filter((c, i, arr) => c && arr.indexOf(c) === i);
+      const hit = candidates.find((c) => existsSync(join(ctx.workspaceRoot, c)));
+      if (!hit) {
+        const availableDocuments = listProjectDocuments();
+        return {
+          ok: false,
+          output: JSON.stringify({
+            error: 'DOCUMENT_NOT_FOUND',
+            requested: rawRef,
+            availableDocuments,
+          }),
+          summary: `Document not found: ${rawRef} (${availableDocuments.length} available)`,
+        };
+      }
+      const text = gw.readWorkspaceFile(readGrant, hit);
+      return { ok: true, output: text, summary: `Read document ${hit}` };
     }
 
     if (call.name === 'plan.propose') {
@@ -283,9 +360,12 @@ export async function executeLiveToolCall(
           ? proposal.items
           : [proposal];
       const planned: Array<{ id: string; title: string; description: string; checklistIds: string[] }> = [];
+      const proposedIds = new Set<string>();
+      const touchedChecklistIds = new Set<string>();
       for (let i = 0; i < rawMilestones.length; i++) {
         const m = (rawMilestones[i] ?? {}) as Record<string, unknown>;
         const msId = String(m.id ?? `ms-${ctx.clock.now()}-${i + 1}`);
+        proposedIds.add(msId);
         const title = String(m.title ?? m.name ?? m.goal ?? `Milestone ${i + 1}`).slice(0, 100);
         const description = String(m.description ?? m.scope ?? m.summary ?? title);
         const checklistIds = Array.isArray(m.checklistIds)
@@ -293,6 +373,7 @@ export async function executeLiveToolCall(
           : Object.keys(ctx.runtime.getState().checklists);
         const targetChecklistGenerations: Record<string, number> = {};
         for (const cid of checklistIds) {
+          touchedChecklistIds.add(cid);
           targetChecklistGenerations[cid] = ctx.runtime.getState().checklists[cid]?.generation ?? 1;
         }
         const dependencyIds = Array.isArray(m.dependencyIds) ? m.dependencyIds.map(String) : [];
@@ -345,6 +426,22 @@ export async function executeLiveToolCall(
           }
         }
         planned.push({ id: msId, title, description, checklistIds });
+      }
+      // Automatically supersede obsolete BLOCKED/FAILED milestones replaced by this new plan
+      for (const existingMs of Object.values(ctx.runtime.getState().milestones)) {
+        if (proposedIds.has(existingMs.id)) continue;
+        if (existingMs.state !== 'BLOCKED' && existingMs.state !== 'FAILED') continue;
+        const genKeys = Object.keys(existingMs.targetChecklistGenerations ?? {});
+        const overlaps = genKeys.length === 0 || genKeys.some((k) => touchedChecklistIds.has(k));
+        if (overlaps) {
+          await ctx.runtime.commitDurableMutation(
+            `sup-${existingMs.id}-${ctx.clock.now()}`,
+            existingMs.id,
+            'MILESTONE_UPSERTED',
+            'coordinator',
+            { milestone: { ...existingMs, state: 'SUPERSEDED' } },
+          );
+        }
       }
       ctx.onPlanProposed?.(planned);
       return {

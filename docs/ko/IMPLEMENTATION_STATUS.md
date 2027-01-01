@@ -6,8 +6,11 @@
 
 - **모노레포 빌드 (`corepack pnpm -r build`):** 9개 워크스페이스 패키지(`contracts`, `persistence`, `model-openai`, `workspace`, `capabilities`, `memory`, `runtime`, `backend`, `desktop`) 모두 빌드 성공 (Vite `three` + `echarts` 번들링 포함)
 - **데스크톱 타입체크 (`corepack pnpm --filter @agent-idea/desktop typecheck`):** 오류 0건 통과
-- **자동화 테스트 스위트 (`corepack pnpm test`):** **15개 테스트 파일, 57/57 테스트 통과** (병렬 15초 한도에서 56/57 통과 및 `tests/integration/demo-e2e.test.ts` 단독 10.0초 통과; WSL `/mnt/c` I/O 환경을 위해 `vitest.config.ts` `testTimeout: 30000` 설정). `ScriptedTestProvider`, 실제 SQLite, 임시 Git, stdio/HTTP MCP, 시스템 샌드박스, Windows 어댑터, QEMU 에뮬레이터, GPT-6 카탈로그, `MemoryStore` 스냅샷 영속화, 세션 컴팩션, `RUNTIME_EVENT` 실시간 푸시, EN 기본/KO UI i18n, 영문 사고/프로젝트 언어 보고 정책, 웜 세션 재사용·프롬프트 캐시 텔레메트리, 분류별 `memorySummary` 검증 포함
-- **라이브 Electron UI 검증 (`AGENT_IDEA_UI_CONTROL=1`):** EN 기본 UI(`Active Watch`, `Memory`, `Settings (App-Wide)`), 실시간 KO 전환 및 재시작 영속성, `Active Watch` Three.js `WebGL 3D` 토폴로지 + ECharts 듀얼 차트 마운트, 분류별 `Memory` 탐색기(실제 프로젝트 기억 134건 카테고리 분류) 확인
+- **자동화 테스트 스위트 (`corepack pnpm test`):** **15개 테스트 파일, 62/62 테스트 통과** (`vitest.config.ts` `testTimeout: 30000`). 중첩 `intake.propose` 정규화, `documents.list`/스마트 `documents.read`, 토큰 기반 `MemoryStore.search`, 고아 세션 복구, `plan.propose` 시 구형 `BLOCKED`/`FAILED` 마일스톤 자동 `SUPERSEDED`, 레거시 JSON 체크리스트 자동 정화, `WORKSPACE_SYNC_TO_SOURCE` 회귀 테스트 포함
+- **라이브 Electron UI 및 OpenAI 파이프라인 검증 (`miner` 프로젝트):**
+  - EN 기본 UI, 실시간 KO 전환/영속성, `Active Watch` Three.js `WebGL 3D` + ECharts, 분류별 `Memory`(실제 241건), `Sync to Folder` 버튼, `ChatPane` `STOPPED` 경고 배너/원클릭 `RESUME` 구현·확인
+  - `TRUSTED_HOST_EXECUTION` + `EN Think · KO Report` 라이브 완주: 6개 웜 세션 재사용(`exec-slot-1/2` `reuseCount: 2`, `rev` `reuseCount: 2`, `rep` `reuseCount: 3`), 신규 파일 `ms-v3-1.baseline.test.js`(6.7KB) 작성, `Review Verdict: PASS`, `reportKind: FINAL`, **`/home/jay94ks/miner`에 9개 파일 동기화 완료**
+  - 실제 OpenAI 프롬프트 캐시 적중률: **357,546 / 730,987 입력 토큰 (전체 ~49%; `conv` 62%, `exec-slot-1` 55%, `exec-slot-2` 54%, `rev` 50%)**
 - **수동 / 대기 항목:** [남은 마일스톤](MILESTONES.md) 참고 (`test:live` 및 Windows 호스트 NSIS `build:win`)
 
 ## 커널 불변식 추적표

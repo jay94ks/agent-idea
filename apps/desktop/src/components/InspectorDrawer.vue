@@ -45,7 +45,13 @@ const activeSessions = computed(() =>
         </div>
         <div class="inspect-detail">
           <div>epoch: <code>#{{ s.contextEpoch ?? 1 }}</code> · compact: <code>{{ s.compactionCount ?? 0 }}</code></div>
-          <div v-if="s.events.length > 0" class="last-ev-line">
+          <div
+            v-if="s.events.length > 0"
+            class="last-ev-line"
+            style="cursor: pointer; text-decoration: underline;"
+            :title="t('detail.openDetailTooltip')"
+            @click.stop="store.openActivityDetail(s.sessionId, s.events[s.events.length - 1]!.seq, s.events[s.events.length - 1]!.title)"
+          >
             {{ s.events[s.events.length - 1]?.title }}
           </div>
         </div>
@@ -59,7 +65,10 @@ const activeSessions = computed(() =>
       <div v-for="c in store.currentProject.checklists" :key="c.id" class="inspect-card">
         <div class="inspect-card-head" @click="expandedChecklists[c.id] = !expandedChecklists[c.id]">
           <span style="overflow: hidden; text-overflow: ellipsis;">{{ c.subject }}</span>
-          <span :class="['pill', c.state === 'DONE' ? 'pill-live' : 'pill-info']">{{ c.state }}</span>
+          <div style="display: flex; gap: 4px; align-items: center;">
+            <span :class="['pill', c.state === 'DONE' ? 'pill-live' : 'pill-info']">{{ c.state }}</span>
+            <button class="btn-xs" :title="t('detail.openDetailTooltip')" @click.stop="store.openChecklistDetail(c.id)">↗</button>
+          </div>
         </div>
         <div v-if="expandedChecklists[c.id]" class="inspect-detail">
           <div>id: <code>{{ c.id }}</code> · gen: <code>{{ c.generation }}</code></div>
@@ -77,7 +86,14 @@ const activeSessions = computed(() =>
 
     <div class="inspector-section">
       <div class="inspector-label">{{ t('inspector.milestones', { count: store.currentProject.milestones.length }) }}</div>
-      <div v-for="m in store.currentProject.milestones" :key="m.id" class="inspect-card">
+      <div
+        v-for="m in store.currentProject.milestones"
+        :key="m.id"
+        class="inspect-card"
+        style="cursor: pointer;"
+        :title="t('detail.openDetailTooltip')"
+        @click="store.openMilestoneDetail(m.id)"
+      >
         <div class="inspect-card-head">
           <span>{{ m.title || m.id }} (r{{ m.revision }})</span>
           <span class="pill pill-muted">{{ m.state }}</span>
@@ -87,7 +103,7 @@ const activeSessions = computed(() =>
           <div v-if="m.assignedModel">model: <code>{{ m.assignedModel }}</code></div>
           <div v-if="m.assignedSessionId">
             exec:
-            <button class="btn-xs" @click="store.openObserverForSession(m.assignedSessionId)">
+            <button class="btn-xs" @click.stop="store.openObserverForSession(m.assignedSessionId)">
               {{ m.assignedSessionId }}
             </button>
           </div>

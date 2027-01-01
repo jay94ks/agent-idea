@@ -80,12 +80,28 @@ function onComposerKeydown(e: KeyboardEvent) {
         </div>
       </div>
       <div v-if="checklistOpen" class="checklist-chips">
-        <span v-for="c in store.currentProject.checklists" :key="c.id" class="pill pill-info">
+        <button
+          v-for="c in store.currentProject.checklists"
+          :key="c.id"
+          type="button"
+          class="pill pill-info"
+          style="cursor: pointer; border: 1px solid transparent;"
+          :title="t('detail.openDetailTooltip')"
+          @click="store.openChecklistDetail(c.id)"
+        >
           {{ c.subject }} · {{ c.state }} (g{{ c.generation }})
-        </span>
-        <span v-for="m in store.currentProject.milestones" :key="m.id" class="pill pill-muted">
+        </button>
+        <button
+          v-for="m in store.currentProject.milestones"
+          :key="m.id"
+          type="button"
+          class="pill pill-muted"
+          style="cursor: pointer; border: 1px solid transparent;"
+          :title="t('detail.openDetailTooltip')"
+          @click="store.openMilestoneDetail(m.id)"
+        >
           {{ m.title || m.id }} · {{ m.state }}
-        </span>
+        </button>
       </div>
     </section>
 
@@ -161,6 +177,12 @@ function onComposerKeydown(e: KeyboardEvent) {
     </section>
 
     <div class="composer-wrap">
+      <div v-if="store.currentProject.stopped" class="stopped-banner">
+        <span>⚠ {{ t('chat.stoppedBanner', { epoch: store.currentProject.safetyEpoch }) }}</span>
+        <button type="button" class="btn-primary btn-xs" @click="store.triggerResume()">
+          {{ t('chat.resumeNow') }}
+        </button>
+      </div>
       <div class="composer-card">
         <div v-if="showSlashMenu" class="slash-popover">
           <button v-for="sc in slashCommands" :key="sc.cmd" type="button" class="slash-item" @click="insertSlashCommand(sc.cmd)">
@@ -241,6 +263,7 @@ function onComposerKeydown(e: KeyboardEvent) {
 .assistant-prose :deep(.md-li) { padding-left: 4px; margin: 2px 0; }
 .artifact-refs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); }
 .composer-wrap { max-width: 820px; width: 100%; margin: 6px auto 0; position: relative; }
+.stopped-banner { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #fee2e2; color: #991b1b; border: 1px solid #f87171; border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; font-size: 12px; font-weight: 600; }
 .composer-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; box-shadow: 0 4px 16px -4px rgba(20, 21, 19, 0.08); }
 .composer-card:focus-within { border-color: var(--accent); }
 .composer-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }

@@ -4,6 +4,7 @@ import ActiveWatchPane from './components/ActiveWatchPane.vue';
 import CapabilitiesPane from './components/CapabilitiesPane.vue';
 import ChatPane from './components/ChatPane.vue';
 import InspectorDrawer from './components/InspectorDrawer.vue';
+import ItemDetailPane from './components/ItemDetailPane.vue';
 import MemoryPane from './components/MemoryPane.vue';
 import ModalsOverlay from './components/ModalsOverlay.vue';
 import PipelinePane from './components/PipelinePane.vue';
@@ -22,6 +23,19 @@ const draggedTab = ref<{ fromGroupId: string; tabId: string } | null>(null);
 function formatTabTitle(tab: MdiTab): string {
   if (tab.kind === 'observer' && tab.sessionId) {
     return `${t('tabs.observerShort')}: ${tab.sessionId.slice(0, 12)}`;
+  }
+  if (tab.kind === 'detail') {
+    if (tab.detailKind === 'activity') {
+      return `${t('tabs.detailActivity')} #${tab.eventSeq ?? ''}`;
+    }
+    if (tab.detailKind === 'checklist') {
+      const chk = store.currentProject?.checklists.find((c) => c.id === tab.entityId);
+      return `${t('tabs.detailChecklist')}: ${(chk?.subject ?? tab.entityId ?? '').slice(0, 16)}`;
+    }
+    if (tab.detailKind === 'milestone') {
+      const ms = store.currentProject?.milestones.find((m) => m.id === tab.entityId);
+      return `${t('tabs.detailMilestone')}: ${(ms?.title ?? tab.entityId ?? '').slice(0, 16)}`;
+    }
   }
   switch (tab.kind) {
     case 'chat':
@@ -134,6 +148,13 @@ function onTabDropOnGroup(toGroupId: string) {
               />
               <PipelinePane v-else-if="getActiveTab(group)?.kind === 'pipeline'" />
               <MemoryPane v-else-if="getActiveTab(group)?.kind === 'memory'" />
+              <ItemDetailPane
+                v-else-if="getActiveTab(group)?.kind === 'detail'"
+                :detail-kind="getActiveTab(group)?.detailKind"
+                :entity-id="getActiveTab(group)?.entityId"
+                :session-id="getActiveTab(group)?.sessionId"
+                :event-seq="getActiveTab(group)?.eventSeq"
+              />
               <ActiveWatchPane v-else-if="getActiveTab(group)?.kind === 'watch'" />
               <CapabilitiesPane v-else-if="getActiveTab(group)?.kind === 'capabilities'" />
               <SettingsPane v-else-if="getActiveTab(group)?.kind === 'settings'" scope="project" />
