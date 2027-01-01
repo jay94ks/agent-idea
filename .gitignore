@@ -1,5 +1,6 @@
 node_modules/
 dist/
+apps/desktop/dist-electron/agent-glb.js
 *.tsbuildinfo
 .env
 .env.*

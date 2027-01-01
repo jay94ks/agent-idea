@@ -1,5 +1,5 @@
 import { fork, type ChildProcess } from 'node:child_process';
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scryptSync } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { hostname, tmpdir, userInfo } from 'node:os';
@@ -40,6 +40,7 @@ async function verifyHtmlInSandboxedWindow(
   }
 
   const startedAt = Date.now();
+  const asyncFixture = /<html\b[^>]*\sdata-agent-verify\s*=/i.test(html);
   const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const tmpHtmlPath = join(tmpdir(), `agent-idea-verify-${nonce}.html`);
   const partition = `verify-${nonce}`;
@@ -58,6 +59,7 @@ async function verifyHtmlInSandboxedWindow(
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   let win: InstanceType<typeof BrowserWindow> | null = null;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
 
   try {
     writeFileSync(tmpHtmlPath, html, 'utf8');
@@ -69,6 +71,7 @@ async function verifyHtmlInSandboxedWindow(
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        backgroundThrottling: !asyncFixture,
         partition,
       },
     });
@@ -85,18 +88,36 @@ async function verifyHtmlInSandboxedWindow(
       pageErrors.push(`Load failed (${errorCode}): ${errorDescription}`);
     });
 
-    const timeoutMs = Math.max(2000, Math.min(30_000, Number(payload.timeoutMs ?? 12_000)));
-    await Promise.race([
-      win.loadFile(tmpHtmlPath),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`VERIFY_TIMEOUT_${timeoutMs}MS`)), timeoutMs),
-      ),
-    ]);
-
-    await new Promise((r) => setTimeout(r, 350));
+    const timeoutMs = Math.max(2000, Math.min(asyncFixture ? 90_000 : 30_000, Number(payload.timeoutMs ?? 12_000)));
+    const timeout = new Promise<never>((_, reject) => {
+      deadline = setTimeout(() => reject(new Error(`VERIFY_TIMEOUT_${timeoutMs}MS`)), timeoutMs);
+    });
+    await Promise.race([win.loadFile(tmpHtmlPath), timeout]);
+    // A fixture can finish well after load. Only its readiness is delegated
+    // to the page. Browser errors and assertions are still checked below.
+    if (asyncFixture) {
+      const status = await Promise.race([
+        win.webContents.executeJavaScript(`new Promise(resolve => {
+          const root = document.documentElement;
+          const check = () => {
+            const value = root.getAttribute('data-agent-verify');
+            if (value === 'pending') return;
+            observer.disconnect();
+            resolve(value);
+          };
+          const observer = new MutationObserver(check);
+          observer.observe(root, { attributeFilter: ['data-agent-verify'] });
+          check();
+        })`),
+        timeout,
+      ]);
+      if (status !== 'pass') pageErrors.push('Asynchronous fixture did not pass');
+    } else {
+      await new Promise((r) => setTimeout(r, 350));
+    }
 
     const assertions = Array.isArray(payload.assertions) ? payload.assertions : [];
-    const evalResult = (await win.webContents.executeJavaScript(
+    const evalResult = (await Promise.race([win.webContents.executeJavaScript(
       `(() => {
         const body = document.body;
         const visibleElements = body
@@ -156,7 +177,7 @@ async function verifyHtmlInSandboxedWindow(
         };
       })()`,
       true,
-    )) as {
+    ), timeout])) as {
       title: string;
       visibleElements: number;
       canvasCount: number;
@@ -206,6 +227,7 @@ async function verifyHtmlInSandboxedWindow(
       durationMs: Date.now() - startedAt,
     };
   } finally {
+    clearTimeout(deadline);
     try {
       if (win && !win.isDestroyed()) win.destroy();
     } catch {
@@ -309,8 +331,20 @@ export class BackendSupervisor {
       this.start();
     }
     return new Promise((resolve, reject) => {
-      this.pending.set(payload.id, { resolve, reject });
-      this.child!.send(payload);
+      // Renderer events and polling can generate identical millisecond IDs.
+      const transportId = randomUUID();
+      this.pending.set(transportId, {
+        resolve: res => resolve({ ...(res as object), id: payload.id }),
+        reject,
+      });
+      const fail = (error: unknown) => {
+        if (this.pending.delete(transportId)) reject(error);
+      };
+      try {
+        this.child!.send({ ...payload, id: transportId }, (err) => { if (err) fail(err); });
+      } catch (err) {
+        fail(err);
+      }
     });
   }
 

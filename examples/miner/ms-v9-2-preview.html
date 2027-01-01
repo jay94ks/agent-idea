@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-agent-verify="pending">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HUD acceptance — offline browser</title>
+<style>
+  body { margin: 1.25rem; background: #131328; color: #f7f5ff; font: 16px/1.6 system-ui, sans-serif; }
+  h1 { margin: 0; font-size: 1.35rem; }
+  p { max-width: 62ch; overflow-wrap: anywhere; }
+  #out { border-left: 4px solid; padding: .75rem 1rem; background: #232342; color: #ffdf93; }
+  #out[data-result="pass"] { color: #8ef4cf; }
+  #out[data-result="fail"] { color: #ffb2bd; }
+  iframe { border: 0; }
+  .canvas-comparison { display: flex; flex-wrap: wrap; gap: 1rem; }
+  .canvas-comparison figure { margin: 0; }
+  .canvas-comparison canvas { display: block; width: 160px; background: #101e2c; image-rendering: pixelated; }
+</style>
+<main>
+<h1>HUD acceptance — offline browser</h1>
+<p id="out" role="status" data-result="pending">Waiting for production page</p>
+</main>
+<iframe id="preview" title="Production Korean HUD" src="index.html" width="390" height="844"></iframe>
+<script src="ms-v9-2-preview.js"></script>
+</html>

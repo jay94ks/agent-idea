@@ -21,6 +21,7 @@ import { type MdiTab, type MdiTabGroup, useRuntimeStore } from './stores/runtime
 import { attachUiControlBridge } from './utils/ui-control';
 
 const store = useRuntimeStore();
+const sidebarOpen = ref(true);
 const { t } = useI18n();
 const draggedTab = ref<{ fromGroupId: string; tabId: string } | null>(null);
 
@@ -87,10 +88,10 @@ function onTabDropOnGroup(toGroupId: string) {
 
 <template>
   <div :class="['orch-shell', { dark: store.darkMode }]">
-    <SidebarProjects />
+    <SidebarProjects v-show="sidebarOpen" />
 
     <div class="orch-main">
-      <TopMenuBar />
+      <TopMenuBar :sidebar-open="sidebarOpen" @toggle-sidebar="sidebarOpen = !sidebarOpen" />
 
       <div class="orch-body">
         <!-- Empty Project Gate -->
@@ -133,11 +134,13 @@ function onTabDropOnGroup(toGroupId: string) {
                     @click="store.activateMdiTab(group.groupId, tab.id)"
                     :class="['mdi-tab', { active: tab.id === group.activeTabId }]"
                   >
-                    <span>{{ formatTabTitle(tab) }}</span>
+                    <button type="button" class="tab-label" :aria-pressed="tab.id === group.activeTabId"
+                      :title="formatTabTitle(tab)">{{ formatTabTitle(tab) }}</button>
                     <button
                       v-if="tab.closable"
                       type="button"
                       class="mdi-tab-close"
+                      :aria-label="t('tabs.close', { name: formatTabTitle(tab) })"
                       @click.stop="store.closeMdiTab(group.groupId, tab.id)"
                     >
                       ×
@@ -193,13 +196,18 @@ function onTabDropOnGroup(toGroupId: string) {
 .orch-body { flex: 1; display: flex; min-height: 0; }
 .empty-workspace { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; overflow-y: auto; }
 .empty-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 32px; max-width: 480px; text-align: center; box-shadow: 0 4px 20px -6px rgba(26, 26, 22, 0.06); }
-.mdi-container { flex: 1; display: flex; min-width: 0; min-height: 0; gap: 1px; background: var(--border); }
+.mdi-container { flex: 1; display: flex; min-width: 0; min-height: 0; gap: 1px; background: var(--border); overflow-x: auto; }
 .mdi-group { flex: 1; display: flex; flex-direction: column; min-width: 280px; background: var(--paper); }
 .mdi-group.focused { box-shadow: inset 0 2px 0 var(--accent); }
 .mdi-tab-bar { display: flex; justify-content: space-between; align-items: center; background: var(--surface-alt); padding: 0 8px 0 0; border-bottom: 1px solid var(--border); }
-.mdi-tabs { display: flex; overflow-x: auto; }
-.mdi-tab { display: flex; align-items: center; gap: 6px; padding: 8px 13px; font-size: 12px; color: var(--ink-muted); cursor: pointer; background: var(--surface-alt); border-right: 1px solid var(--border); user-select: none; }
-.mdi-tab.active { background: var(--surface); color: var(--ink); font-weight: 600; border-top: 2px solid var(--accent); }
-.mdi-tab-close { border: none; background: none; cursor: pointer; font-size: 14px; color: var(--ink-subtle); padding: 0 2px; }
+.mdi-tabs { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.mdi-tab-bar > button { flex-shrink: 0; white-space: nowrap; }
+.mdi-tab { display: flex; align-items: center; flex: none; padding: 0 8px; font-size: 13px; color: var(--ink-muted); cursor: pointer; border-right: 1px solid var(--border); user-select: none; }
+.mdi-tab:hover { background: var(--surface); }
+.mdi-tab.active { background: var(--surface); color: var(--accent); font-weight: 700; box-shadow: inset 0 -3px var(--accent); }
+.tab-label { font: inherit; color: inherit; background: none; border: 0; padding: 12px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.mdi-tab button:focus-visible { outline-offset: -2px; }
+.mdi-tab-close { border: none; background: none; cursor: pointer; font-size: 16px; color: var(--ink-subtle); width: 22px; height: 24px; border-radius: 5px; }
+.mdi-tab-close:hover { background: var(--accent-soft); color: var(--ink); }
 .mdi-pane-content { flex: 1; display: flex; min-height: 0; min-width: 0; }
 </style>

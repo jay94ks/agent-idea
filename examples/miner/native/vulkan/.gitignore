@@ -1,0 +1,6 @@
+/render
+/*.spv
+/*.board
+/*.ppm
+/*.log
+/evidence.*/

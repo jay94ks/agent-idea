@@ -1,13 +1,16 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { captureBatch, modelReader } from '../../apps/backend/src/chat-attachments.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
-import { CapabilityRegistry, SkillManager } from '@agent-idea/capabilities';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { CODEX_BUILTIN_FEATURES, CapabilityRegistry, SkillManager } from '@agent-idea/capabilities';
 import { FakeClock } from '@agent-idea/contracts';
 import { PersistenceWorker, SqliteStore } from '@agent-idea/persistence';
 import { FakeEffectAdapter, ProjectRuntime } from '@agent-idea/runtime';
 import { BackendIpcHandler } from '../../apps/backend/src/ipc-server.js';
 import { executeLiveToolCall } from '../../apps/backend/src/live-tool-runner.js';
+import { canCloseChecklist, changedRequests, currentTargets, executorReminder, handoffPath, hasSourceEdit, intakeEvidence, missingRevisionPlans } from '../../apps/backend/src/live-evidence.js';
 
 const tempDirs: string[] = [];
 function makeTempDir(prefix: string): string {
@@ -49,6 +52,256 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     const skillManager = new SkillManager(registry);
     return { dataRoot, wsRoot, clock, runtime, registry, skillManager };
   }
+
+  function fixture() {
+    const env = setupRuntime('agent-idea-builtins');
+    const ctx = { ...env, projectId: 'proj-tools', sessionId: 'exec', role: 'executor' as const,
+      workspaceRoot: env.wsRoot, effectiveMode: 'RESTRICTED' as const };
+    const call = (name: string, parsedArguments: Record<string, unknown>, extra: Partial<Parameters<typeof executeLiveToolCall>[0]> = {}) =>
+      executeLiveToolCall({ ...ctx, ...extra }, { name, callId: name, parsedArguments, argumentsJson: JSON.stringify(parsedArguments) });
+    return { ...env, call };
+  }
+
+  it('keeps the original user request through an incomplete intake and gates closure on current evidence', async () => {
+    const { call, runtime, wsRoot } = fixture();
+    const intakeSource = { id: 'u-7', text: '별빛 지뢰찾기 개선\n이미지 생성과 Vulkan 구현' };
+    const proposal = { originalMessage: 'model echo', context: {} };
+    expect((await call('intake.propose', { proposal }, { role: 'conversation', intakeSource })).ok).toBe(true);
+    const [item] = Object.values(runtime.getState().checklists);
+    expect(item).toMatchObject({ reasonId: 'u-7', subject: '별빛 지뢰찾기 개선', requiresSourceChange: true });
+    expect(readFileSync(join(wsRoot, item!.activeDocumentRef!), 'utf8')).toContain(intakeSource.text);
+    expect(JSON.parse(intakeEvidence([item!], [
+      { ...intakeSource, role: 'user' }, { ...intakeSource, role: 'assistant', text: 'skip' },
+      { id: 'u-8', role: 'user', text: 'unrelated' },
+    ])).originalRequest).toBe(intakeSource.text);
+    const ms = { id: 'm', revision: 1, state: 'SUCCEEDED' as const, dependencyIds: [], ownerCoordinatorId: 'coord',
+      workGroupId: 'g', ownershipEpoch: 1, reviewVerdict: 'PASS', targetChecklistGenerations: { [item!.id]: 1 } };
+    expect(hasSourceEdit([{ label: 'documents.write', status: 'done' }, { label: 'workspace.write', status: 'failed' }])).toBe(false);
+    expect(hasSourceEdit([{ label: 'builtin.image_generation', status: 'done' }])).toBe(true);
+    expect(canCloseChecklist(item!, [ms], false)).toBe(false);
+    expect(canCloseChecklist(item!, [ms], true)).toBe(true);
+    const original = Array.from({length: 12}, (_, i) => ({ ...item!, id: 'c' + i }));
+    const revised = original.map(c => c.id === 'c11' ? { ...c, generation: 2, reasonId: 'u-8' } : c);
+    expect(changedRequests(original, revised)).toEqual([expect.stringContaining('c11 gen=2')]);
+    expect(changedRequests(original, original.slice(1))).toEqual(['c0 is no longer open']);
+    const changed = revised[11]!;
+    const extra = { ...changed, id: 'new-shader' };
+    const scope = [...revised, extra];
+    const state = { checklists: Object.fromEntries(scope.map(c => [c.id,c])),
+      milestones: { stale: { ...ms, targetChecklistGenerations: { c11: 1 } },
+        shader: { ...ms, state: 'PLANNED' as const, targetChecklistGenerations: { [extra.id]: 2 } } } };
+    expect(missingRevisionPlans(original, scope, state)).toEqual([changed]);
+    state.checklists.c11 = { ...changed, generation: 3 };
+    expect(missingRevisionPlans(original, scope, state)).toEqual([]);
+    state.checklists.c11 = { ...changed, state: 'CANCELLED' };
+    expect(missingRevisionPlans(original, scope, state)).toEqual([]);
+    expect(currentTargets(ms, { [item!.id]: item! })).toBe(true);
+    expect(currentTargets(ms, { [item!.id]: { ...item!, generation: 2 } })).toBe(false);
+    const stale = await call('workspace.write', { path: 'stale.txt', content: 'old' }, { assignmentCurrent: () => false });
+    expect(stale.output).toContain('STALE_ASSIGNMENT');
+    expect(existsSync(join(wsRoot, 'stale.txt'))).toBe(false);
+    expect(canCloseChecklist({ ...item!, generation: 2 }, [ms], true)).toBe(false);
+    expect(canCloseChecklist(item!, [ms, { ...ms, id: 'other', reviewVerdict: 'PARTIAL' }], true)).toBe(false);
+    const report = { kind: 'FINAL', verdict: 'PASS', checklistIds: [item!.id] };
+    expect((await call('report.submit', { report }, { role: 'reporter' })).output).toContain('REPORT_TARGET_INCOMPLETE');
+    expect(runtime.getState().checklists[item!.id]!.state).toBe('NEW');
+  });
+
+  const modelBytes = Buffer.from('676c54460200000018000000040000004a534f4e7b7d2020', 'hex');
+  const modelFile = { name: 'hero.glb', mimeType: 'application/octet-stream',
+    dataUrl: 'data:application/octet-stream;base64,' + modelBytes.toString('base64') };
+
+  it('keeps binary content out of prompt and history, validates entire batches and deduplicates by hash', () => {
+    const dir = makeTempDir('batch-');
+    const ingest = (file = modelFile) => captureBatch(dir, 'project', 'message', [file]);
+    expect(() => ingest({ ...modelFile, name: '../hero.glb' })).toThrow('INVALID_ATTACHMENT_NAME');
+    expect(() => ingest({ ...modelFile, dataUrl: 'data:;base64,AAAA' })).toThrow('INVALID_GLB');
+    expect(() => ingest({ ...modelFile, mimeType: 'image/png', name: 'fake.png' })).toThrow('UNSUPPORTED');
+    expect(() => captureBatch(dir, 'project', 'message', Array(9).fill(modelFile))).toThrow('COUNT_LIMIT');
+    const [asset, ref] = captureBatch(dir, 'project', 'message', [modelFile,
+      { name: 'hero.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }]);
+    expect(asset?.prompt).toMatchObject({ policyAllowedForOpenAI: false, mimeType: 'model/gltf-binary' });
+    expect(JSON.stringify(asset)).not.toContain(modelBytes.toString('base64'));
+    expect(asset?.manifest).toMatchObject({ sourceMessageId: 'message', sizeBytes: 24, scope: 'EDITABLE_IMPORT' });
+    expect(ref?.prompt.dataUrl).toMatch(/^data:image/);
+    expect(ref?.manifest).not.toHaveProperty('dataUrl');
+    const again = ingest()[0]!;
+    expect(again.manifest.sha256).toBe(asset!.manifest.sha256);
+    expect(again.manifest.id).not.toBe(asset!.manifest.id);
+  });
+
+  it('imports only the assigned immutable file across restart and rejects stale, denied and changed inputs', async () => {
+    const { call, dataRoot, wsRoot, runtime } = fixture();
+    const intakeSource = { id: 'u-a', text: 'Implement a walking hero' };
+    await call('intake.propose', { proposal: { context: {} } }, { role: 'conversation', intakeSource });
+    const [c] = Object.values(runtime.getState().checklists);
+    const targets = { [c!.id]: c!.generation };
+    const file = captureBatch(dataRoot, 'proj-tools', intakeSource.id, [modelFile])[0]!.manifest;
+    const history = [{ ...intakeSource, role: 'user', attachments: [file] }];
+    const current = () => runtime.getState().checklists;
+    const reader = modelReader(dataRoot, 'proj-tools', targets, current, JSON.parse(JSON.stringify(history)))!;
+    expect(modelReader(dataRoot, 'proj-tools', {}, current, history)).toBeUndefined();
+    expect(modelReader(dataRoot, 'proj-tools', targets, current, [{ ...history[0]!, id: 'other' }])).toBeUndefined();
+    expect(() => modelReader(dataRoot, 'other', targets, current, history)!(file.id!)).toThrow();
+    const name = 'attachments.import_model';
+    const args = { id: file.id, path: 'assets/hero.glb', offline: false };
+    const grant = { readAssignedModel: reader };
+    for (const op of ['list', 'search', 'describe']) {
+      const found = await call('capabilities.' + op, { filter: 'glb', query: 'glb', id: name }, { role: 'conversation' });
+      expect(found.ok).toBe(true);
+      expect(found.output).toContain(name);
+      expect(found.output).toContain('"callable":false');
+    }
+    expect((await call(name, args, { ...grant, role: 'reviewer' })).ok).toBe(false);
+    expect((await call(name, args, { ...grant, offeredTools: new Set() })).ok).toBe(false);
+    expect((await call(name, { ...args, path: 'assets/../hero.glb' }, grant)).ok).toBe(false);
+    expect((await call(name, { ...args, id: 'other' }, grant)).ok).toBe(false);
+    const result = await call(name, args, grant);
+    expect(result).toMatchObject({ ok: true, sourceChanged: true });
+    expect(readFileSync(join(wsRoot, args.path))).toEqual(modelBytes);
+    expect((await call('workspace.read', { path: args.path })).output).toContain('LOCAL_MODEL_ASSET');
+    expect((await call(name, args, grant)).sourceChanged).toBe(false);
+    writeFileSync(join(wsRoot, args.path), 'local changes');
+    expect((await call(name, args, grant)).ok).toBe(false);
+    expect(readFileSync(join(wsRoot, args.path), 'utf8')).toBe('local changes');
+    const project = createHash('sha256').update('proj-tools').digest('hex');
+    writeFileSync(join(dataRoot, 'chat-inputs', project, 'blobs', file.sha256!), Buffer.alloc(modelBytes.length));
+    expect(() => reader(file.id!)).toThrow('MODEL_HASH_MISMATCH');
+    targets[c!.id]++;
+    expect(() => reader(file.id!)).toThrow('MODEL_NOT_ASSIGNED');
+  });
+
+  it('routes the planning set through read-only project grants and enforces revocation at dispatch', async () => {
+    const { call, skillManager } = fixture();
+    skillManager.scanRoot(join(process.cwd(), 'fixtures/skills'), undefined, { scope: 'builtin', isBuiltin: true });
+    for (const skillId of ['skill.game-content-brief', 'skill.game-balance', 'skill.game-playtest']) {
+      const role = skillId.endsWith('brief') ? 'conversation' : skillId.endsWith('balance') ? 'coordinator' : 'reviewer';
+      const allowed = await call('skills.read', { skillId }, { role, skillAllowed: id => id === skillId });
+      expect(allowed.ok).toBe(true);
+      expect(allowed.output).toBe(readFileSync(join(process.cwd(), 'fixtures/skills', skillId.slice(6), 'SKILL.md'), 'utf8'));
+      expect((await call('skills.read', { skillId }, { role, skillAllowed: () => false })).ok).toBe(false);
+      expect((await call('skills.read', { skillId, relPath: '../imagegen/SKILL.md' }, { role })).ok).toBe(false);
+    }
+    skillManager.upsertSkill(makeTempDir('other-skills-'),
+      { name: 'other', description: 'other', instructionsBody: 'other project' }, {scope: 'project', projectId: 'other'});
+    expect((await call('skills.read', { skillId: 'skill.other' })).ok).toBe(false);
+  });
+
+  it('accepts only explicit independent reviews and preserves a flat FAIL', async () => {
+    const { call } = fixture();
+    const onReviewVerdict = vi.fn();
+    const ctx = { role: 'reviewer' as const, onReviewVerdict };
+    expect((await call('review.submit_verdict', { verdict: 'PASS' })).ok).toBe(false);
+    expect((await call('review.submit_verdict', { verdict: {} }, ctx)).ok).toBe(false);
+    expect((await call('review.submit_verdict', { verdict: { verdict: 'PASS', findings: [{ blocking: true }] } }, ctx)).ok).toBe(false);
+    expect((await call('review.submit_verdict', { verdict: 'FAIL' }, ctx)).ok).toBe(true);
+    expect(onReviewVerdict).toHaveBeenCalledTimes(1);
+    expect(onReviewVerdict).toHaveBeenCalledWith(expect.objectContaining({ verdict: 'FAIL' }));
+  });
+
+  it('keeps corrected handoffs separate even when an executor is reused', () => {
+    expect(executorReminder(0, 12)).toBeUndefined();
+    expect(executorReminder(6, 12)).toContain('diagnostic probe');
+    expect(executorReminder(6, 12, false)).toContain('Verify the current result');
+    expect(executorReminder(6, 12, false)).not.toContain('Apply the assigned changes');
+    expect(executorReminder(10, 12)).toContain('Verify');
+    expect(executorReminder(11, 12)).toContain('execution.checkpoint');
+    const path = handoffPath('m', 'exec', 1, 100);
+    expect(handoffPath('m', 'exec', 2, 100)).not.toBe(path);
+    expect(handoffPath('../m', 'exec', 1, 100)).toMatch(/^\.agent-idea\/docs\/handoffs\/[\w-]+\.md$/);
+  });
+
+  it('does not count no-op patches, identical writes or runtime notes as implementation', async () => {
+    const { call } = fixture();
+    const args = { path: 'app.js', content: 'app()' };
+    expect((await call('workspace.write', args)).sourceChanged).toBe(true);
+    expect((await call('workspace.write', args)).sourceChanged).toBe(false);
+    const note = await call('workspace.write', { path: '.agent-idea/docs/handoffs/example.md', content: 'note' });
+    expect(note.sourceChanged).toBeFalsy();
+    const patch = '*** Begin Patch\n*** Update File: app.js\n@@\n-app()\n+app()\n*** Delete File: missing.txt\n*** End Patch';
+    expect((await call('builtin.apply_patch', { patch })).sourceChanged).toBe(false);
+  });
+
+  it('describes only role-visible verification tools, without adding dispatch authority', async () => {
+    const { call } = fixture();
+    for (const id of ['deliverable.verify', 'deliverable:verify']) {
+      const result = await call('capabilities.describe', { id });
+      expect(result.ok).toBe(true);
+      expect(JSON.parse(result.output).inputSchema.properties.assertions.items.properties.expectText.type).toBe('string');
+    }
+    expect((await call('capabilities.describe', { id: 'report.submit' })).ok).toBe(false);
+    expect((await call('workspace.write', { path: 'x', content: 'no' }, {
+      offeredTools: new Set(['capabilities.describe']),
+    })).output).toContain('TOOL_NOT_OFFERED');
+  });
+
+  it('rejects every disabled built-in before dispatch, including a revoked image grant', async () => {
+    const { call, wsRoot } = fixture();
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected network'));
+    try {
+      for (const spec of CODEX_BUILTIN_FEATURES) {
+        expect((await call('builtin.' + spec.featureKey, {}, { builtinAllowed: () => false })).output).toContain('BUILTIN_DENIED');
+      }
+      const spec = { outputPath: 'assets/test.png', prompt: 'An original moonlit garden' };
+      let enabled = true;
+      const ctx = { builtinAllowed: () => enabled, openAiApiKey: 'fake' };
+      const generate = (args = spec) => call('builtin.image_generation', args, ctx);
+      expect((await generate({ ...spec, outputPath: '../test.png' })).ok).toBe(false);
+      expect((await call('builtin.image_generation', spec, { ...ctx, role: 'reviewer' })).ok).toBe(false);
+      expect(fetch).not.toHaveBeenCalled();
+      const b64_json = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZ0AAAAASUVORK5CYII=';
+      const response = () => Response.json({ data: [{ b64_json }] });
+      fetch.mockResolvedValueOnce(Response.json({ data: [{ url: 'https://invalid.example/' }] }))
+        .mockResolvedValueOnce(Response.json({ data: [{ b64_json: 'AAAA' }] }))
+        .mockImplementationOnce(async () => { enabled = false; return response(); })
+        .mockResolvedValueOnce(response());
+      expect((await generate()).output).toContain('IMAGE_DATA_MISSING');
+      expect((await generate()).output).toContain('IMAGE_INVALID_PNG');
+      expect((await generate()).ok).toBe(false);
+      expect(existsSync(join(wsRoot, spec.outputPath))).toBe(false);
+      enabled = true;
+      expect((await generate()).ok).toBe(true);
+      expect(readFileSync(join(wsRoot, spec.outputPath)).toString('base64')).toBe(b64_json);
+      expect((await generate()).output).toContain('IMAGE_TARGET_EXISTS');
+      expect(fetch).toHaveBeenCalledTimes(4);
+    } finally { fetch.mockRestore(); }
+  });
+
+  it('distinguishes provider tool execution from an unsupported textual answer', async () => {
+    const { call } = fixture();
+    const ctx = { builtinAllowed: () => true, openAiApiKey: 'fake' };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected network'));
+    try {
+      for (const [name, args] of [['web_search', { query: 'Vulkan' }], ['code_interpreter', { code: 'print(42)' }]] as const) {
+        fetch.mockResolvedValueOnce(Response.json({ output_text: '42' }));
+        expect((await call('builtin.' + name, args, ctx)).output).toContain('PROVIDER_TOOL_CALL_MISSING');
+      }
+      fetch.mockResolvedValueOnce(Response.json({ output: [{ type: 'web_search_call', status: 'completed',
+        action: { sources: [{ url: 'https://example.org/' }] } }] }));
+      expect((await call('builtin.web_search', { query: 'Vulkan' }, ctx)).output).toContain('https://example.org/');
+      fetch.mockResolvedValueOnce(Response.json({ output_text: 'wrong', output: [{ type: 'code_interpreter_call',
+        status: 'completed', outputs: [{ type: 'logs', logs: '42' }] }] }));
+      expect(JSON.parse((await call('builtin.code_interpreter', { code: 'print(42)' }, ctx)).output).output).toBe('42');
+    } finally { fetch.mockRestore(); }
+  });
+
+  it.runIf(process.env.AGENT_IDEA_QEMU_SMOKE === '1')('boots a disposable x86 serial marker via builtin.qemu_emulator (TCG)', async () => {
+    const { wsRoot, call } = fixture();
+    // A boot sector writes to COM1 and resets the guest. -no-reboot makes QEMU exit.
+    // SeaBIOS cannot read the first sector on a one-sector virtio disk.
+    const boot = Buffer.alloc(1024 * 1024);
+    const code = [0xba, 0xf8, 0x03]; // mov dx, 0x3f8
+    for (const byte of Buffer.from('IDEA-QEMU-OK\r\n')) code.push(0xb0, byte, 0xee);
+    code.push(0xb0, 0xfe, 0xe6, 0x64, 0xf4);
+    boot.set(code);
+    boot.writeUInt16LE(0xaa55, 510);
+    writeFileSync(join(wsRoot, 'boot.img'), boot);
+    const result = await call('builtin.qemu_emulator', {
+      arch: 'x86_64', drivePath: 'boot.img', accel: 'tcg', memoryMb: 64, timeoutMs: 8000,
+    }, { effectiveMode: 'TRUSTED_HOST_EXECUTION', sandboxBackend: 'sanitized-env' });
+    expect(result.ok, result.summary).toBe(true);
+    expect(JSON.parse(result.output).stdout).toContain('IDEA-QEMU-OK');
+  }, 12_000);
 
   it('allows role-scoped documents.write inside .agent-idea/docs while denying source writes for non-executors (INV-07)', async () => {
     const env = setupRuntime('agent-idea-rt-docs');
@@ -657,6 +910,55 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     expect(env.runtime.getState().milestones['ms-old-run']?.state).toBe('SUPERSEDED');
     expect(env.runtime.getState().milestones['ms-new-3d']?.state).toBe('PLANNED');
     expect(reasons).toContain('MILESTONE_PLANNED');
+  });
+
+  it('blocks a disconnected Executor and still reviews its independent sibling', async () => {
+    const h = new BackendIpcHandler(makeTempDir('provider-interrupted-'));
+    const projectId = 'parallel';
+    const internals = h as unknown as {
+      openAiApiKey: string | null;
+      runtimes: Map<string, { runtime: ProjectRuntime }>;
+      runLiveProjectPipeline(id: string): Promise<void>;
+      runLiveRoleSession(args: { role: string; workingContext: string; latestTurn: string }): Promise<unknown>;
+    };
+    try {
+      const opened = await h.handle({ id: 'parallel-open', type: 'PROJECT_OPEN_FOLDER', projectId,
+        name: projectId, targetDir: makeTempDir('independent-work-') });
+      expect(opened.ok).toBe(true);
+      const { runtime } = internals.runtimes.get(projectId)!;
+      for (const id of ['lost', 'ready']) {
+        await runtime.commitDurableMutation('seed-' + id, id, 'CHECKLIST_COMMITTED', 'controller', {
+          checklist: { id, subject: id, state: 'NEW', reasonId: 'source-' + id, generation: 1 },
+        });
+        await runtime.commitDurableMutation('ms-' + id, id, 'MILESTONE_UPSERTED', 'controller', {
+          milestone: { id, state: 'PLANNED', revision: 1, ownerCoordinatorId: 'coord', ownershipEpoch: 1,
+            workGroupId: 'parallel', dependencyIds: [], targetChecklistGenerations: { [id]: 1 } },
+        });
+      }
+      const calls = vi.spyOn(internals, 'runLiveRoleSession').mockImplementation(async ({role, workingContext}) => ({
+        modelId: 'fixture', totalInputTokens: 0, totalCachedTokens: 0, replyText: role, steps: [],
+        ...(role === 'executor' && workingContext.startsWith('Assigned Milestone: lost ') ? { error: 'ECONNRESET' } : {}),
+        ...(role === 'reviewer' ? { reviewVerdict: { verdict: 'PASS', summary: 'checked independent task' } } : {}),
+      }));
+      internals.openAiApiKey = 'fixture-no-network';
+      await internals.runLiveProjectPipeline(projectId);
+      const state = runtime.getState();
+      expect(state.milestones.lost?.state).toBe('BLOCKED');
+      expect(state.milestones.lost?.reviewVerdict).toBeUndefined();
+      expect(state.checklists.lost?.state).not.toBe('DONE');
+      expect(state.milestones.ready?.state).toBe('SUCCEEDED');
+      expect(state.checklists.ready?.state).toBe('DONE');
+      expect(calls.mock.calls.filter(([a]) => a.role === 'executor')).toHaveLength(2);
+      for (const [args] of calls.mock.calls.filter(([a]) => a.role === 'executor')) {
+        expect(args.latestTurn).toContain('gather missing evidence');
+        expect(args.latestTurn).not.toContain('build real code/assets');
+      }
+      expect(calls.mock.calls.find(([a]) => a.role === 'reporter')?.[0].workingContext)
+        .toContain('Interrupted before handoff: lost');
+    } finally {
+      internals.openAiApiKey = null;
+      h.shutdown();
+    }
   });
 
   it('recovers orphaned RUNNING and VERIFYING milestones on PROJECT_REOPEN', async () => {

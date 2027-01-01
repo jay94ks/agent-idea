@@ -15,3 +15,5 @@ Use this skill when up-to-date external documentation, release notes, or package
    - Prioritize official documentation, RFCs, and vendor repositories over secondary blogs.
 3. **Evidence & Attribution**:
    - Summarize only verified findings from retrieved pages and record source URLs in your report.
+4. **Check applicability**
+   - Match the installed version and target platform. Check deprecations and migration dates against the provider's release record. A published feature still needs local permission, an available runtime and a successful probe. Never submit credentials, private project files or session logs to search.

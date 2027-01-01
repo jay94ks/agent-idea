@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { CapabilityRegistry, SkillManager } from '@agent-idea/capabilities';
 import { RealClock } from '@agent-idea/contracts';
 import { PersistenceWorker, SqliteStore } from '@agent-idea/persistence';
@@ -30,6 +30,93 @@ afterAll(() => {
 });
 
 describe('Interactive UI Widgets & Deliverable Preview/Verify Pipeline', () => {
+  it('requires browser evidence for pending fixtures and honors explicit deadlines', async () => {
+    const ws = makeTempDir('agent-idea-ready-');
+    const gw = new ToolGateway();
+    const grant = { role: 'reviewer', executionMode: 'RESTRICTED', workspaceRoot: ws, writable: false, fenceValid: true } as const;
+    const ctx = { effectiveMode: 'RESTRICTED' as const, readGrant: grant, writeGrant: grant, now: 10 };
+    const options = { entryPath: 'test.html', runTests: false };
+    writeFileSync(join(ws, options.entryPath), '<html data-agent-verify="pending"><main>Test</main></html>');
+    const unavailable = await verifyDeliverable(gw, ws, options, ctx);
+    expect(unavailable.overallStatus).toBe('WARN');
+    expect(unavailable.browserRun?.status).toBe('UNAVAILABLE');
+    const hostBrowserVerify = vi.fn(async () => ({
+      status: 'FAIL' as const, consoleErrors: [], pageErrors: ['fixture failed'], assertionResults: [],
+    }));
+    const host = { ...ctx, hostBrowserVerify };
+    expect((await verifyDeliverable(gw, ws, options, host)).overallStatus).toBe('FAIL');
+    expect(hostBrowserVerify).toHaveBeenLastCalledWith(expect.objectContaining({ timeoutMs: 30_000 }));
+    await verifyDeliverable(gw, ws, { ...options, timeoutMs: 4000 }, host);
+    expect(hostBrowserVerify).toHaveBeenLastCalledWith(expect.objectContaining({ timeoutMs: 4000 }));
+    writeFileSync(join(ws, options.entryPath), '<html><main>Normal page</main></html>');
+    await verifyDeliverable(gw, ws, options, host);
+    expect(hostBrowserVerify).toHaveBeenLastCalledWith(expect.objectContaining({ timeoutMs: 12_000 }));
+  });
+
+  it('keeps explicitly linked images larger than the inspection probe intact', () => {
+    const ws = makeTempDir('agent-idea-large-image-');
+    const image = Buffer.alloc(2 * 1024 * 1024 + 1, 7);
+    writeFileSync(join(ws, 'photo.png'), image);
+    writeFileSync(join(ws, 'index.html'), '<img src="photo.png">');
+    const bundle = buildSelfContainedPreviewBundle(new ToolGateway(), ws, 'index.html', {
+      role: 'reviewer', executionMode: 'RESTRICTED', workspaceRoot: ws, writable: false, fenceValid: true,
+    });
+    expect(bundle.missingAssets).toEqual([]);
+    expect(bundle.bundledHtml).toContain(image.toString('base64'));
+  });
+
+  it('bundles the miner acceptance frame with its production scripts and reads each portrait once', () => {
+    const ws = join(process.cwd(), 'examples', 'miner');
+    const gw = new ToolGateway();
+    const bytes = vi.spyOn(gw, 'readWorkspaceBytes');
+    const bundle = buildSelfContainedPreviewBundle(gw, ws, 'ms-v9-2-preview.html', {
+      role: 'reviewer', executionMode: 'RESTRICTED', workspaceRoot: ws, writable: false, fenceValid: true,
+    });
+    expect(bundle.syntaxErrors).toEqual([]);
+    expect(bundle.missingAssets).toEqual([]);
+    expect(bundle.inlinedAssets).toEqual(expect.arrayContaining(['index.html', 'game.js', 'scene-3d.js', 'rover-3d.js', 'ui.js']));
+    expect(bundle.bundledHtml).toContain('srcdoc="&lt;!doctype html&gt;');
+    expect(bundle.bundledHtml).toContain('data-agent-verify="pending"');
+    expect(bytes.mock.calls.filter(([, path]) => path === 'explorer-luna.svg')).toHaveLength(1);
+    expect(bundle.inlinedAssets).not.toContain('assets/mio-v3.png');
+    expect(bundle.inlinedAssets).not.toContain('explorer-mio.svg');
+    expect(bytes.mock.calls.some(([, path]) => /mio/i.test(path))).toBe(false);
+    for (const name of ['luna', 'ruins']) {
+      const path = 'assets/' + name + '-v3.png';
+      expect(bytes.mock.calls.filter(([, file]) => path === file)).toHaveLength(1);
+      expect(bundle.bundledHtml).toContain('&quot;' + path + '&quot;:&quot;data:image/png;base64,');
+    }
+  });
+
+  it('resolves CSS image references relative to the sheet and reports missing local files', () => {
+    const ws = makeTempDir('agent-idea-style-');
+    mkdirSync(join(ws, 'theme'));
+    writeFileSync(join(ws, 'game.html'), '<link rel="stylesheet" href="theme/night.css">');
+    writeFileSync(join(ws, 'sky.png'), 'sky');
+    writeFileSync(join(ws, 'theme/night.css'), 'body{background:url("../sky.png?v=1")}header{background:url(missing.png)}');
+    const bundle = buildSelfContainedPreviewBundle(new ToolGateway(), ws, 'game.html', {
+      role: 'reviewer', executionMode: 'RESTRICTED', workspaceRoot: ws, writable: false, fenceValid: true,
+    });
+    expect(bundle.missingAssets).toEqual(['theme/missing.png']);
+    expect(bundle.bundledHtml).toContain('url("data:image/png;base64,c2t5")');
+  });
+
+  it('preserves frame sandboxing, reports child errors and bounds recursion and traversal', () => {
+    const ws = makeTempDir('agent-idea-frames-');
+    const gw = new ToolGateway();
+    mkdirSync(join(ws, 'sub'));
+    writeFileSync(join(ws, 'a.html'), '<iframe sandbox="allow-scripts" src="sub/b.html"></iframe><iframe src="../outside.html"></iframe>');
+    writeFileSync(join(ws, 'sub/b.html'), '<iframe src="../a.html"></iframe><script src="bad.js"></script><img src="lost.png">');
+    writeFileSync(join(ws, 'sub/bad.js'), 'function broken( {');
+    const bundle = buildSelfContainedPreviewBundle(gw, ws, 'a.html', {
+      role: 'reviewer', executionMode: 'RESTRICTED', workspaceRoot: ws, writable: false, fenceValid: true,
+    });
+    expect(bundle.bundledHtml).toContain('<iframe sandbox="allow-scripts" srcdoc="');
+    expect(bundle.bundledHtml).not.toContain('../outside.html');
+    expect(bundle.missingAssets).toEqual(expect.arrayContaining(['a.html', 'sub/lost.png', '../outside.html']));
+    expect(bundle.syntaxErrors[0]?.file).toBe('sub/bad.js');
+  });
+
   it('discovers HTML entries & test files, inlines CSS/JS/SVG assets, detects missing assets & JS syntax errors, and blocks traversal', () => {
     const ws = makeTempDir('agent-idea-dlv-ws-');
     writeFileSync(join(ws, 'style.css'), 'body { color: teal; }', 'utf8');

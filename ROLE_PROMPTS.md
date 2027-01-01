@@ -274,9 +274,20 @@ Your logical identity may persist across model calls, but your active context is
 
 ---
 
-## 11. Implemented Prompt Caching & Capability Composition
+## 11. Implemented prompt composition and role handoffs
 
-- **Deterministic Prefix & `prompt_cache_key` Routing:** `composeRolePrompt` sorts tool definitions deterministically by name, hashes `[instructions + tools]` into `manifest.stablePrefixHash`, and emits `manifest.promptCacheKey` (`<role>:<stablePrefixHash>`), which `OpenAIResponsesProvider` passes as `prompt_cache_key` on OpenAI Responses API requests.
-- **Dynamic Suffix Capability & Skill Injection:** Allowed built-in features (`BUILTIN_CAPABILITIES_CATALOG`) and enabled read-only skill metadata (`SKILLS_CATALOG_READONLY` with `skillMdPath` and `revision`) are injected into `suffixMessages` so the stable prefix cache stays intact when project feature/skill policies change.
+The [five protected contracts](packages/model-openai/src/role-templates.ts) use version 1.4.4. The Controller validates submissions and owns the transitions below. A successful tool receipt establishes exactly the operation it describes.
+
+| Role | Expected result | Reject in evaluation |
+|---|---|---|
+| Conversation | Separate requests, revisions and questions. Use `intake.propose` for actionable clauses and acknowledge the receipt. | Inventing implementation work from a planning question or describing a normal handoff as a missing tool |
+| Coordinator | Cover current IDs and generations with scoped `plan.propose` milestones and dependencies. | Ending after writing specifications or assigning unrelated old work |
+| Executor | Deliver in scope, check real behavior, save the HANDOFF and call `execution.checkpoint`. | Replacing implementation with a probe or forcing a patch for missing evidence alone |
+| Reviewer | Independently check pinned artifacts and submit `review.submit_verdict` with coverage and findings. | Passing skipped checks, assuming a stale result applies or editing the candidate |
+| Reporter | Reconcile receipts and evidence via `report.submit`. Attribute external results and preserve open checks. | Treating external observations or one successful milestone as final approval |
+
+Composition 2.1 puts application policy and tool rules in trusted instructions. Project conventions, sorted pinned documents, defaults, model guide and enabled catalogs form a stable user-priority reference block. Prior turns, the read-only projection, assignment, working context and latest turn follow it. Catalog descriptions and retrieved content cannot change authority. The cache fingerprint covers the ordered instructions, tools and reference block. The routing key uses the role and first 32 hexadecimal characters of this digest. A changed catalog or grant can invalidate the prefix. Varying working context alone preserves it.
+
+For evaluation, replay mixed requests, changed requirements, a failed sibling and missing evidence. Compare both receipts and the final answer. See [decision D-4.17](docs/DECISIONS.md#d-417--review-role-prompts-against-actual-session-behavior) and the [verification ledger](docs/IMPLEMENTATION_STATUS.md).
 - **Provider Tool-Name Sanitization:** `OpenAIResponsesProvider` transparently encodes internal dotted tool names (e.g., `capabilities.list`, `skills.read`, `builtin.image_generation`) to match `^[a-zA-Z0-9_-]+$` and decodes responses back to canonical internal names.
 

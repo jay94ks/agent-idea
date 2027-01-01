@@ -2,7 +2,116 @@
 
 [English](../IMPLEMENTATION_STATUS.md) · [남은 마일스톤](MILESTONES.md) · [README](README.md)
 
-## 현재 검증 요약
+## M4.18 — miner 배포본 감사 · 2027-01-02
+
+**실패 — 별도로 플레이할 수 있는 C++ Vulkan 버전이 없습니다.** Agent Idea가 만든 산출물을 사용자의 최종 요구에 비춰 외부에서 판정했습니다. 내부 검토의 PARTIAL과 이전 실행 기록은 그대로 둡니다. 감사 시점의 게임 원본을 보존했고, 추가 구현을 의뢰하거나 대체 렌더러를 넣지 않았습니다. 사용자가 확인한 이 시점까지의 miner 누적 비용은 **미화 69달러**입니다.
+
+### 실제로 전달된 지시와 빠진 조건
+
+1. 사용자는 웹 게임과 함께 Vulkan 사용을 요구했습니다. 평가자가 실사용 채팅에 보낸 첫 지시는 Linux/WSL에서 재현할 수 있는 오프스크린 보드, 빌드 절차, 픽셀 검사부터 만들라는 내용이었습니다. 이후 셰이더 작업도 `native/vulkan/` 안에서 기존 보드 형식을 유지하고 `make materials` 검사를 추가하는 범위로 한정했습니다. 다른 기능을 요청할 때는 이 결과를 보존하도록 지시했습니다.
+2. 사용자가 감사 때 명확히 한 최종 목표는 별도의 C++ 렌더러로 직접 플레이하는 Vulkan 게임입니다. 평가자가 이 완료 조건을 배정까지 전달하지 못했습니다. **평가 지시에서 목표가 좁아진 문제와 실제로 배포본에 기능이 없는 문제**를 함께 기록합니다. 명시적인 네이티브 게임 제작 지시를 받았을 때 Agent Idea가 수행할 수 있는지는 이번 결과만으로 판단할 수 없습니다.
+3. 실제 대화·조율·실행·검토·보고 세션을 사용했습니다. 제한 모드에서 내부 검토자가 네이티브 프로그램을 직접 실행하지 못했습니다. 아래 WSL, Windows, 오프라인 브라우저 검증은 평가자가 별도로 수행했습니다. 이 결과로 내부 판정을 바꾸지 않았습니다. 개정된 역할 프롬프트와 방법론을 적용한 유료 재실험은 진행하지 않았습니다.
+
+### 실행 경로별 판정
+
+| 대상 | 확인한 사실 | 판정 |
+|---|---|---|
+| Windows x64 ZIP | [빌드 스크립트](../../examples/miner/desktop/package.py)가 Go로 컴파일합니다. 총 17개 항목은 EXE 한 개, [실행 자산 14개](../../examples/miner/desktop/assets.txt), 매니페스트와 안내서입니다. [launch()](../../examples/miner/desktop/main_windows.go#L58-L82)가 로컬 `index.html` 경로를 만들고 `msedge.exe --app=…`을 시작한 뒤 종료합니다. 한글·공백·#·%가 포함된 경로에 압축을 풀어 실행하니 Edge 창이 응답했고 런처는 0으로 종료했습니다. 앞서 대화상자를 한 번 찾지 못했지만 최종 EXE 단독 검사에서는 HTML 누락을 알리고 1로 종료했습니다. | 웹 실행 통과. 네이티브 게임 납품 실패. |
+| C++ Vulkan | [render.cpp](../../examples/miner/native/vulkan/render.cpp#L40-L161)가 [파일로 저장한 보드](../../examples/miner/native/vulkan/export.cjs)를 읽어 칸별로 삼각형을 그리고 결과를 버퍼에 복사해 PPM 한 장을 저장합니다. 게임 창, 연속 화면 출력, 실시간 입력, 캐릭터 렌더링이 없습니다. 이 실행 파일은 Windows ZIP에도 없습니다. | 오프스크린 렌더링 통과. 대화형 버전은 소스와 배포본 모두에 없습니다. |
+| Vulkan 재질 검사 | WSL llvmpipe LLVM 20.1.2, CPU Vulkan 1.4, Khronos 검증 레이어 환경입니다. 240×192 출력에서 0·1·2·8번 칸이 바뀌었습니다. 두 SPIR-V 변형 검증 통과, 재질 표본 2,880개 전부 변화, 기본 4건과 재질 5건의 잘못된 입력 거부, 체크섬 11개 일치, 검증 오류 0건입니다. | 소프트웨어 장치에서 통과. 하드웨어 게임 출력은 미실행입니다. Windows 장치 목록 조회만으로 게임 구동을 입증할 수 없습니다. |
+| 브라우저 게임 | 압축본을 오프라인 Edge 159에서 실행했습니다. WebGL 재질 표본 5,157개 중 5,095개가 달라졌습니다. [파편 검사](../../tests/e2e/miner-fragments.cjs)에서 원본 삼각형 5,427개, 16조각, 붉은 단면, 외부 색상 4,008개를 확인했습니다. 다른 조각 위에 안착한 조각은 일반 5개, 동작 줄이기 4개입니다. 81칸 모두 같은 위치에서 선택됐습니다. 재시작, 키보드·포인터 입력, 승리, 좁은 화면도 별도로 검사했습니다. | 해당 브라우저 사례에 한해 통과. |
+
+**사용자 제보 화면**에는 “루나: 지뢰 폭발로 사망했습니다.”가 표시되고 캐릭터 한 몸이 칸 위에 누워 있습니다. 장치나 렌더링 방식은 표시되지 않습니다. [모델 로더](../../examples/miner/luna-avatar.js#L171-L178)는 WebGL2가 필요하며 [소프트웨어 출력에서는 모델을 숨깁니다](../../examples/miner/luna-avatar.js#L381-L386). [간이 캐릭터](../../examples/miner/rover-3d.js#L104-L152)는 온몸이 함께 넘어지므로 화면과 부합합니다. 정확한 발생 원인은 미확정입니다. 향후 재현 시 배포본 식별 정보와 `#overlay[data-backend]`, `#luna-model`의 load·active·reason 값을 함께 수집해야 합니다. 다른 환경의 WebGL 검사가 통과했더라도 이 제보는 미해결로 유지합니다.
+
+### 재현 정보와 검사 범위
+
+- 보존한 `examples/miner` Git 트리 ID는 `776c09163a008eb0d7aa3679385081b9200f645f`입니다. 해당 커밋에서 `git rev-parse HEAD:examples/miner`로 대조합니다. `Starlight-Minesweeper-windows-amd64.zip`의 SHA-256은 `e8bb55be81d249a3a9cd549db309aba52e09fcf310da0d291d988640e3a6b2e2`, 압축 해제한 EXE는 `4c7ac868303553fc51e1d5b0f36a62d3ce99978f01cbf56ee7f28af8007f8b52`입니다. 생성된 바이너리와 개인 세션 로그는 Git에 포함하지 않습니다.
+- 별도 사본에서 [브라우저와 ZIP 검사](../../examples/miner/README.md#verify) 후 실행 파일과 실제로 열린 프로세스를 대조합니다. [native/vulkan](../../examples/miner/native/vulkan/README.md)에서는 `make -B check`, `make materials`, `make evidence` 순으로 실행해 생성된 `SHA256SUMS`를 확인합니다. 실행 대상별로 결과를 분리합니다.
+- 게임은 `node --test` 29/29, `GO111MODULE=off GOPROXY=off GOTOOLCHAIN=local go test -v ./desktop` 2/2, ZIP 생성과 `--check`를 통과했습니다. `python3 tests/e2e/miner-archive.py`는 잘못된 사본 6개를 거부했습니다. 앞서 40번 칸에서 시간 초과된 게임 진행 검사는 이후 외부 실행에서 통과했습니다. 배포 대상에서 제외된 [v5 미리보기](../../examples/miner/ms-v5-2-preview.js#L96-L98)는 1배율에서 테두리 색상 `#9c94cf`와 정확히 일치하는 픽셀이 0개여서 1건 실패했고 6건 통과, 수동 2건 미확인입니다.
+- Agent Idea는 `corepack pnpm -r typecheck`에서 워크스페이스 9개, `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=60000 --hookTimeout=60000`에서 21개 파일 108/108이 통과했습니다. 백엔드 연결 종료 검사도 통과했습니다. 이는 Agent Idea 자체의 검사입니다. 다음 평가 조건은 [M4.18](MILESTONES.md#m418--플레이-가능한-vulkan-버전--실패)에 기록했습니다.
+
+### 지적 이후 Agent Idea에 반영한 사항
+
+[렌더러 방법론](../../fixtures/methodologies/3d-renderer-architecture/examples/vulkan-checks.md), 게임 제작·셰이딩 지침, [검증 스킬](../../fixtures/skills/patch-and-verify/SKILL.md), [평가 규칙](../../AGENTS.md)을 개정했습니다. 원래 요청부터 배포본 진입점과 실제 렌더링 프로세스까지 추적해 대상별로 판정합니다. 평가자가 임시로 수정했던 캐릭터, 구형 보드, 외부 파편 검사 세 파일은 최종 기록 전에 모두 복원했습니다. 보존한 게임 트리는 동일합니다.
+
+`corepack pnpm exec vitest run tests/integration/methodologies.test.ts packages/capabilities/src/capabilities.test.ts --pool=threads --poolOptions.threads.singleThread --testTimeout=60000 --hookTimeout=60000`에서 7/7이 통과했습니다. 등록·링크·접근 권한을 검증했으며 실제 에이전트가 다음 실행에서 새 지침을 준수할지는 미검증입니다.
+
+## M4.16–4.17 · 최종 감사 · 2027-01-02
+
+**miner를 이 시점까지 진행하는 데 든 누적 비용은 미화 69달러입니다.** 2027년 1월 2일 사용자가 확인한 프로젝트 누계입니다. 청구서 대조나 제공자·역할·도구별 집계는 하지 않았습니다.
+
+- [역할별 프롬프트](../../packages/model-openai/src/role-templates.ts)에 제출 도구와 완료 기준을 명시하고 미배정, 구현 결함, 검증 자료 부족, 최종 게시를 구별했습니다. 이전 라이브 대화가 조율자 전용 계획 도구가 없다고 반복해 안내한 사례를 반영했습니다. [역할별 평가표](../../ROLE_PROMPTS.md#11-implemented-prompt-composition-and-role-handoffs)에 검증 기준이 있습니다.
+- 실패한 실행자와 교체된 실행자의 ID가 같아 과거 세션에 이벤트 287개가 쌓인 동안 현재 세션은 배정 6회, 입력 토큰 0개로 표시됐습니다. 교체 시 새 ID를 부여하고 재시작 시 중복 기록을 복구하도록 수정해 [회귀 검사](../../tests/integration/live-watch-push.test.ts)를 추가했습니다. 과거 기록의 귀속은 추정해 바꾸지 않았습니다.
+- 실제 Electron 세션에 루나 단독 요구를 전달했습니다. 캐릭터 선택 UI, 다른 캐릭터의 렌더링 경로와 배포 자산 두 개를 뺐습니다. 외부 테스트에서 이전 기준이 남은 세 건이 실패해 26/29였고 해당 테스트 두 파일과 v5 예제에 대한 후속 요청을 접수했습니다. 내부 검토자는 이동과 파편 검사를 통과시켰으나 게임 진행 검사에서 40번 칸 시간 초과를 보고했습니다. 외부 실행과 내부 PARTIAL을 구분합니다.
+- 루나의 전방을 90도 보정해 이동 방향과 발끝 방향의 내적이 −0.31에서 0.9944로 올랐습니다. 양 발목 궤적 32개 시점으로 계산한 한 주기 이동량은 두 화면 모두 1.34963칸입니다. 따라가기와 네 번 확대 후 정지 오차 1 CSS px를 확인했습니다. 지지하는 발의 미끄러짐과 IK는 미검증입니다.
+- 일반·동작 줄이기 모두 실제 삼각형 5,427개를 16조각으로 나눴습니다. 겉면 색상 4,008개와 붉은 단면, 밝은 가장자리와 정착을 확인했습니다. 81칸의 선택 위치는 모두 유지됐습니다.
+- WSL llvmpipe CPU에서 Khronos 검증을 켜고 Vulkan 기본 검사, 두 재질의 SPIR-V 검증 및 픽셀 비교, 증거 묶음 생성을 실행했습니다. 타일 표면 표본 2,880개가 모두 달라졌고 기호 색상을 유지했습니다. 오류 입력 5건 거부, 기본 묶음 해시 11개 일치, 검증 오류 0건입니다. 수직 시점 오프스크린 보드만 대상입니다.
+- 한글·공백·#·% 경로에서 Windows x64 런처가 코드 0으로 종료되고 Edge 게임 창이 응답했습니다. 첫 런처 단독 복사본은 index.html 누락을 알리고 코드 1로 종료했습니다. 이후 재실행에서 자동화가 대화상자를 찾지 못한 사례가 있습니다. 오프라인 게임 조작은 별도 Edge 검사입니다.
+
+## M4.10–4.15 · 같은 프로젝트에서 이어서 검증 · 2027-01-02
+
+게임 추가 변경은 Electron의 실제 입력창, 조율자 배정, 독립 검토와 수정 요청을 거쳤습니다. 아래에는 검토한 소스를 외부에서 검증한 결과도 포함됩니다. 이 결과만으로 Agent Idea 내부 판정을 바꾸지 않습니다.
+
+| 항목 | 재현과 관측 결과 |
+|---|---|
+| M4.12 · 데스크톱 | Vite 초기 번들 413.23 kB, gzip 116.18 kB입니다. 그래프와 3D 지연 로딩 청크의 경고는 남았습니다. [화면 검사](../../tests/e2e/desktop-readability.cjs)에서 1024 px 화면의 281 px 관찰자 창에 1,760 px 콘텐츠가 들어가는 문제를 재현했습니다. 창 너비에 맞춘 줄바꿈으로 9개 레이아웃과 관찰자 3개 화면의 측정 영역에서 넘침을 없앴습니다. 전송 거부 후 첨부 2개와 초안도 유지됩니다. 이 검사는 모의 브리지를 사용했습니다. |
+| M4.12 · 게임 | 화면 전체의 가로 넘침이 0이어도 390 px에서 활성화한 깃발 모드가 두 줄로 표시됐습니다. [HUD 검사](../../tests/e2e/miner-readability.cjs)에 글자 줄 수 측정을 추가했습니다. CSS 수정 후 320·340·360·390 px에서 모두 한 줄입니다. WebGL과 소프트웨어 양쪽의 진행 표시와 조작부를 확인했습니다. |
+| M4.13 · 개정 | 최근 알림 10개가 차면 변경 감지가 멈췄습니다. 현재 세대와 원문 ID를 대조해 영향받은 범위만 다시 계획합니다. 실제 검토 중 들어온 파편 색상·휴대폰 배치 변경이 새 작업으로 배정됐고 이전 판정이 새 요청을 닫지 않았습니다. 만료된 권한과 병렬 실행 중 한 세션의 ECONNRESET을 재현했습니다. 연결이 끊긴 작업만 차단하고 정상 인계는 독립 검토합니다. |
+| M4.10 · 기획 | 내장 스킬 8개, 캐릭터 동작을 포함한 방법론 12개입니다. 기획 스킬 3개가 패키지 검사에 통과했습니다. 읽기 권한·철회, 연결 예제, [가상의 보상 기록](../../fixtures/methodologies/game-content-planning/files/first-survey.json)을 검사했습니다. 실제 대화가 스킬 3개와 연결 예제를 읽고 첫 숫자에서의 선택형 안내와 시간제한 임무를 비교해 안내를 추천했습니다. 기획 질문 전후 체크리스트는 20개로 유지됐습니다. 유저 플레이테스트와 보상 배포는 하지 않았습니다. |
+| M4.13 · 중단 복구 | 재계획에서 재질 명세만 작성하고 배정을 누락해 현 세대의 미배정 항목 검사를 추가했습니다. 별도 요청에서 대화와 Vulkan 실행자가 응답하지 않아 테스트 창을 닫은 뒤 남은 자식 프로세스를 확인해 종료하고 수정한 앱에서 같은 프로젝트를 열었습니다. 로컬 SSE로 무응답·호출 취소·응답 조기 종료를 검사했고 [IPC 연결 해제](../../tests/e2e/backend-disconnect.cjs) 시 타이머가 있어도 종료됐습니다. 네트워크 원인은 확정하지 못했습니다. |
+| M4.14 · 조명 | [재질 비교](../../tests/e2e/miner-materials.cjs)로 내장 직접광 예제를 컴파일했습니다. 정면의 거칠기·금속성·역광 검사값은 RGBA 52/40/10/0입니다. 기존 게임에서 불투명 표본 5,157개 중 차이 0개로 실패했고 새 셰이더는 윤곽을 유지하며 5,095개가 달라졌습니다. 새 WebGL 경로는 클립·월드 위치, 면 법선, 선형 색상과 재질로 정점당 실수 15개, 삼각형당 180바이트를 사용합니다. M4.5 시점보다 전송량이 늘었으며 FPS 개선을 의미하지 않습니다. |
+| M4.11 · 메시 | 최초 구현에서 8조각이 비산한 뒤 1.7초에 사라져 [외부 검사](../../tests/e2e/miner-fragments.cjs)가 잔여 삼각형 0개로 실패했습니다. 이후 독립 검토가 돌출 테두리 관통을 발견해 타일 중심과 테두리 높이를 함께 샘플링하게 했습니다. 90 Hz 경계 상자 근사로 굴곡진 표면 사이에 틈이 남을 수 있습니다. 절단으로 복원한 폐곡선을 메우며 임의의 열린 메시나 비다양체는 검증 범위 밖입니다. |
+| M4.11 · 이동 | 따라가기와 네 번 확대 후 56 CSS px에 달했던 발 위치 오차를 수정했습니다. [이동 검사](../../tests/e2e/miner-model.cjs)로 실제 픽셀·포즈·걷기·재시작을 확인합니다. Three.js의 ID 생성과 지뢰 난수 처리를 분리하고 긴 프레임 보정을 로드된 WebGL 루나에만 적용해 기존 1,500 ms 승리 검증을 복구했습니다. GLB와 메시 절단은 루나에 적용하며 미오와 Canvas는 기존 간이 모델을 사용합니다. |
+
+## M4.8–4.9 · miner 실사용 검증 · 2027-01-02
+
+현재 작업 원본은 [miner 예제](../../examples/miner/README.md)입니다. 초기 이전과 규칙·카메라·시인성·쉐이딩 수정은 직접 진행했습니다. 이후 아트 생성과 게임 연결, 네이티브 렌더러 및 루나의 이동 작업은 Agent Idea의 Electron 채팅을 통해 **RESTRICTED** 관리 사본에서 진행했습니다. 검토한 파일만 이전했습니다. 이전 WSL 홈 작업본과 Git 이력은 별도 백업으로 유지했고 과거 등록은 동기화하지 않았습니다.
+
+### 실제 앱에서 확보한 근거
+
+| 경로 | 결과 |
+|---|---|
+| 대화 → 조율 | 승인된 OpenAIResponsesProvider와 WSL/Xvfb 환경에서 Playwright로 Electron 프로젝트 선택, 입력창과 세션 화면을 조작했습니다. 처음에는 원문이 “Checklist item”으로 바뀌어 문서만 작성하고 통과했습니다. 원본 메시지와 개정을 접수, 배정, 검토까지 연결한 후 같은 흐름에서 게임 자산과 코드가 생성됐습니다. |
+| 라이브 내장 기능 5종 | `builtin.file_search`로 경로 확인, `builtin.apply_patch`로 수정, `builtin.web_search`로 접근성 관련 출처 12개 확인, `builtin.code_interpreter`로 대비율 13.37353061 및 13.08303847 계산, `builtin.image_generation` 3회로 1024×1536 투명 초상 2장과 1536×1024 배경 1장을 생성했습니다. 실행자가 스킬과 방법론을 읽었고 원화·대체 그림·오프라인 표시를 검증했습니다. |
+| 격리 검증 2종 | `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run tests/integration/live-tools-and-docs.test.ts`에서 `builtin.workspace_exec`의 환경 변수 제한과 `builtin.qemu_emulator`의 1 MiB 부트 이미지, TCG, q35, COM1 출력 `IDEA-QEMU-OK`를 확인했습니다. 두 기능 모두 제한 모드에서 거부됩니다. 등록 내장 기능 7종 기준이며 전체 앱 및 Live Golden Suite 완료와 구분합니다. |
+| 검토 → 보고 | 과거 인수인계 재사용, 변경 없는 편집, 미제출 및 평면형 판정, 근거 없는 완료 처리, 미리보기 초기화를 수정했습니다. 대기 시간 초과를 고친 후 기존 아트·게임 흐름의 두 화면 크기와 두 렌더러를 독립 검토가 43,270 ms에 통과했습니다. 네이티브 및 압축본 확인이 남아 보고자는 INTERMEDIATE / PARTIAL을 유지했습니다. |
+| 복합 입력 | Tripo Studio에서 오리지널 모델을 생성하고 이족 뼈대와 걷기 동작을 적용했습니다. Electron에서 `luna.glb`와 `luna-v3.png`를 함께 보냈습니다. 대화 세션이 PNG의 남색 망토와 금색 별·초승달을 확인했습니다. GLB 원본은 로컬에 유지했고 실행자가 [해시](../../tests/e2e/miner-model.cjs)가 같은 217,500바이트를 가져와 텍스처와 뼈대를 연결했습니다. 대화 세션에 NOT_FOUND로 나오던 도구 조회는 실행 권한과 담당 역할을 구분하도록 수정했습니다. |
+| 외부 네이티브 검증 | Agent Idea가 [Vulkan 코드와 SPIR-V 빌드](../../examples/miner/native/vulkan/README.md)를 작성했습니다. 제한 세션 외부에서 WSL llvmpipe LLVM 20.1.2, CPU Vulkan 1.4, 검증 레이어 1.3.275로 `make -B check`와 `make evidence`를 실행했습니다. 240×192 두 이미지에서 0·1·2·8번 칸이 바뀌었습니다. 잘못된 대조군 4개를 거부했고 체크섬 11개가 일치했습니다. 검증 오류는 없었습니다. 게임은 브라우저에서 실행되며 물리 GPU, 스왑체인과 상호작용형 Vulkan은 미검증입니다. |
+
+### 회귀 검사
+
+- `live-tools-and-docs.test.ts`는 원문 연결과 권한·중지·철회, 모델 동일성, 원본 비전송, 변경된 세대와 파일, 중복 반입 및 판정을 검사합니다. `desktop-transport.test.ts`는 동일 ID의 동시 요청을 재현합니다. INV-07/11/12 검증을 보강합니다.
+- M4.8의 QEMU 포함 20개 파일 99/99개가 129.04초에 통과했습니다. 앞서 라이브 세션과 같이 실행했을 때 작업자·RPC 관련 오류 5건이 발생해 분리했습니다. 미리보기는 무관한 스냅샷 4회에도 상태를 유지하고 명시적 새로고침 시 다시 로드합니다.
+- 첫 GLB 검토에서는 소프트웨어 렌더링 중 이동 프레임이 부족했습니다. 시간 처리 수정 뒤 이동은 통과했지만 40번 칸 회귀가 발생했습니다. Edge 확대 화면에서 별도로 배치 오차를 확인했고 Three.js가 전역 난수 호출 횟수를 바꿨습니다. 로딩 성공과 각각 구분합니다. [설계 결정](../DECISIONS.md)과 [M4.9](MILESTONES.md)를 함께 참조합니다.
+
+## M4.1–4.6 라이브 작업 전 기준 · 2027-01-01
+
+**UI와 시인성을 우선합니다.** [마일스톤](MILESTONES.md), [설계 결정 D-4.1–D-4.6](../DECISIONS.md#m4--maintenance-and-the-miner), [게임 실행 절차](../../examples/miner/README.md)를 참고하세요. 현재 작업 원본은 `examples/miner`입니다. 이전 WSL 홈 원본과 더 최근의 관리 작업공간 3D 버전을 각각 보존했습니다. 옛 런타임 프로젝트 등록은 그대로 두었습니다. 이 등록으로 예제 폴더를 동기화하지 마세요.
+
+### 결과
+
+| 범위 | 명령 또는 방법 | 확인 결과 |
+|---|---|---|
+| 워크스페이스 · WSL, Node 20.20.2, pnpm 10.6.5 | `corepack pnpm -r build`, `corepack pnpm -r typecheck` | 9개 모두 통과. 제한 시간 변경 후 `corepack pnpm --filter @agent-idea/backend build`, `corepack pnpm --filter @agent-idea/backend typecheck`도 통과. 데스크톱 타입 검사는 Electron 대상이며 Vue는 Vite로 빌드 |
+| 결정적 회귀 검사 | `corepack pnpm test` | **20개 파일 90/90 통과**, 69.76초. 변경 전 84개. 중간 검사는 89개 통과 후 Vitest 작업자 통신 시간 초과로 종료 코드 1을 반환했습니다. 검사 제한 시간 변경 없이 `corepack pnpm exec vitest run --maxWorkers=3 --minWorkers=1`(113.84초)과 최종 기본 명령 모두 통과 |
+| M4.6 · 프로덕션 화면과 모의 IPC | 외부 Playwright와 `UI_BROWSER_CHANNEL=msedge`로 [node tests/e2e/desktop-readability.cjs](../../tests/e2e/desktop-readability.cjs) | 일반·고급·세부 분석을 1024×720 영문 다크, 1280×800 한국어 라이트, 1440×900 한국어 다크에서 검사. 9/9 통과. 측정 영역 가로 넘침 없음. 코드 13px, 명암비 15.51 대 1. 합성 한글 조합 Enter, 키보드 탭 메뉴, 사이드바, 중지·재개 확인 |
+| M4.4 · Edge 159.0.4402.78 | 관찰 화면 전환 시 파일 요청과 캔버스 수 검사 | 초기 채팅은 두 시각화 파일을 요청하지 않음. 통합·간소화·그래프·3D·통합 전환 시 3D/차트 캔버스 수는 1/2 → 0/0 → 0/2 → 1/0 → 1/2 |
+| M4.2 · `examples/miner`에서 실행 | `node --test`, `GO111MODULE=off GOPROXY=off GOTOOLCHAIN=local go test -v ./desktop` | Node 24/24, Go 2/2 통과. 깃발 음수 카운터, 세 난이도 카메라 범위, 칸 선택, 종료 후 입력과 재시작 정리 포함 |
+| M4.2 · ZIP | `python3 desktop/package.py`, `python3 desktop/package.py --check` | 783,309바이트. Windows AMD64 GUI 헤더와 실행 자산 8개 검증. 한글·공백·#·%가 있는 경로에 압축을 풀고 오프라인 Edge에서 HTML에 마우스·터치 에뮬레이션·키보드 입력 |
+| M4.3 · 상호작용 | ToolGateway로 `ms-v9-2-preview.html` 번들 생성 후 종료 상태·브라우저 오류·`#out` 확인 | Edge에서 1366×768과 390×844를 WebGL 및 강제 Canvas로 모두 통과. Canvas는 모션 감소 적용. 두 초상화, 카메라, 깃발, 공개, 타이머, 패배·재시도·승리·재시작 검사. 숨김 Electron 검증 창에서 게임 통과와 명시적 실패·2초 대기 초과 처리 확인. 일반 미리보기는 중첩 프레임이 격리되므로 자동 검사는 **검증 및 테스트**에서 실행 |
+| M4.5 · 방법론과 셰이딩 | `tests/integration/methodologies.test.ts`, WebGL 셰이더 검사 | 내장 10종, 3/3 통과. [셰이더](../../fixtures/methodologies/3d-game-shading/files/game-shading.glsl) 컴파일과 RGBA 픽셀 (255, 0, 255, 255) 출력 확인 |
+
+### 성능과 검증 범위
+
+- **M4.1** — WSL에서 같은 32 MiB 로컬 바이너리로 `inspectDeliverableAsset`을 1회 예열하고 15회 실행한 중앙값이 17.71ms에서 최종 0.28ms로 감소했습니다. 바이너리 읽기는 2,048바이트입니다. 이 수치는 예열한 단일 파일 검사에 한정됩니다. 전체 형식 검증과 명시된 이미지 제공에는 파일 전체를 읽습니다.
+- **M4.4** — Vite 초기 JS는 최소화 기준 2,134.77 → 409.34 kB, gzip 643.35 → 114.73 kB입니다. 지연 로드하는 3D와 차트는 각각 588.79, 589.35 kB로 Vite 경고가 남습니다. 시작 시간과 최대 메모리는 측정하지 않았습니다.
+- **M4.5** — 면별 조명 계산과 버퍼 재사용으로 WebGL 정점 전송량을 삼각형당 120바이트에서 84바이트로 줄였습니다. 프레임 속도는 측정하지 않았습니다.
+- **불변식** — `multi-domain-verification.test.ts` 8개는 권한 거부, 경로 이탈, 읽기 제한과 잘못된 아카이브를 검사합니다. `methodologies.test.ts`의 읽기 전용 루트·이탈 검사와 함께 `INV-01/07/11`을 보완합니다. `interactive-and-deliverable.test.ts` 7개는 브라우저 증거 부재, 제한 시간 선택, 프레임 경계와 자산 오류를 검사해 `INV-11/12`를 보완합니다. 아래 커널 추적표도 유효합니다.
+- **당시 미실행** — 유료 모델과 Electron 실사용 흐름은 이후 수행했습니다. Windows 설치본·격리, miner EXE 직접 실행, 모바일 실기기는 이 기준 검증에서 제외했습니다.
+
+## M4 이전 검증 이력
+
+아래의 개수, 경로, 패키지와 라이브 실행 결과는 이전 버전의 기록입니다.
 
 - **모노레포 빌드 (`corepack pnpm -r build`):** 9개 워크스페이스 패키지(`contracts`, `persistence`, `model-openai`, `workspace`, `capabilities`, `memory`, `runtime`, `backend`, `desktop`) 모두 빌드 성공 (Vite `three` + `echarts` 번들링 포함)
 - **데스크톱 타입체크 (`corepack pnpm --filter @agent-idea/desktop typecheck`):** 오류 0건 통과

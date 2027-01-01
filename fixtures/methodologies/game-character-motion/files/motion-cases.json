@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "status": "proposed",
+  "board": {
+    "rows": 9,
+    "cols": 9
+  },
+  "cases": [
+    {
+      "id": "short",
+      "input": "0 to 1",
+      "expect": "face the adjacent tile and settle without an extra step"
+    },
+    {
+      "id": "diagonal",
+      "input": "0 to 69, follow, zoom in four times",
+      "expect": "one arrival and stable sole",
+      "maxRestGapCssPx": 2
+    },
+    {
+      "id": "redirect",
+      "input": "0 to 80 then 8 mid-walk",
+      "expect": "only target 8 triggers an action"
+    },
+    {
+      "id": "wrap",
+      "fromDegrees": 179,
+      "toDegrees": -179,
+      "expectedDeltaDegrees": 2
+    },
+    {
+      "id": "stall",
+      "input": "fallback motion to 80 then frame at 1500 ms",
+      "expect": "arrival delivered once"
+    },
+    {
+      "id": "loss",
+      "input": "seeded mine at 1",
+      "pieces": 16,
+      "interior": "red",
+      "expectedPicks": 81,
+      "expect": "caps, support and no drift after orbit"
+    },
+    {
+      "id": "reduced",
+      "input": "same impact with reduced motion",
+      "expect": "settled on first draw"
+    },
+    {
+      "id": "retry",
+      "input": "restart before and after settling",
+      "expect": "no fragments, stale contacts or timers"
+    }
+  ]
+}

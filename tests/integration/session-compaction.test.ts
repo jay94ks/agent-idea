@@ -320,10 +320,13 @@ describe('Session Context Compaction & Adaptive Memory Reflection', () => {
       coordinatorModelGuide: [...guide].reverse(),
     });
     expect(pWithGuide2.manifest.promptCacheKey).toBe(pWithGuide1.manifest.promptCacheKey);
-    expect(pWithGuide1.instructions).toContain('PROJECT_EFFECTIVE_DEFAULTS');
-    expect(pWithGuide1.instructions).toContain('MODEL_CATALOG_DECISION_GUIDE');
-    expect(pWithGuide1.instructions).toContain('strengths');
-    expect(pWithGuide1.instructions).toContain('tradeoffs');
+    const guideData = pWithGuide1.suffixMessages[0];
+    expect(guideData?.role).toBe('user');
+    expect(guideData?.content).toContain('PROJECT_EFFECTIVE_DEFAULTS');
+    expect(guideData?.content).toContain('MODEL_CATALOG_DECISION_GUIDE');
+    expect(guideData?.content).toContain('strengths');
+    expect(guideData?.content).toContain('tradeoffs');
+    expect(guideData).toEqual(pWithGuide2.suffixMessages[0]);
 
     // plan.propose stores assignedModel, modelSelectionRationale, and sandboxProfile
     const clock = new FakeClock(1_700_000_000_000);

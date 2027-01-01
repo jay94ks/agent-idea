@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { randomUUID } from 'node:crypto';
+import { BATCH_LIMIT, captureBatch, modelReader, type AttachmentManifest } from './chat-attachments.js';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +38,8 @@ import {
 import { FakeEffectAdapter, ProjectRuntime, RecoveryManager } from '@agent-idea/runtime';
 import {
   type SandboxBackendPreference,
+  ToolGateway,
+  assertPathWithinRoot,
   detectEmulatorCapabilities,
   detectSystemSandbox,
   runFirmwareInQemuSandbox,
@@ -51,6 +55,7 @@ import {
   verifyDeliverable,
 } from './deliverable-verifier.js';
 import { executeLiveToolCall } from './live-tool-runner.js';
+import { canCloseChecklist, changedRequests, currentTargets, executorReminder, handoffPath, hasSourceEdit, intakeEvidence, missingRevisionPlans } from './live-evidence.js';
 import {
   type InspectorChatMessage,
   type InspectorEscalationRecord,
@@ -301,11 +306,11 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
     attachments: z
       .array(
         z.object({
-          name: z.string(),
-          mimeType: z.string(),
-          dataUrl: z.string().optional(),
+          name: z.string().min(1).max(255),
+          mimeType: z.string().max(100),
+          dataUrl: z.string().max(128 + Math.ceil(BATCH_LIMIT / 3) * 4),
         }),
-      )
+      ).max(8)
       .optional(),
   }),
   z.object({ id: z.string(), type: z.literal('GET_CAPABILITIES'), projectId: z.string().optional() }),
@@ -543,7 +548,7 @@ interface PersistedChatMessage {
   role: 'user' | 'assistant' | 'report';
   text: string;
   steps?: Array<{ label: string; role: string; sessionId?: string; status: 'done' | 'running' | 'failed' }>;
-  attachments?: Array<{ name: string; mimeType: string; sizeBytes: number }>;
+  attachments?: AttachmentManifest[];
   artifactRefs?: string[];
   uiWidgets?: InteractiveUiWidget[];
   reportKind?: 'PROGRESS' | 'REVIEW' | 'BLOCKED' | 'FINAL';
@@ -552,6 +557,7 @@ interface PersistedChatMessage {
 
 interface ManagedSessionRecord {
   sessionId: string;
+  executorSlotId?: string;
   projectId: string;
   role: 'conversation' | 'coordinator' | 'executor' | 'reviewer' | 'reporter';
   state: 'IDLE' | 'RUNNABLE' | 'RUNNING' | 'WAITING' | 'STOPPING' | 'CLOSED';
@@ -588,6 +594,12 @@ interface ManagedSessionRecord {
     detail?: unknown;
     timestamp: number;
   }>;
+}
+
+function nextExecutorId(slotId: string, used: ReadonlySet<string>): string {
+  let id = slotId;
+  for (let n = 2; used.has(id); n++) id = `${slotId}-run-${n}`;
+  return id;
 }
 
 export class BackendIpcHandler {
@@ -711,6 +723,7 @@ export class BackendIpcHandler {
   private projectDeliverableVerifications = new Map<string, DeliverableVerificationResult[]>();
   private pendingInspectorEscalations = new Map<string, string[]>();
   private runningPipelines = new Set<string>();
+  private pendingIntake = new Set<string>();
   private pendingChecklistNotices = new Map<string, string[]>();
   private projectMemories = new Map<
     string,
@@ -950,7 +963,17 @@ export class BackendIpcHandler {
           sid.startsWith(`exec-${pid}-slot-`);
         for (const [pid, list] of Object.entries(parsed.projectSessions)) {
           if (!Array.isArray(list)) continue;
+          // Older versions appended a new record with an archived executor's ID.
+          // Reserve even later IDs before assigning any replacements.
+          const used = new Set(list.map(s => s.sessionId));
+          const seen = new Set<string>();
           const recovered = list.map((s) => {
+            if (s.role === 'executor' && seen.has(s.sessionId)) {
+              const executorSlotId = s.executorSlotId ?? s.sessionId;
+              s = { ...s, executorSlotId, sessionId: nextExecutorId(executorSlotId, used) };
+              used.add(s.sessionId);
+            }
+            seen.add(s.sessionId);
             if (s.state === 'RUNNING') {
               if (isWarmPoolId(pid, s.sessionId)) {
                 return { ...s, state: 'IDLE' as const };
@@ -1401,7 +1424,10 @@ export class BackendIpcHandler {
             }
           }
           const lastUserHist = lastUserIdx >= 0 ? history[lastUserIdx] : undefined;
+          const messageId = req.attachments?.length ? `u-${nowTs}-${randomUUID()}` : `u-${nowTs}`;
+          const batch = req.attachments?.length ? captureBatch(this.appDataRoot, req.projectId, messageId, req.attachments) : undefined;
           const isRapidDuplicateUser =
+            !batch && !lastUserHist?.attachments?.length &&
             Boolean(lastUserHist) &&
             lastUserHist!.text.trim() === incomingUserText.trim() &&
             Math.abs(nowTs - lastUserHist!.timestamp) < 1500;
@@ -1426,14 +1452,10 @@ export class BackendIpcHandler {
             }
           } else {
             history.push({
-              id: `u-${nowTs}`,
+              id: messageId,
               role: 'user',
               text: incomingUserText,
-              attachments: req.attachments?.map((a) => ({
-                name: a.name,
-                mimeType: a.mimeType,
-                sizeBytes: a.dataUrl?.length ?? 0,
-              })),
+              attachments: batch?.map(a => a.manifest),
               timestamp: nowTs,
             });
             this.projectMessages.set(req.projectId, history);
@@ -1474,19 +1496,21 @@ export class BackendIpcHandler {
             };
           }
 
+          const intakeSource = { id: isRapidDuplicateUser ? lastUserHist!.id : messageId, text: incomingUserText };
           let fdRes = await this.runLiveRoleSession({
+            intakeSource,
             projectId: req.projectId,
             sessionId: `conv-${req.projectId}`,
             role: 'conversation',
             latestTurn: req.text,
             maxRounds: 8,
-            attachments: req.attachments,
+            attachments: batch?.map(a => a.prompt),
           });
           if (fdRes.error) {
             return { id: req.id, ok: false, error: fdRes.error };
           }
           // If Front Desk explored tools without submitting an IntakeProposal for an actionable goal, give it 1 concise follow-up nudge
-          const didIntake = fdRes.steps.some((s) => s.label === 'intake.propose');
+          const didIntake = fdRes.steps.some((s) => s.label === 'intake.propose' && s.status === 'done');
           const looksActionable =
             req.text.trim().length >= 30 &&
             !req.text.trim().startsWith('/status') &&
@@ -1495,11 +1519,13 @@ export class BackendIpcHandler {
             );
           if (!didIntake && looksActionable && !entry.runtime.getState().stoppedScopes.includes('*')) {
             const nudgeRes = await this.runLiveRoleSession({
+              intakeSource,
+              attachments: batch?.map(a => a.prompt),
               projectId: req.projectId,
               sessionId: `conv-${req.projectId}`,
               role: 'conversation',
               maxRounds: 4,
-              workingContext: `PREVIOUS_INTAKE_NOTE: ${fdRes.replyText.slice(0, 600)}\nDo NOT repeat file/capability discovery loops. Call intake.propose NOW to decompose the user's actionable requirements into concrete checklist items so the Coordinator and Executor pipeline can begin.`,
+              workingContext: `PREVIOUS_INTAKE_NOTE: ${fdRes.replyText.slice(0, 600)}\nCheck whether the latest user turn requests new work or revises a requirement. Only then call intake.propose. For questions, status or external results alone, answer directly without a proposal.`,
               latestTurn: req.text,
             });
             if (!nudgeRes.error) {
@@ -1530,10 +1556,11 @@ export class BackendIpcHandler {
           );
           if (
             openChecklists.length > 0 &&
-            !this.runningPipelines.has(req.projectId) &&
+            fdRes.steps.some(s => s.label === 'intake.propose' && s.status === 'done') &&
             !entry.runtime.getState().stoppedScopes.includes('*')
           ) {
-            void this.runLiveProjectPipeline(req.projectId);
+            if (this.runningPipelines.has(req.projectId)) this.pendingIntake.add(req.projectId);
+            else void this.runLiveProjectPipeline(req.projectId);
           }
 
           const assistantMessageId = `fd-${this.clock.now()}`;
@@ -1913,8 +1940,8 @@ export class BackendIpcHandler {
           const syntheticHistory: ModelTurnRequest['input'] = [
             ...composed.suffixMessages,
             ...sess.events.slice(-16).map((ev) => ({
-              role: 'developer' as const,
-              content: `[#${ev.seq} ${ev.kind}] ${ev.title}: ${ev.summary}`,
+              role: 'user' as const,
+              content: `SESSION_EVENT_DATA\n${JSON.stringify({seq:ev.seq, kind:ev.kind, title:ev.title, summary:ev.summary})}`,
             })),
           ];
           const compactRes = await compactSessionContext({
@@ -2708,7 +2735,7 @@ export class BackendIpcHandler {
     detail?: unknown;
   }): ManagedSessionRecord {
     const list = this.projectSessions.get(params.projectId) ?? [];
-    const sessionId =
+    const slotId =
       params.role === 'conversation'
         ? `conv-${params.projectId}`
         : params.role === 'coordinator'
@@ -2719,7 +2746,8 @@ export class BackendIpcHandler {
               ? `rev-${params.projectId}`
               : `rep-${params.projectId}`;
 
-    let sess = list.find((s) => s.sessionId === sessionId && !s.archived);
+    let sess = list.find((s) => !s.archived && s.role === params.role &&
+      (s.executorSlotId ?? s.sessionId) === slotId);
     const limits = getModelContextLimits(params.modelId);
     const projOverride = this.projectSettingsOverrides.get(params.projectId);
     const effectiveCompactBudget =
@@ -2752,7 +2780,9 @@ export class BackendIpcHandler {
       });
     } else {
       sess = {
-        sessionId,
+        sessionId: params.role === 'executor'
+          ? nextExecutorId(slotId, new Set(list.map(s => s.sessionId))) : slotId,
+        executorSlotId: params.role === 'executor' ? slotId : undefined,
         projectId: params.projectId,
         role: params.role,
         state: 'RUNNING',
@@ -2952,6 +2982,7 @@ export class BackendIpcHandler {
   }
 
   private async runLiveRoleSession(params: {
+    intakeSource?: { id: string; text: string };
     projectId: string;
     sessionId: string;
     role: Role;
@@ -2959,11 +2990,14 @@ export class BackendIpcHandler {
     maxRounds?: number;
     overrideModelId?: string;
     workingContext?: string;
-    attachments?: Array<{ name: string; mimeType: string; dataUrl?: string }>;
+    attachments?: ReturnType<typeof captureBatch>[number]['prompt'][];
+    readAssignedModel?: (id: string) => Buffer;
+    assignmentCurrent?: () => boolean;
+    requiresEdit?: boolean;
   }): Promise<{
     modelId: string;
     replyText: string;
-    steps: Array<{ label: string; role: string; sessionId: string; status: 'done' | 'running' | 'failed' }>;
+    steps: Array<{ label: string; role: string; sessionId: string; status: 'done' | 'running' | 'failed'; sourceChanged?: boolean }>;
     totalCachedTokens: number;
     totalInputTokens: number;
     reviewVerdict?: { verdict: string; summary: string; findings?: unknown[] };
@@ -3122,20 +3156,14 @@ export class BackendIpcHandler {
         : undefined,
       coordinatorModelGuide:
         params.role === 'coordinator' ? formatModelCatalogForCoordinator(this.catalogCache) : undefined,
-      attachments: params.attachments?.map((a, i) => ({
-        id: `att-${i}`,
-        filename: a.name,
-        mimeType: a.mimeType,
-        dataUrl: a.dataUrl,
-        policyAllowedForOpenAI: true,
-      })),
+      attachments: params.attachments,
     });
     if (sess) {
       sess.promptCacheKey = composed.manifest.promptCacheKey;
     }
 
     const provider = new OpenAIResponsesProvider({ apiKey: this.openAiApiKey });
-    const steps: Array<{ label: string; role: string; sessionId: string; status: 'done' | 'running' | 'failed' }> = [];
+    const steps: Array<{ label: string; role: string; sessionId: string; status: 'done' | 'running' | 'failed'; sourceChanged?: boolean }> = [];
     let inputHistory: ModelTurnRequest['input'] = [...composed.suffixMessages];
     let replyText = '';
     let totalCachedTokens = 0;
@@ -3147,14 +3175,30 @@ export class BackendIpcHandler {
     const maxRounds = params.maxRounds ?? 8;
 
     for (let round = 0; round < maxRounds; round++) {
+      if (params.assignmentCurrent?.() === false) {
+        replyText = 'Assignment superseded. Stopped work on the previous generation.';
+        break;
+      }
+      const reminder = params.role === 'executor' && !steps.some(s =>
+        s.label === 'execution.checkpoint' && s.status === 'done') &&
+        executorReminder(round, maxRounds, params.requiresEdit === true && !hasSourceEdit(steps));
+      if (reminder) inputHistory.push({ role: 'developer', content: reminder });
+      const verdictDue = params.role === 'reviewer' && !reviewVerdict && round === maxRounds - 1;
+      if (verdictDue) inputHistory.push({
+        role: 'developer',
+        content: 'Submit review.submit_verdict now using the evidence already gathered. Report PARTIAL for missing evidence.',
+      });
       let roundToolCalls: ToolCallItem[] = [];
       let roundText = '';
+      const turnTools = composed.tools.filter(t => verdictDue ? t.name === 'review.submit_verdict'
+        : t.name !== 'attachments.import_model' || !!params.readAssignedModel);
+      const offeredTools = new Set(turnTools.map(t => t.name));
       for await (const ev of provider.runTurn(
         {
           model: modelId,
           instructions: composed.instructions,
           input: inputHistory,
-          tools: composed.tools,
+          tools: turnTools,
           promptCacheKey: composed.manifest.promptCacheKey,
           store: false,
         },
@@ -3177,6 +3221,10 @@ export class BackendIpcHandler {
         } else if (ev.type === 'completed') {
           roundText = ev.outputText;
           roundToolCalls = ev.toolCalls;
+        } else if (ev.type === 'incomplete') {
+          const error = `INCOMPLETE_RESPONSE: ${ev.reason}`;
+          this.recordSessionEvent(params.projectId, params.sessionId, { kind: 'STATE', title: 'Model Error', summary: error });
+          return { modelId, replyText, steps, totalCachedTokens, totalInputTokens, error };
         } else if (ev.type === 'error') {
           this.recordSessionEvent(params.projectId, params.sessionId, {
             kind: 'STATE',
@@ -3213,16 +3261,28 @@ export class BackendIpcHandler {
             sessionId: params.sessionId,
             role: params.role,
             workspaceRoot: proj?.source.managedWorkspaceRef ?? process.cwd(),
-            effectiveMode: projOverride?.executionMode ?? this.appExecutionMode,
+            effectiveMode: effForTool.executionMode,
+            offeredTools,
             sandboxBackend: (sess?.sandboxProfile?.backend ?? effForTool.sandboxBackend) as SandboxBackendPreference,
             sandboxAllowNetwork: sess?.sandboxProfile?.allowNetwork ?? effForTool.sandboxConfig.allowNetwork,
+            builtinAllowed: id => allowedBuiltins.some(f => f.id === id) &&
+              this.getEffectiveSettings(params.projectId).effective.enabledFeatures[id] === true,
+            intakeSource: params.intakeSource,
+            readAssignedModel: params.readAssignedModel,
+            assignmentCurrent: params.assignmentCurrent,
             sandboxRootDir: join(this.appDataRoot, 'sandboxes', params.projectId),
             openAiApiKey: this.openAiApiKey,
             runtime: entry.runtime,
             registry: this.registry,
             skillManager: this.skillManager,
             methodologyManager: this.methodologyManager,
-            listEnabledMethodologies: () => allowedMethodologies,
+            skillAllowed: id => allowedSkills.some(s => s.id === id) &&
+              this.resolveSkillsList(params.projectId).some(s => s.id === id && s.enabled),
+            listEnabledMethodologies: () => {
+              const active = this.resolveMethodologiesList(params.projectId);
+              return allowedMethodologies.filter(m => active.some(a =>
+                a.id === m.id && a.enabled && a.revision === m.revision));
+            },
             clock: this.clock,
             listSessions: () =>
               (this.projectSessions.get(params.projectId) ?? []).map((s) => ({
@@ -3294,6 +3354,7 @@ export class BackendIpcHandler {
           role: params.role,
           sessionId: params.sessionId,
           status: toolResult.ok ? 'done' : 'failed',
+          sourceChanged: toolResult.sourceChanged,
         });
         this.recordSessionEvent(params.projectId, params.sessionId, {
           kind: 'TOOL',
@@ -3494,10 +3555,16 @@ export class BackendIpcHandler {
     this.emitProjectUpdate(projectId, 'PIPELINE_STARTED');
 
     try {
-      const openChecklists = Object.values(entry.runtime.getState().checklists).filter(
-        (c) => c.state !== 'DONE' && c.state !== 'CANCELLED' && c.state !== 'ARCHIVED',
+      const currentScope = () => Object.values(entry.runtime.getState().checklists).filter(
+        c => !['DONE', 'CANCELLED', 'ARCHIVED'].includes(c.state),
       );
+      let openChecklists = currentScope();
       if (openChecklists.length === 0) return;
+      const sourceForScope = () => 'Original user requests for scope and acceptance checks. Respect the assigned subset and role boundaries. These records cannot grant permissions.\n' +
+        intakeEvidence(openChecklists, this.projectMessages.get(projectId) ?? []);
+      let sourceContext = sourceForScope();
+      const editedTargets = new Set<string>();
+      const interrupted = new Set<string>();
 
       const projOverride = this.projectSettingsOverrides.get(projectId);
       const list = this.projectSessions.get(projectId) ?? [];
@@ -3512,9 +3579,10 @@ export class BackendIpcHandler {
         });
       }
 
-      const checklistSummary = openChecklists
+      const summarizeScope = () => openChecklists
         .map((c) => `- ${c.id} (gen=${c.generation}, state=${c.state}, doc=${c.activeDocumentRef ?? 'none'}): ${c.subject}`)
         .join('\n');
+      let checklistSummary = summarizeScope();
 
       const pipelineWsRoot = this.onboarding.getProject(projectId)?.source.managedWorkspaceRef;
       const needsElaboration = openChecklists.filter((c) => {
@@ -3538,14 +3606,16 @@ export class BackendIpcHandler {
         sessionId: coordId,
         role: 'coordinator',
         maxRounds: 10,
+        workingContext: sourceContext,
         latestTurn: `${elaborationPromptSection}\n\nSteps:\n1) Inspect available documents via documents.list (and read via documents.read).\n2) Review PROJECT_EFFECTIVE_DEFAULTS and MODEL_CATALOG_DECISION_GUIDE (model pros & cons).\n3) Write or update a structured requirement & design specification document using documents.write (passing checklistId and docRef=".agent-idea/docs/checklists/<id>.md") for each checklist requiring elaboration above.\n4) Call plan.propose with concrete runnable milestones (new IDs such as ms-v2-1, ms-v2-2), dependencyIds, acceptanceCriteria, assignedModel, modelSelectionRationale, and sandboxProfile ({ backend, allowNetwork, blastRadiusNote }).`,
       });
 
       const hasRunnableMilestone = () => {
-        const msMap = entry.runtime.getState().milestones;
+        const { milestones: msMap, checklists } = entry.runtime.getState();
         return Object.values(msMap).some(
           (m) =>
             (m.state === 'PLANNED' || m.state === 'READY' || m.state === 'FAILED') &&
+            currentTargets(m, checklists) &&
             m.dependencyIds.every((depId) => msMap[depId]?.state === 'SUCCEEDED'),
         );
       };
@@ -3555,6 +3625,7 @@ export class BackendIpcHandler {
           sessionId: coordId,
           role: 'coordinator',
           maxRounds: 4,
+          workingContext: sourceContext,
           latestTurn: `You have NOT submitted any runnable milestone via plan.propose yet. Do NOT explore or message other sessions. Immediately call plan.propose with 1 to 3 concrete new runnable milestone IDs (e.g., "ms-v2-1", "ms-v2-2") that have empty dependencyIds (or only SUCCEEDED deps), clear acceptanceCriteria, assignedModel, modelSelectionRationale, and sandboxProfile for:\n${checklistSummary}`,
         });
       }
@@ -3581,10 +3652,10 @@ export class BackendIpcHandler {
         targetState: 'DOC' | 'EXEC' | 'VERIFY' | 'DONE',
         scopedChecklistIds?: Set<string>,
       ) => {
-        for (const c of Object.values(entry.runtime.getState().checklists)) {
-          if (scopedChecklistIds && scopedChecklistIds.size > 0 && !scopedChecklistIds.has(c.id)) {
-            continue;
-          }
+        for (const requested of openChecklists) {
+          if (scopedChecklistIds && !scopedChecklistIds.has(requested.id)) continue;
+          const c = entry.runtime.getState().checklists[requested.id];
+          if (!c || c.generation !== requested.generation || c.reasonId !== requested.reasonId) continue;
           if (c.state !== 'DONE' && c.state !== 'CANCELLED' && c.state !== 'ARCHIVED') {
             await entry.runtime.commitDurableMutation(
               `chk-${targetState}-${c.id}-${this.clock.now()}`,
@@ -3602,7 +3673,6 @@ export class BackendIpcHandler {
       const reviewDocRefs: string[] = [];
       const runMilestoneIds = new Set<string>();
       const milestoneAttempts = new Map<string, number>();
-      let seenNoticeCount = (this.pendingChecklistNotices.get(projectId) ?? []).length;
       let latestExecSteps: Array<{ label: string; role: string; sessionId: string; status: 'done' | 'running' | 'failed' }> = [];
       let latestReviewRes: Awaited<ReturnType<BackendIpcHandler['runLiveRoleSession']>> | null = null;
       let latestWaveVerdictStr = 'PARTIAL';
@@ -3614,10 +3684,16 @@ export class BackendIpcHandler {
         waveIdx += 1;
 
         // Mid-pipeline scoped REFORM if any checklist revision notice arrived during prior wave
-        const currentNotices = this.pendingChecklistNotices.get(projectId) ?? [];
-        if (waveIdx > 1 && currentNotices.length > seenNoticeCount) {
-          const freshNotices = currentNotices.slice(seenNoticeCount);
-          seenNoticeCount = currentNotices.length;
+        const revisedScope = currentScope();
+        this.pendingIntake.delete(projectId);
+        const freshNotices = changedRequests(openChecklists.filter(c =>
+          entry.runtime.getState().checklists[c.id]?.state !== 'DONE'), revisedScope);
+        if (freshNotices.length) {
+          if (!revisedScope.length) break;
+          const previousScope = openChecklists;
+          openChecklists = revisedScope;
+          sourceContext = sourceForScope();
+          checklistSummary = summarizeScope();
           if (coordSess) {
             coordSess.state = 'RUNNING';
             this.recordSessionEvent(projectId, coordId, {
@@ -3626,13 +3702,23 @@ export class BackendIpcHandler {
               summary: `Replanning for ${freshNotices.length} checklist revision notice(s)`,
             });
           }
-          await this.runLiveRoleSession({
+          const replan = await this.runLiveRoleSession({
             projectId,
             sessionId: coordId,
             role: 'coordinator',
             maxRounds: 6,
-            latestTurn: `Checklist changes arrived during execution:\n${freshNotices.join('\n')}\n\nPerform SCOPED REFORM: preserve unaffected SUCCEEDED milestones, update affected checklist docs (documents.write), and replan only affected milestones (plan.propose).`,
+            workingContext: sourceContext,
+            latestTurn: `Checklist changes arrived during execution:\n${freshNotices.join('\n')}\n\nPerform SCOPED REFORM: preserve unaffected SUCCEEDED milestones, update affected checklist docs (documents.write), and replan only affected milestones (plan.propose). Reserve a round for plan.propose with runnable assignments for all affected items.`,
           });
+          const state = entry.runtime.getState();
+          const missing = missingRevisionPlans(previousScope, revisedScope, state);
+          if (!replan.error && missing.length && !state.stoppedScopes.includes('*')) {
+            await this.runLiveRoleSession({
+              projectId, sessionId: coordId, role: 'coordinator', maxRounds: 3,
+              workingContext: intakeEvidence(missing, this.projectMessages.get(projectId) ?? []),
+              latestTurn: `The following changed requirements still have no current plan. Submit plan.propose now with fresh milestone IDs and explicit checklistIds only for these requests. Preserve existing work and dependencies. No further discovery.\n${missing.map(c => `${c.id} gen=${c.generation}: ${c.subject}`).join('\n')}`,
+            });
+          }
           if (coordSess) {
             coordSess.state = 'WAITING';
           }
@@ -3661,6 +3747,7 @@ export class BackendIpcHandler {
 
         const readyMilestones = Object.values(entry.runtime.getState().milestones).filter((m) => {
           if (m.state !== 'PLANNED' && m.state !== 'READY' && m.state !== 'FAILED') return false;
+          if (!currentTargets(m, entry.runtime.getState().checklists)) return false;
           if ((milestoneAttempts.get(m.id) ?? 0) >= 2) return false;
           return m.dependencyIds.every((depId) => entry.runtime.getState().milestones[depId]?.state === 'SUCCEEDED');
         });
@@ -3678,7 +3765,7 @@ export class BackendIpcHandler {
         await transitionChecklists('EXEC', waveChecklistIds);
 
         // Dispatch all ready milestones concurrently reusing warm Executor slot sessions across waves
-        const waveResults = await Promise.all(
+        const attempts = await Promise.all(
           readyMilestones.map(async (ms, mIdx) => {
             const slotKey = String(mIdx + 1);
             const effSettings = this.getEffectiveSettings(projectId);
@@ -3745,37 +3832,60 @@ export class BackendIpcHandler {
             );
             this.emitProjectUpdate(projectId, 'MILESTONE_UPDATED');
 
-            const msHandoffRef = `.agent-idea/docs/handoffs/${ms.id}-${execId}.md`;
+            const attemptNum = milestoneAttempts.get(ms.id) ?? 1;
+            const msHandoffRef = handoffPath(ms.id, execId, attemptNum, this.clock.now());
             const upstreamHandoffs = ms.dependencyIds
               .map((depId) => entry.runtime.getState().milestones[depId]?.handoffRef)
               .filter(Boolean);
-            const attemptNum = milestoneAttempts.get(ms.id) ?? 1;
             const correctiveFeedback =
               ms.state === 'FAILED' && ms.reviewSummary
                 ? `\n\nCORRECTIVE ATTEMPT (${attemptNum}/2) — Previous Reviewer Verdict (${ms.reviewVerdict ?? 'FAIL'}): ${ms.reviewSummary}. Address every finding before submitting HANDOFF.`
                 : '';
+            const assignmentHistory = this.projectMessages.get(projectId) ?? [];
+            const epoch = entry.runtime.getState().safetyEpoch;
+            const assignmentCurrent = () => {
+              const state = entry.runtime.getState();
+              const active = state.milestones[ms.id];
+              return state.safetyEpoch === epoch && active?.assignedSessionId === execId && currentTargets(active, state.checklists) &&
+                active.state === 'RUNNING' && active.revision === ms.revision &&
+                active.ownershipEpoch === ms.ownershipEpoch &&
+                !state.stoppedScopes.some(id => id === '*' || id === execId || id === ms.id);
+            };
+            const readAssignedModel = modelReader(this.appDataRoot, projectId, { ...ms.targetChecklistGenerations },
+              () => assignmentCurrent() ? entry.runtime.getState().checklists : {}, assignmentHistory);
+            const assignmentEvidence = intakeEvidence(openChecklists.filter(c =>
+              ms.targetChecklistGenerations[c.id] === c.generation), assignmentHistory);
+            const requiresEdit = openChecklists.some(c => c.requiresSourceChange &&
+              ms.targetChecklistGenerations[c.id] === c.generation && !editedTargets.has(`${c.id}:${c.generation}`));
+            const task = requiresEdit
+              ? 'Use workspace.write / builtin.apply_patch to build real code/assets for your milestone.'
+              : 'Inspect current artifacts and gather missing evidence. Only change source for a demonstrated defect within your assignment. Report unavailable checks explicitly.';
             let execRes = await this.runLiveRoleSession({
+              requiresEdit,
+              readAssignedModel,
+              assignmentCurrent,
               projectId,
               sessionId: execId,
               role: 'executor',
               overrideModelId: chosenModelId,
               maxRounds: 12,
-              workingContext: `Assigned Milestone: ${ms.id} (${ms.title ?? ''})\nDescription: ${ms.description ?? ''}\nAcceptance Criteria: ${JSON.stringify(ms.acceptanceCriteria ?? [])}\nUpstream HANDOFF refs: ${JSON.stringify(upstreamHandoffs)}\nTarget Checklists:\n${checklistSummary}${correctiveFeedback}`,
-              latestTurn: `Implement ONLY your assigned milestone "${ms.title ?? ms.id}" (${ms.id}).\n1) Read relevant checklist docs (documents.list / documents.read) and upstream HANDOFFs if any.\n2) Use workspace.write / builtin.apply_patch to build real code/assets for your milestone.\n3) Run tests via builtin.workspace_exec if available.\n4) Write your milestone HANDOFF to "${msHandoffRef}" via documents.write and call execution.checkpoint.\n5) You may coordinate with parallel peers via sessions.list_relevant / sessions.send.`,
+              workingContext: `Assigned Milestone: ${ms.id} (${ms.title ?? ''})\nDescription: ${ms.description ?? ''}\nAcceptance Criteria: ${JSON.stringify(ms.acceptanceCriteria ?? [])}\nUpstream HANDOFF refs: ${JSON.stringify(upstreamHandoffs)}\nTarget Checklists:\n${checklistSummary}${correctiveFeedback}\nOriginal scope evidence, limited to your assignment:\n${assignmentEvidence}`,
+              latestTurn: `Work ONLY on your assigned milestone "${ms.title ?? ms.id}" (${ms.id}).\n1) Read relevant checklist docs (documents.list / documents.read) and upstream HANDOFFs if any.\n2) ${task}\n3) Run tests via builtin.workspace_exec if available.\n4) Write your milestone HANDOFF to "${msHandoffRef}" via documents.write and call execution.checkpoint.\n5) You may coordinate with parallel peers via sessions.list_relevant / sessions.send.`,
             });
 
-            // If Executor returned without writing or patching any workspace file, issue 1 focused implementation nudge
-            const didEdit = execRes.steps.some(
-              (st) => st.label === 'workspace.write' || st.label === 'builtin.apply_patch',
-            );
-            if (!execRes.error && !didEdit && !entry.runtime.getState().stoppedScopes.includes('*')) {
+            // A verification-only assignment must not be forced to create a file.
+            const didEdit = hasSourceEdit(execRes.steps);
+            if (requiresEdit && !execRes.error && !didEdit && assignmentCurrent()) {
               const nudgeRes = await this.runLiveRoleSession({
+                requiresEdit,
+                readAssignedModel,
+                assignmentCurrent,
                 projectId,
                 sessionId: execId,
                 role: 'executor',
                 overrideModelId: chosenModelId,
                 maxRounds: 8,
-                workingContext: `Assigned Milestone: ${ms.id} (${ms.title ?? ''})\nDescription: ${ms.description ?? ''}\nAcceptance Criteria: ${JSON.stringify(ms.acceptanceCriteria ?? [])}`,
+                workingContext: `Assigned Milestone: ${ms.id} (${ms.title ?? ''})\nDescription: ${ms.description ?? ''}\nAcceptance Criteria: ${JSON.stringify(ms.acceptanceCriteria ?? [])}\n${assignmentEvidence}${correctiveFeedback}`,
                 latestTurn: `You have NOT written or patched any workspace files yet for milestone ${ms.id}. Apply the concrete code/asset changes NOW using workspace.write or builtin.apply_patch, run tests if builtin.workspace_exec is available, write your HANDOFF to "${msHandoffRef}", and call execution.checkpoint.`,
               });
               execRes = {
@@ -3799,37 +3909,36 @@ export class BackendIpcHandler {
               title: execRes.error ? 'Session Archived (Error)' : 'Returned to Warm Pool',
               summary: execRes.error
                 ? `Error: ${execRes.error}`
-                : `Milestone ${ms.id} HANDOFF submitted · kept warm for cache reuse (hits=${execSess.cacheHitRatePct ?? 0}%)`,
+                : `Milestone ${ms.id} attempt ended, pending review · cache hits=${execSess.cacheHitRatePct ?? 0}%`,
             });
 
-            if (!execRes.error) {
+            if (!execRes.error && assignmentCurrent()) {
               if (pipelineWsRoot) {
-                const absHandoff = join(pipelineWsRoot, msHandoffRef);
+                const absHandoff = assertPathWithinRoot(pipelineWsRoot, msHandoffRef);
                 if (!existsSync(absHandoff)) {
-                  try {
-                    mkdirSync(dirname(absHandoff), { recursive: true });
-                    const stepLines = execRes.steps
-                      .slice(0, 30)
-                      .map((st) => `- [${st.status}] ${st.label}`)
-                      .join('\n');
-                    const fallbackHandoff = [
-                      `# HANDOFF — ${ms.id}${ms.title ? `: ${ms.title}` : ''}`,
-                      '',
-                      `- **Executor Session:** \`${execId}\``,
-                      `- **Model:** \`${chosenModelId}\``,
-                      `- **Note:** Auto-materialized from executor session output (executor did not write \`${msHandoffRef}\`).`,
-                      '',
-                      '## Tool Steps',
-                      stepLines || '- (no tool steps recorded)',
-                      '',
-                      '## Summary',
-                      execRes.replyText.trim() || '(no reply text recorded)',
-                      '',
-                    ].join('\n');
-                    writeFileSync(absHandoff, fallbackHandoff, 'utf8');
-                  } catch {
-                    // Best-effort handoff materialization
-                  }
+                  const stepLines = execRes.steps
+                    .slice(-30)
+                    .map((st) => `- [${st.status}] ${st.label}`)
+                    .join('\n');
+                  const fallbackHandoff = [
+                    `# HANDOFF — ${ms.id}${ms.title ? `: ${ms.title}` : ''}`,
+                    '',
+                    `- **Executor Session:** \`${execId}\``,
+                    `- **Model:** \`${chosenModelId}\``,
+                    `- **Note:** Auto-materialized from executor session output (executor did not write \`${msHandoffRef}\`).`,
+                    '',
+                    '## Tool Steps',
+                    stepLines || '- (no tool steps recorded)',
+                    '',
+                    '## Summary',
+                    execRes.replyText.trim() || '(no reply text recorded)',
+                    '',
+                  ].join('\n');
+                  new ToolGateway().writeRuntimeDocument({
+                    role: 'executor', workspaceRoot: pipelineWsRoot, projectId, writable: true,
+                    executionMode: effSettings.effective.executionMode,
+                    fenceValid: entry.runtime.getState().safetyEpoch === epoch,
+                  }, msHandoffRef, fallbackHandoff);
                 }
               }
               handoffRefs.push(msHandoffRef);
@@ -3847,7 +3956,7 @@ export class BackendIpcHandler {
                 projectId,
                 'executor',
                 'procedural',
-                `Completed milestone ${ms.id} (${ms.title ?? ''}): ${execRes.replyText.slice(0, 160)}`,
+                `Attempt pending review for ${ms.id} (${ms.title ?? ''}): ${execRes.replyText.slice(0, 160)}`,
                 [ms.id, msHandoffRef],
               );
             }
@@ -3855,11 +3964,40 @@ export class BackendIpcHandler {
           }),
         );
 
-        if (entry.runtime.getState().stoppedScopes.includes('*') || waveResults.some((w) => w.execRes.error)) {
+        if (entry.runtime.getState().stoppedScopes.includes('*')) {
           this.savePersistedSettings();
           return;
         }
 
+        // A disconnected executor cannot provide a handoff. Keep sibling
+        // results eligible for review without replaying a possibly applied edit.
+        for (const { ms, execId, execRes } of attempts) {
+          if (!execRes.error) continue;
+          const state = entry.runtime.getState();
+          const active = state.milestones[ms.id];
+          if (active?.state !== 'RUNNING' || active.assignedSessionId !== execId ||
+              active.revision !== ms.revision || !currentTargets(active, state.checklists)) continue;
+          interrupted.add(ms.id);
+          await entry.runtime.commitDurableMutation(
+            `ms-interrupted-${ms.id}-${this.clock.now()}`, ms.id, 'MILESTONE_UPSERTED', 'controller',
+            { milestone: { ...active, state: 'BLOCKED', reviewVerdict: undefined, handoffRef: undefined,
+              reviewSummary: 'Executor provider failure before handoff. Inspect partial edits before retry.' } },
+          );
+          this.emitProjectUpdate(projectId, 'MILESTONE_UPDATED');
+        }
+        const waveResults = attempts.filter(({ms}) =>
+          currentTargets(ms, entry.runtime.getState().checklists) &&
+          entry.runtime.getState().milestones[ms.id]?.state === 'HANDOFF');
+        if (!waveResults.length) continue;
+        waveChecklistIds.clear();
+        for (const { ms, execRes } of waveResults) {
+          for (const id of Object.keys(ms.targetChecklistGenerations)) waveChecklistIds.add(id);
+          if (hasSourceEdit(execRes.steps)) {
+            for (const [id, generation] of Object.entries(ms.targetChecklistGenerations)) {
+              editedTargets.add(`${id}:${generation}`);
+            }
+          }
+        }
         // Independent Reviewer verifies the wave's HANDOFFs & artifacts (reused warm session)
         await transitionChecklists('VERIFY', waveChecklistIds);
         const revDecision = selectModelFromCatalog(this.catalogCache, {
@@ -3879,6 +4017,7 @@ export class BackendIpcHandler {
         const revId = revSess.sessionId;
         for (const w of waveResults) {
           const curMs = entry.runtime.getState().milestones[w.ms.id] ?? w.ms;
+          if (curMs.state !== 'HANDOFF' || !currentTargets(w.ms, entry.runtime.getState().checklists)) continue;
           await entry.runtime.commitDurableMutation(
             `ms-ver-${w.ms.id}-${this.clock.now()}`,
             w.ms.id,
@@ -3894,19 +4033,12 @@ export class BackendIpcHandler {
           sessionId: revId,
           role: 'reviewer',
           maxRounds: 8,
-          workingContext: `Wave ${waveIdx} HANDOFF refs: ${JSON.stringify(waveResults.map((w) => w.msHandoffRef))}`,
-          latestTurn: `Independently review Wave ${waveIdx} milestones (${waveResults.map((w) => w.ms.id).join(', ')}) against:\n${checklistSummary}\n\nSteps:\n1) Read checklist docs, HANDOFFs, and workspace artifacts.\n2) Submit your verdict via review.submit_verdict ("PASS" | "PARTIAL" | "FAIL").`,
+          workingContext: `${sourceContext}\nWave ${waveIdx} HANDOFF refs: ${JSON.stringify(waveResults.map((w) => w.msHandoffRef))}\nCheck coverage of the original goals independently. A planning document cannot fulfill an implementation request.`,
+          latestTurn: `Independently review Wave ${waveIdx} milestones (${waveResults.map((w) => w.ms.id).join(', ')}) against:\n${checklistSummary}\n\nSteps:\n1) Read checklist docs, HANDOFFs, and workspace artifacts.\n2) Submit your verdict via review.submit_verdict ("PASS" | "PARTIAL" | "FAIL" | "STALE" | "BLOCKED").`,
         });
         revSess.state = 'IDLE';
-        const parsedProseVerdict = latestReviewRes.replyText.match(
-          /\*\*?\s*Verdict\s*:\s*(PASS|PARTIAL|FAIL|STALE|BLOCKED)\b/i,
-        )?.[1];
-        // INV-12: Never default an unsubmitted review verdict to PASS
-        const verdictStr = (
-          latestReviewRes.reviewVerdict?.verdict ??
-          parsedProseVerdict ??
-          'PARTIAL'
-        ).toUpperCase();
+        // INV-12: prose is evidence for the reader, not a submitted verdict.
+        const verdictStr = latestReviewRes.reviewVerdict?.verdict ?? 'PARTIAL';
         const structuredFindings = Array.isArray(latestReviewRes.reviewVerdict?.findings)
           ? latestReviewRes.reviewVerdict.findings
           : [];
@@ -3933,9 +4065,11 @@ export class BackendIpcHandler {
         const reviewDocRef = `.agent-idea/docs/reviews/wave-${waveIdx}-${this.clock.now()}.md`;
         if (pipelineWsRoot) {
           try {
-            const absRev = join(pipelineWsRoot, reviewDocRef);
-            mkdirSync(dirname(absRev), { recursive: true });
-            writeFileSync(absRev, fullReviewMarkdown, 'utf8');
+            new ToolGateway().writeRuntimeDocument({
+              role: 'reviewer', workspaceRoot: pipelineWsRoot, projectId, writable: true,
+              executionMode: this.getEffectiveSettings(projectId).effective.executionMode,
+              fenceValid: !entry.runtime.getState().stoppedScopes.some(id => id === '*' || id === revId),
+            }, reviewDocRef, fullReviewMarkdown);
             reviewDocRefs.push(reviewDocRef);
           } catch {
             // Best-effort review persistence
@@ -3960,6 +4094,7 @@ export class BackendIpcHandler {
 
         for (const w of waveResults) {
           const curMs = entry.runtime.getState().milestones[w.ms.id] ?? w.ms;
+          if (curMs.state !== 'VERIFYING' || !currentTargets(w.ms, entry.runtime.getState().checklists)) continue;
           await entry.runtime.commitDurableMutation(
             `ms-rev-${w.ms.id}-${this.clock.now()}`,
             w.ms.id,
@@ -3986,13 +4121,7 @@ export class BackendIpcHandler {
           for (const cid of waveChecklistIds) {
             const chk = latestState.checklists[cid];
             if (!chk || chk.state === 'DONE' || chk.state === 'CANCELLED' || chk.state === 'ARCHIVED') continue;
-            const targeting = allMs.filter(
-              (m) =>
-                m.state !== 'SUPERSEDED' &&
-                m.state !== 'CANCELLED' &&
-                Boolean(m.targetChecklistGenerations && cid in m.targetChecklistGenerations),
-            );
-            if (targeting.length > 0 && targeting.every((m) => m.state === 'SUCCEEDED')) {
+            if (canCloseChecklist(chk, allMs, editedTargets.has(`${cid}:${chk.generation}`))) {
               await entry.runtime.commitDurableMutation(
                 `chk-done-${cid}-${this.clock.now()}`,
                 cid,
@@ -4009,10 +4138,11 @@ export class BackendIpcHandler {
         }
       }
 
-      const handoffDocRef = handoffRefs.join(', ') || 'none';
+      const handoffDocRef = [...runMilestoneIds].map(id => entry.runtime.getState().milestones[id]?.handoffRef)
+        .filter(ref => ref && handoffRefs.includes(ref)).join(', ') || 'none';
       const revRes = latestReviewRes ?? {
         modelId: this.selectedModel,
-        replyText: 'Completed',
+        replyText: 'No handoff was reviewed.',
         steps: [],
         totalCachedTokens: 0,
         totalInputTokens: 0,
@@ -4037,14 +4167,18 @@ export class BackendIpcHandler {
       });
       const repId = repSess.sessionId;
 
-      const reportDocRef = `.agent-idea/docs/reports/${repId}-${seqNum}.md`;
+      const reportDocRef = `.agent-idea/docs/reports/${repId}-${seqNum}-${this.clock.now()}.md`;
+      const allTargetsDone = () => openChecklists.every(c => {
+        const current = entry.runtime.getState().checklists[c.id];
+        return current?.generation === c.generation && current.state === 'DONE';
+      });
       const repRes = await this.runLiveRoleSession({
         projectId,
         sessionId: repId,
         role: 'reporter',
         maxRounds: 8,
-        workingContext: `Reviewer verdict: ${JSON.stringify(revRes.reviewVerdict ?? { verdict: latestWaveVerdictStr, summary: latestWaveReviewDetail || revRes.replyText })}\nReview docs: ${reviewDocRefs.join(', ') || 'none'}\nExecutor HANDOFF: ${handoffDocRef}`,
-        latestTurn: `Reconcile the evidence for:\n${checklistSummary}\n\nSteps:\n1) Inspect available docs via documents.list / artifacts.lookup.\n2) Write a concise report document to "${reportDocRef}" via documents.write (in English for canonical artifact caching).\n3) Call report.submit with kind="FINAL" (or "INTERMEDIATE" if not PASS), verdict="${revRes.reviewVerdict?.verdict ?? latestWaveVerdictStr}", checklistIds=${JSON.stringify(openChecklists.map((c) => c.id))}, and summary.\n4) Write your final user-facing response in ${langPolicy.reportLanguageLabel} (${langPolicy.resolvedReportLanguage}) summarizing what was built and verified.`,
+        workingContext: `${sourceContext}\nInterrupted before handoff: ${[...interrupted].join(', ') || 'none'}\nAll original targets complete: ${allTargetsDone()}. Incomplete or stale targets require an intermediate report.\nReviewer verdict: ${JSON.stringify(revRes.reviewVerdict ?? { verdict: latestWaveVerdictStr, summary: latestWaveReviewDetail || revRes.replyText })}\nReview docs: ${reviewDocRefs.join(', ') || 'none'}\nExecutor HANDOFF: ${handoffDocRef}`,
+        latestTurn: `Reconcile the evidence for:\n${checklistSummary}\n\nSteps:\n1) Inspect available docs via documents.list / artifacts.lookup.\n2) Write a concise report document to "${reportDocRef}" via documents.write (in English for canonical artifact caching).\n3) Call report.submit with kind="${allTargetsDone() && latestWaveVerdictStr === 'PASS' ? 'FINAL' : 'INTERMEDIATE'}", verdict="${!allTargetsDone() && latestWaveVerdictStr === 'PASS' ? 'PARTIAL' : latestWaveVerdictStr}", checklistIds=${JSON.stringify(openChecklists.map((c) => c.id))}, and summary.\n4) Write your final user-facing response in ${langPolicy.reportLanguageLabel} (${langPolicy.resolvedReportLanguage}) summarizing what was built and verified.`,
       });
       repSess.state = 'IDLE';
       this.recordSessionEvent(projectId, repId, {
@@ -4063,7 +4197,7 @@ export class BackendIpcHandler {
       const anyBlocked = scopedMs.some((m) => m.state === 'BLOCKED');
       const reportKind: PersistedChatMessage['reportKind'] = anyBlocked
         ? 'BLOCKED'
-        : finalVerdict === 'PASS'
+        : repRes.reportSubmitted?.kind === 'FINAL' && finalVerdict === 'PASS' && latestWaveVerdictStr === 'PASS' && allTargetsDone()
           ? 'FINAL'
           : 'REVIEW';
       const fallbackText =
@@ -4147,6 +4281,10 @@ export class BackendIpcHandler {
     } finally {
       this.runningPipelines.delete(projectId);
       this.emitProjectUpdate(projectId, 'PIPELINE_FINISHED');
+      if (this.pendingIntake.delete(projectId) && !entry.runtime.getState().stoppedScopes.includes('*') &&
+          this.runtimes.get(projectId) === entry) {
+        void this.runLiveProjectPipeline(projectId);
+      }
     }
   }
 
@@ -4555,10 +4693,12 @@ export function startInheritedIpcServer(appDataRoot: string): void {
         return;
       }
       const rpcId = `hrpc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const requested = Number((payload as { timeoutMs?: number } | null)?.timeoutMs);
+      const browserDeadline = Math.max(30_000, Math.min(90_000, requested || 30_000)) + 5_000;
       const timer = setTimeout(() => {
         pendingRpc.delete(rpcId);
         reject(new Error(`HOST_RPC_TIMEOUT:${method}`));
-      }, 25_000);
+      }, method === 'BROWSER_VERIFY_BUNDLE' ? browserDeadline : 25_000);
       pendingRpc.set(rpcId, {
         resolve: (d) => {
           clearTimeout(timer);
@@ -4592,11 +4732,18 @@ export function startInheritedIpcServer(appDataRoot: string): void {
   const handler = new BackendIpcHandler(
     appDataRoot,
     (ev) => {
-      process.send?.(ev);
+      if (process.connected) process.send?.(ev);
     },
     hostBrowserVerify,
   );
+  const shutdown = () => {
+    handler.shutdown();
+    process.exit(0);
+  };
+  process.once('SIGTERM', shutdown);
   if (typeof process.send === 'function') {
+    process.once('disconnect', shutdown);
+    if (!process.connected) return shutdown();
     process.on('message', (msg: unknown) => {
       const m = msg as { kind?: string; rpcId?: string; ok?: boolean; data?: unknown; error?: string } | null;
       if (m?.kind === 'HOST_RPC_RESPONSE' && m.rpcId && pendingRpc.has(m.rpcId)) {
@@ -4607,12 +4754,8 @@ export function startInheritedIpcServer(appDataRoot: string): void {
         return;
       }
       void handler.handle(msg).then((res) => {
-        process.send?.(res);
+        if (process.connected) process.send?.(res);
       });
     });
   }
-  process.on('SIGTERM', () => {
-    handler.shutdown();
-    process.exit(0);
-  });
 }

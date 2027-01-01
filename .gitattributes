@@ -1,0 +1,6 @@
+# Preserve the generated offline loader and model sidecar byte-for-byte.
+examples/miner/assets/agent-glb.js binary
+examples/miner/assets/luna.glb.js binary
+examples/miner/assets/luna.glb binary
+examples/miner/native/vulkan/*.sh text eol=lf
+examples/miner/native/vulkan/Makefile text eol=lf

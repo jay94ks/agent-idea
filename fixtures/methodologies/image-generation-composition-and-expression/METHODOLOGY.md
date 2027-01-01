@@ -24,10 +24,14 @@ Assemble prompts in crisp visual order rather than keyword soup using [Prompt Bl
 6. **Clean Constraints / Exclusions** (no extra text/watermarks, clean negative space for UI overlay, consistent line weight).
 
 ## Phase 3 — Phased Generation & Iteration
+
+For a playable RPG, define one visual language for portrait, environment and real-time materials. Establish a shared light direction and costume motifs. Give each character a distinct silhouette. Place bright environmental detail outside the interaction zone. Review the artwork in its actual crop with a busy board, flags, numbers and touch controls visible. Compare the original, generated file and integrated screenshot. Preserve readable live text and record any missing visual review.
 1. Generate a **composition exploration** first verifying framing, negative space, and silhouette readability.
 2. Refine **one axis per iteration** (e.g., pose/expression → lighting warmth → micro-detail/texture), keeping unchanged constraints explicit.
 3. For character sets or multi-state assets (idle/win/lose), lock shared anchor descriptors (hair hue, eye shape, outfit trim, line thickness, background tone).
 
 ## Phase 4 — Verification & Pitfalls
 - Inspect actual output pixels/preview: check cropped heads/hands, muddy focal contrast, unreadable UI overlay regions, inconsistent anatomy, and accidental embedded text.
+- Inspect transparent portraits over dark and light backgrounds. Count clear and opaque regions and compare the visible bounds with the intended headroom. For landscapes compare central brightness with the edges and verify that the live board remains legible.
+- A small fallback may decode when a full illustration was omitted from a preview or package. Check the active source, decoded width and height, and load errors in each delivery path. Check the stale-load case by switching away before an earlier request fails.
 - Avoid contradictory cues (e.g., asking for both "flat minimal vector" and "hyper-detailed volumetric raytracing").

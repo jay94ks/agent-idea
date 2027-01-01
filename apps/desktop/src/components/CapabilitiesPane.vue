@@ -107,5 +107,5 @@ onMounted(() => {
 .matrix-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .matrix-table th, .matrix-table td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--border); }
 .matrix-table th { color: var(--ink-muted); font-weight: 600; }
-.btn-active { background: var(--accent, #4f46e5); color: #fff; }
+.btn-active { background: var(--accent); color: var(--on-accent); }
 </style>

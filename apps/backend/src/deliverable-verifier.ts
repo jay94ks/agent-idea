@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, posix, resolve } from 'node:path';
 import vm from 'node:vm';
-import { inflateRawSync } from 'node:zlib';
+import { extractZipEntryPrefix, inspectZipArchive } from './zip-inspector.js';
+export { extractZipEntryPrefix, inspectZipArchive, type ZipEntryInfo } from './zip-inspector.js';
 import {
   type ExecutionMode,
   type ToolGateway,
@@ -672,75 +673,6 @@ export function inspectBinaryFormat(buf: Buffer, relPath = ''): BinaryFormatInfo
   return { format: 'binary', detail: 'Binary file' };
 }
 
-export interface ZipEntryInfo {
-  name: string;
-  compressionMethod: number;
-  compressedSize: number;
-  uncompressedSize: number;
-  localHeaderOffset: number;
-}
-
-export function inspectZipArchive(buf: Buffer): ZipEntryInfo[] {
-  // Search backwards for End of Central Directory signature 0x06054b50
-  const minPos = Math.max(0, buf.length - 65_557);
-  let eocdOffset = -1;
-  for (let i = buf.length - 22; i >= minPos; i--) {
-    if (buf.readUInt32LE(i) === 0x06054b50) {
-      eocdOffset = i;
-      break;
-    }
-  }
-  if (eocdOffset < 0 || eocdOffset + 22 > buf.length) return [];
-  const cdCount = buf.readUInt16LE(eocdOffset + 10);
-  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
-  const entries: ZipEntryInfo[] = [];
-  let pos = cdOffset;
-  for (let idx = 0; idx < cdCount && idx < 1000; idx++) {
-    if (pos + 46 > buf.length || buf.readUInt32LE(pos) !== 0x02014b50) break;
-    const compressionMethod = buf.readUInt16LE(pos + 10);
-    const compressedSize = buf.readUInt32LE(pos + 20);
-    const uncompressedSize = buf.readUInt32LE(pos + 24);
-    const nameLen = buf.readUInt16LE(pos + 28);
-    const extraLen = buf.readUInt16LE(pos + 30);
-    const commentLen = buf.readUInt16LE(pos + 32);
-    const localHeaderOffset = buf.readUInt32LE(pos + 42);
-    if (pos + 46 + nameLen > buf.length) break;
-    const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8');
-    entries.push({ name, compressionMethod, compressedSize, uncompressedSize, localHeaderOffset });
-    pos += 46 + nameLen + extraLen + commentLen;
-  }
-  return entries;
-}
-
-export function extractZipEntryPrefix(buf: Buffer, entry: ZipEntryInfo, maxBytes = 4096): Buffer | null {
-  const lh = entry.localHeaderOffset;
-  if (lh + 30 > buf.length || buf.readUInt32LE(lh) !== 0x04034b50) return null;
-  const nameLen = buf.readUInt16LE(lh + 26);
-  const extraLen = buf.readUInt16LE(lh + 28);
-  const dataStart = lh + 30 + nameLen + extraLen;
-  const dataEnd = dataStart + entry.compressedSize;
-  if (dataStart > buf.length || dataEnd > buf.length) return null;
-  const raw = buf.subarray(dataStart, dataEnd);
-  try {
-    if (entry.compressionMethod === 0) {
-      return raw.subarray(0, maxBytes);
-    }
-    if (entry.compressionMethod === 8) {
-      return inflateRawSync(raw, { maxOutputLength: Math.max(maxBytes, 64 * 1024) }).subarray(0, maxBytes);
-    }
-  } catch {
-    // Fallback for entries larger than 64KB uncompressed: inflate fully up to 16MB
-    try {
-      if (entry.compressionMethod === 8 && entry.uncompressedSize <= 16 * 1024 * 1024) {
-        return inflateRawSync(raw, { maxOutputLength: 16 * 1024 * 1024 }).subarray(0, maxBytes);
-      }
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-
 export function checkXmlOrSvgWellFormed(text: string, requireSvgRoot = false): { valid: boolean; reason?: string } {
   const cleaned = text
     .replace(/<!--[\s\S]*?-->/g, '')
@@ -1271,12 +1203,60 @@ export function buildSelfContainedPreviewBundle(
   entryPath: string,
   readGrant: ToolGatewayContext,
 ): DeliverableBundleResult {
-  const normalizedEntry = entryPath.replace(/\\/g, '/').replace(/^\/+/, '');
-  // Enforces path containment and blocks .git / .agent-idea escapes
-  assertPathWithinRoot(workspaceRoot, normalizedEntry);
-  const rawHtml = gw.readWorkspaceFile(readGrant, normalizedEntry);
+  const images = new Map<string, string>();
+  const readImage = (rel: string) => {
+    const cached = images.get(rel);
+    if (cached) return cached;
+    const size = statSync(assertPathWithinRoot(workspaceRoot, rel)).size;
+    const data = gw.readWorkspaceBytes(readGrant, rel, size);
+    if (data.length !== size) throw new Error('PREVIEW_IMAGE_CHANGED_DURING_READ');
+    const uri = `data:${getMimeTypeForAsset(rel)};base64,${data.toString('base64')}`;
+    images.set(rel, uri);
+    return uri;
+  };
+  const dynamicAssetMap: Record<string, string> = {};
+  let mappedCount = 0;
+  let remainingBytes = 30 * 512_000;
+  const collectAssets = (dir: string) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      if (mappedCount >= 30) break;
+      if (['.git', 'node_modules', '.agent-idea'].includes(ent.name)) continue;
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) {
+        collectAssets(full);
+      } else if (ent.isFile() && IMAGE_EXTENSIONS.has(extname(ent.name).toLowerCase())) {
+        try {
+          const bytes = statSync(full).size;
+          if (bytes > Math.min(8 * 1024 * 1024, remainingBytes)) continue;
+          const rel = full.slice(workspaceRoot.length + 1).replace(/\\/g, '/');
+          dynamicAssetMap[rel] = readImage(rel);
+          remainingBytes -= bytes;
+          mappedCount++;
+        } catch {
+          // A referenced asset will also be checked during HTML processing.
+        }
+      }
+    }
+  };
+  const entry = entryPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  assertPathWithinRoot(workspaceRoot, entry);
+  const source = gw.readWorkspaceFile(readGrant, entry);
+  collectAssets(workspaceRoot);
+  const loadPage = (rel: string) => bundlePage(rel, gw.readWorkspaceFile(readGrant, rel), readImage, dynamicAssetMap, gw, readGrant);
+  return bundlePage(entry, source, readImage, dynamicAssetMap, gw, readGrant, loadPage);
+}
 
-  const inlinedAssets: string[] = [];
+function bundlePage(
+  entryPath: string,
+  rawHtml: string,
+  readImage: (path: string) => string,
+  dynamicAssetMap: Record<string, string>,
+  gw: ToolGateway,
+  readGrant: ToolGatewayContext,
+  loadFrame?: (path: string) => DeliverableBundleResult,
+): DeliverableBundleResult {
+  const normalizedEntry = entryPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const inlinedAssets: string[] = Object.keys(dynamicAssetMap);
   const missingAssets: string[] = [];
   const syntaxErrors: Array<{ file: string; message: string }> = [];
 
@@ -1287,7 +1267,33 @@ export function buildSelfContainedPreviewBundle(
     if (!missingAssets.includes(rel)) missingAssets.push(rel);
   };
 
-  let html = rawHtml;
+  // A temporary file or srcdoc has no original base directory. Resolve a
+  // bounded number of local child pages before inserting any script text.
+  let frames = 0;
+  let html = rawHtml.replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script>|<iframe\b([^>]*)>/gi, (tag, attrs?: string) => {
+    if (!attrs || /\ssrcdoc\s*=/i.test(attrs)) return tag;
+    const match = attrs.match(/\ssrc\s*=\s*["']([^"']+)["']/i);
+    const src = match?.[1];
+    if (!src || !match || isExternalOrSpecialUrl(src)) return tag;
+    const path = resolveLocalAssetPath(normalizedEntry, src);
+    if (!loadFrame || ++frames > 4 || !/\.html?$/i.test(path) ||
+        /(?:^|\/)(?:\.git|\.agent-idea|node_modules)(?:\/|$)/i.test(path)) {
+      recordMissing(path);
+      return tag.replace(match[0], '');
+    }
+    try {
+      const child = loadFrame(path);
+      recordAsset(path);
+      child.inlinedAssets.forEach(recordAsset);
+      child.missingAssets.forEach(recordMissing);
+      syntaxErrors.push(...child.syntaxErrors);
+      const escaped = child.bundledHtml.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return tag.replace(match[0], () => ` srcdoc="${escaped}"`);
+    } catch {
+      recordMissing(path);
+      return tag.replace(match[0], '');
+    }
+  });
 
   // 1. Inline relative local stylesheets: <link ... rel="stylesheet" ... href="...">
   html = html.replace(/<link\b([^>]*?)>/gi, (full, attrs: string) => {
@@ -1298,7 +1304,20 @@ export function buildSelfContainedPreviewBundle(
     if (isExternalOrSpecialUrl(href)) return full;
     const relAsset = resolveLocalAssetPath(normalizedEntry, href);
     try {
-      const css = gw.readWorkspaceFile(readGrant, relAsset);
+      const css = gw.readWorkspaceFile(readGrant, relAsset).replace(
+        /url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (original, _quote: string, src: string) => {
+          if (isExternalOrSpecialUrl(src)) return original;
+          const image = resolveLocalAssetPath(relAsset, src);
+          if (!IMAGE_EXTENSIONS.has(extname(image).toLowerCase())) return original;
+          try {
+            const data = readImage(image);
+            recordAsset(image);
+            return `url("${data}")`;
+          } catch {
+            recordMissing(image);
+            return original;
+          }
+        });
       recordAsset(relAsset);
       return `<style data-inlined-from="${relAsset}">\n${css}\n</style>`;
     } catch {
@@ -1315,15 +1334,8 @@ export function buildSelfContainedPreviewBundle(
     if (isExternalOrSpecialUrl(src)) return full;
     const relAsset = resolveLocalAssetPath(normalizedEntry, src);
     try {
-      const absAsset = assertPathWithinRoot(workspaceRoot, relAsset);
-      if (!existsSync(absAsset)) {
-        recordMissing(relAsset);
-        return full;
-      }
-      const mime = getMimeTypeForAsset(relAsset);
-      const buf = readFileSync(absAsset);
+      const dataUri = readImage(relAsset);
       recordAsset(relAsset);
-      const dataUri = `data:${mime};base64,${buf.toString('base64')}`;
       return full.replace(srcMatch[0]!, `src="${dataUri}"`);
     } catch {
       recordMissing(relAsset);
@@ -1368,38 +1380,15 @@ export function buildSelfContainedPreviewBundle(
     return full;
   });
 
-  // 4. Build dynamic asset data-URI map for JS-swapped images (e.g. explorer-luna.svg) & inject preview telemetry
-  const dynamicAssetMap: Record<string, string> = {};
-  const IMAGE_EXTS = new Set(['.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico']);
-  let mappedCount = 0;
-  const collectAssets = (dir: string) => {
-    if (!existsSync(dir) || mappedCount >= 30) return;
-    for (const ent of readdirSync(dir, { withFileTypes: true })) {
-      if (mappedCount >= 30) break;
-      if (ent.name === '.git' || ent.name === 'node_modules' || ent.name === '.agent-idea') continue;
-      const full = join(dir, ent.name);
-      if (ent.isDirectory()) {
-        collectAssets(full);
-      } else if (IMAGE_EXTS.has(extname(ent.name).toLowerCase())) {
-        try {
-          const buf = readFileSync(full);
-          if (buf.length <= 512_000) {
-            const rel = full.slice(workspaceRoot.length + 1).replace(/\\/g, '/');
-            const mime = getMimeTypeForAsset(rel);
-            dynamicAssetMap[rel] = `data:${mime};base64,${buf.toString('base64')}`;
-            recordAsset(rel);
-            mappedCount += 1;
-          }
-        } catch {
-          // Best-effort asset map
-        }
-      }
-    }
-  };
-  collectAssets(workspaceRoot);
+  // 4. Share one per-bundle image scan across all pages.
+  // Child documents have their own window. Keep large art out of the wrapper
+  // unless the wrapper itself references it or creates images dynamically.
+  const map = frames > 0 && !/\b(?:Image|__agentAssetMap)\b|<img\b|\.src\s*=/i.test(rawHtml)
+    ? Object.fromEntries(Object.entries(dynamicAssetMap).filter(([, uri]) => uri.length <= 683_000))
+    : dynamicAssetMap;
   const assetMapScript =
-    Object.keys(dynamicAssetMap).length > 0
-      ? `<script>window.__agentAssetMap = ${JSON.stringify(dynamicAssetMap)};</script>\n`
+    Object.keys(map).length > 0
+      ? `<script>window.__agentAssetMap = ${escapeInlineScriptEnd(JSON.stringify(map))};</script>\n`
       : '';
   const headInjection = `${assetMapScript}${PREVIEW_TELEMETRY_SNIPPET}`;
   if (/<head\b[^>]*>/i.test(html)) {
@@ -1418,6 +1407,11 @@ export function buildSelfContainedPreviewBundle(
   };
 }
 
+const PROBE_LIMIT = 2 * 1024 * 1024;
+const ZIP_LIMIT = 64 * 1024 * 1024;
+const PREVIEW_TEXT_LIMIT = 200_000;
+const IMAGE_EXTENSIONS = new Set(['.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico']);
+
 export function inspectDeliverableAsset(
   gw: ToolGateway,
   workspaceRoot: string,
@@ -1431,10 +1425,10 @@ export function inspectDeliverableAsset(
   }
   const st = statSync(abs);
   const ext = extname(normalized).toLowerCase();
-  const buf = st.size <= 2 * 1024 * 1024 ? readFileSync(abs) : readFileSync(abs).subarray(0, 2048);
+  const buf = gw.readWorkspaceBytes(readGrant, normalized, st.size <= PROBE_LIMIT ? st.size : 2048);
   const fmt = inspectBinaryFormat(buf, normalized);
 
-  if (['.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico'].includes(ext) && st.size <= 2 * 1024 * 1024) {
+  if (IMAGE_EXTENSIONS.has(ext) && st.size <= PROBE_LIMIT) {
     const mimeType = getMimeTypeForAsset(normalized);
     return {
       path: normalized,
@@ -1446,18 +1440,6 @@ export function inspectDeliverableAsset(
       dataUrl: `data:${mimeType};base64,${buf.toString('base64')}`,
     };
   }
-  if (ext === '.md' || ext === '.markdown') {
-    const full = gw.readWorkspaceFile(readGrant, normalized);
-    const maxLen = 200_000;
-    return {
-      path: normalized,
-      kind: 'markdown',
-      byteLength: st.size,
-      detectedFormat: 'markdown',
-      text: full.slice(0, maxLen),
-      truncated: full.length > maxLen,
-    };
-  }
   if (fmt.format === 'binary' || ['pdf', 'wasm', 'elf', 'pe', 'glb', 'sqlite', 'zip'].includes(fmt.format)) {
     return {
       path: normalized,
@@ -1467,15 +1449,18 @@ export function inspectDeliverableAsset(
       text: `${fmt.detail ?? fmt.format.toUpperCase()} (${st.size} bytes)`,
     };
   }
-  const full = gw.readWorkspaceFile(readGrant, normalized);
-  const maxLen = 200_000;
+  // UTF-8 uses at most three bytes per UTF-16 code unit. Include one extra
+  // character so the truncation indicator is correct even for multibyte text.
+  const text = (buf.length === st.size
+    ? buf
+    : gw.readWorkspaceBytes(readGrant, normalized, PREVIEW_TEXT_LIMIT * 3 + 4)).toString('utf8');
   return {
     path: normalized,
-    kind: 'code',
+    kind: fmt.format === 'markdown' ? 'markdown' : 'code',
     byteLength: st.size,
     detectedFormat: fmt.format,
-    text: full.slice(0, maxLen),
-    truncated: full.length > maxLen,
+    text: text.slice(0, PREVIEW_TEXT_LIMIT),
+    truncated: text.length > PREVIEW_TEXT_LIMIT,
   };
 }
 
@@ -1541,6 +1526,8 @@ function runSandboxedShellCommand(
 }
 
 function runArtifactCheck(
+  gw: ToolGateway,
+  readGrant: ToolGatewayContext,
   workspaceRoot: string,
   check: ArtifactVerifyCheck,
 ): ArtifactVerifyResult {
@@ -1589,8 +1576,10 @@ function runArtifactCheck(
     });
   }
 
-  const readCap = Math.min(byteLength, 2 * 1024 * 1024);
-  const buf = readCap > 0 ? readFileSync(abs).subarray(0, readCap) : Buffer.alloc(0);
+  const needsZip = check.expectFormat === 'zip' || check.expectArchiveContainsPe || Boolean(check.expectArchiveEntries?.length);
+  const readCap = needsZip && byteLength <= ZIP_LIMIT ? ZIP_LIMIT : PROBE_LIMIT;
+  const buf = gw.readWorkspaceBytes(readGrant, normalized, readCap);
+  const fullText = () => buf.length === byteLength ? buf.toString('utf8') : gw.readWorkspaceFile(readGrant, normalized);
   const info = inspectBinaryFormat(buf, normalized);
   let archiveEntriesCount: number | undefined;
   let embeddedPeDetails: string[] | undefined;
@@ -1598,13 +1587,13 @@ function runArtifactCheck(
   if (check.expectFormat) {
     if (check.expectFormat === 'json') {
       try {
-        JSON.parse(readFileSync(abs, 'utf8'));
+        JSON.parse(fullText());
         results.push({ label: 'Format json', passed: true, detail: 'Valid JSON' });
       } catch (err) {
         results.push({ label: 'Format json', passed: false, detail: err instanceof Error ? err.message : 'Invalid JSON' });
       }
     } else if (check.expectFormat === 'svg' || check.expectFormat === 'xml') {
-      const wf = checkXmlOrSvgWellFormed(readFileSync(abs, 'utf8'), check.expectFormat === 'svg');
+      const wf = checkXmlOrSvgWellFormed(fullText(), check.expectFormat === 'svg');
       results.push({ label: `Format ${check.expectFormat}`, passed: wf.valid, detail: wf.valid ? 'Well-formed' : wf.reason });
     } else if (check.expectFormat === 'markdown') {
       results.push({
@@ -1624,14 +1613,11 @@ function runArtifactCheck(
   }
 
   // Zero-dependency ZIP archive & embedded PE inspection (works in RESTRICTED mode)
-  if (
-    (check.expectArchiveEntries && check.expectArchiveEntries.length > 0) ||
-    check.expectArchiveContainsPe ||
-    check.expectFormat === 'zip'
-  ) {
+  if (needsZip) {
     try {
-      const zipBuf = byteLength <= 64 * 1024 * 1024 ? readFileSync(abs) : buf;
-      const entries = inspectZipArchive(zipBuf);
+      if (byteLength > ZIP_LIMIT) throw new Error('ZIP exceeds 64 MiB verification limit');
+      if (buf.length !== byteLength) throw new Error('ZIP size changed during verification');
+      const entries = inspectZipArchive(buf);
       archiveEntriesCount = entries.length;
       if (check.expectArchiveEntries && check.expectArchiveEntries.length > 0) {
         const names = new Set(entries.map((e) => e.name.replace(/\\/g, '/')));
@@ -1649,7 +1635,7 @@ function runArtifactCheck(
         const peDetails: string[] = [];
         for (const ent of entries) {
           if (!/\.(?:exe|dll)$/i.test(ent.name)) continue;
-          const prefix = extractZipEntryPrefix(zipBuf, ent, 4096);
+          const prefix = extractZipEntryPrefix(buf, ent, 4096);
           if (!prefix) continue;
           const fmt = inspectBinaryFormat(prefix, ent.name);
           if (fmt.format === 'pe') {
@@ -1679,7 +1665,7 @@ function runArtifactCheck(
     check.checkRelativeLinks;
   let text: string | null = null;
   if (needsText) {
-    text = readSafeText(abs, 1024 * 1024);
+    text = byteLength <= 1024 * 1024 ? fullText() : null;
     if (text === null) {
       results.push({ label: 'Text readable', passed: false, detail: 'File exceeds 1MB text limit or unreadable' });
     }
@@ -2222,7 +2208,7 @@ export async function verifyDeliverable(
         if (SKIP_DIRS.has(ent.name)) continue;
         const full = join(dir, ent.name);
         if (ent.isDirectory()) walkScan(full);
-        else scanFiles.push(full.slice(workspaceRoot.length + 1).replace(/\\/g, '/'));
+        else if (ent.isFile()) scanFiles.push(full.slice(workspaceRoot.length + 1).replace(/\\/g, '/'));
       }
     };
     walkScan(workspaceRoot);
@@ -2236,7 +2222,7 @@ export async function verifyDeliverable(
       try {
         const st = statSync(abs);
         if (st.size > 512_000) continue;
-        const rawBuf = readFileSync(abs);
+        const rawBuf = gw.readWorkspaceBytes(ctx.readGrant, rel, 512_000);
         fmtSet.add(inspectBinaryFormat(rawBuf, rel).format);
 
         if (ext === '.json' || ext === '.ipynb') {
@@ -2266,7 +2252,7 @@ export async function verifyDeliverable(
   }
 
   // Zero-execution artifact checks (always run regardless of executionMode)
-  const artifactResults = options.artifactChecks?.map((c) => runArtifactCheck(workspaceRoot, c));
+  const artifactResults = options.artifactChecks?.map((c) => runArtifactCheck(gw, ctx.readGrant, workspaceRoot, c));
 
   // Optional build / lint commands
   const buildRun = options.buildCommand?.trim()
@@ -2308,13 +2294,23 @@ export async function verifyDeliverable(
   let screenshotPath: string | undefined;
   let screenshotDataUrl: string | undefined;
 
+  const asyncFixture = bundle && /<html\b[^>]*\sdata-agent-verify\s*=/i.test(bundle.bundledHtml);
+  if (asyncFixture && !ctx.hostBrowserVerify) {
+    browserRun = {
+      status: 'UNAVAILABLE',
+      consoleErrors: [],
+      pageErrors: [],
+      assertionResults: [],
+      reason: 'Asynchronous fixture requires a browser host',
+    };
+  }
   if (bundle && ctx.hostBrowserVerify) {
     try {
       browserRun = await ctx.hostBrowserVerify({
         html: bundle.bundledHtml,
         assertions: options.assertions ?? [],
         captureScreenshot: options.captureScreenshot !== false,
-        timeoutMs: options.timeoutMs ?? 12_000,
+        timeoutMs: options.timeoutMs ?? (asyncFixture ? 30_000 : 12_000),
       });
       if (browserRun.screenshotBase64) {
         const relPng = `.agent-idea/docs/previews/preview-${ctx.now}.png`;

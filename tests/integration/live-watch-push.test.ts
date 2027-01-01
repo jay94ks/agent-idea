@@ -209,6 +209,55 @@ describe('Real-Time Push Updates for Read-Only Inspector & Active Watch', () => 
     expect(data.memorySummary.entries[0]?.confidence).toBeGreaterThan(0);
   });
 
+  it('isolates executor history and subsequent turns when an archived slot is replaced', async () => {
+    const root = makeTempDir('agent-idea-slot-');
+    const projectId = 'replaced';
+    const initial = new BackendIpcHandler(root);
+    await initial.handle({ id: 'open', type: 'PROJECT_OPEN_FOLDER', projectId,
+      name: projectId, targetDir: makeTempDir('agent-idea-replaced-') });
+    await initial.handle({ id: 'first', type: 'CHAT_SEND', projectId, text: 'First job' });
+    initial.shutdown();
+    const file = join(root, 'settings.json');
+    const read = () => JSON.parse(readFileSync(file,'utf8'));
+    const settings = read();
+    const archived = settings.projectSessions[projectId].find((s: { role: string }) => s.role === 'executor');
+    Object.assign(archived, { state: 'CLOSED', archived: true });
+    writeFileSync(file, JSON.stringify(settings));
+
+    async function resume() {
+      const h = new BackendIpcHandler(root);
+      try {
+        expect((await h.handle({ id: 'open', type: 'PROJECT_REOPEN', projectId })).ok).toBe(true);
+        expect((await h.handle({ id: 'next', type: 'CHAT_SEND', projectId, text: 'Follow-up job' })).ok).toBe(true);
+        const snapshot = await h.handle({ id: 'status', type: 'STATUS_SNAPSHOT', projectId });
+        return (snapshot.data as { sessions: Array<{role: string; sessionId: string; reuseCount: number;
+          events: Array<{title: string}>}> }).sessions.filter(s => s.role === 'executor');
+      } finally { h.shutdown(); }
+    }
+    const first = await resume();
+    expect(first).toHaveLength(2);
+    expect(first[0]?.events).toEqual(archived.events);
+    expect(first[1]?.sessionId).not.toBe(archived.sessionId);
+    expect(first[1]?.events.some(e => e.title.includes('HANDOFF'))).toBe(true);
+    const reused = await resume();
+    expect(reused).toHaveLength(2);
+    expect(reused[1]?.sessionId).toBe(first[1]?.sessionId);
+    expect(reused[1]?.reuseCount).toBe(2);
+
+    // Reproduce a legacy settings file in which both records had the same ID.
+    const legacy = read();
+    for (const slot of legacy.projectSessions[projectId]) if (slot.role === 'executor') {
+      slot.sessionId = archived.sessionId;
+      delete slot.executorSlotId;
+    }
+    writeFileSync(file, JSON.stringify(legacy));
+    const recovered = await resume();
+    expect(recovered).toHaveLength(2);
+    expect(recovered[0]?.events).toEqual(archived.events);
+    expect(recovered[1]?.sessionId).not.toBe(archived.sessionId);
+    expect(recovered[1]?.reuseCount).toBe(3);
+  });
+
   it('recovers orphaned RUNNING sessions on boot (warm pool -> IDLE, legacy -> CLOSED/archived)', async () => {
     const appDataRoot = makeTempDir('agent-idea-orphan-data-');
     const targetDir = makeTempDir('agent-idea-orphan-proj-');

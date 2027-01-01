@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { CapabilityRegistry, SkillManager } from '@agent-idea/capabilities';
 import { RealClock } from '@agent-idea/contracts';
 import { composeRolePrompt } from '@agent-idea/model-openai';
@@ -106,6 +106,45 @@ afterAll(() => {
 });
 
 describe('Multi-Domain Testing & Verification Engine', () => {
+  it('bounds large binary and UTF-8 previews and enforces read fences', () => {
+    const ws = makeTempDir('mdv-preview-');
+    const gw = new ToolGateway();
+    const grant = { role: 'reviewer', executionMode: 'RESTRICTED', workspaceRoot: ws, writable: false, fenceValid: true } as const;
+    const read = vi.spyOn(gw, 'readWorkspaceBytes');
+    const full = vi.spyOn(gw, 'readWorkspaceFile');
+    writeFileSync(join(ws, 'big.bin'), 'abc');
+    truncateSync(join(ws, 'big.bin'), 32 * 1024 * 1024);
+    expect(inspectDeliverableAsset(gw, ws, 'big.bin', grant)).toMatchObject({ kind: 'binary', byteLength: 33554432 });
+    expect(read.mock.results[0]?.value.length).toBe(2048);
+    writeFileSync(join(ws, '문서.md'), '별'.repeat(800_000));
+    const doc = inspectDeliverableAsset(gw, ws, '문서.md', grant);
+    expect(doc.kind).toBe('markdown');
+    expect(doc.text).toBe('별'.repeat(200_000));
+    expect(doc.truncated).toBe(true);
+    expect(full).not.toHaveBeenCalled();
+    expect(() => inspectDeliverableAsset(gw, ws, 'big.bin', { ...grant, fenceValid: false })).toThrow('FENCE_DENIED');
+    expect(() => gw.readWorkspaceBytes(grant, '../outside', 10)).toThrow(/PATH_/);
+    expect(() => gw.readWorkspaceBytes(grant, 'big.bin', -1)).toThrow('INVALID_BYTE_LIMIT');
+  });
+
+  it('rejects truncated or oversized ZIP evidence even when the file starts with a local header', async () => {
+    const ws = makeTempDir('mdv-bad-zip-');
+    const gw = new ToolGateway();
+    const grant = { role: 'reviewer', executionMode: 'RESTRICTED', workspaceRoot: ws, writable: false, fenceValid: true } as const;
+    const zip = makeStoredZip([{ name: 'app.exe', data: makeFakePe32PlusGui() }]);
+    writeFileSync(join(ws, 'broken.zip'), zip.subarray(0, -1));
+    writeFileSync(join(ws, 'large.zip'), zip);
+    truncateSync(join(ws, 'large.zip'), 64 * 1024 * 1024 + 1);
+    const result = await verifyDeliverable(gw, ws, {
+      runTests: false,
+      artifactChecks: ['broken.zip', 'large.zip'].map(path => ({ path, expectFormat: 'zip' })),
+    }, { effectiveMode: 'RESTRICTED', readGrant: grant, writeGrant: grant, now: 101 });
+    expect(result.overallStatus).toBe('FAIL');
+    expect(result.artifactResults?.map(r => r.status)).toEqual(['FAIL', 'FAIL']);
+    expect(result.artifactResults?.[0]?.assertionResults.at(-1)?.detail).toContain('central directory');
+    expect(result.artifactResults?.[1]?.assertionResults.at(-1)?.detail).toContain('64 MiB');
+  });
+
   it('discovers profiles, targets, and suggested commands across Python CLI, Rust, Go API, Firmware, Data/ML, and Docs', () => {
     // Python CLI
     const pyWs = makeTempDir('mdv-py-');

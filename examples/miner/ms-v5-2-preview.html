@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Offline verification — Starlight Minesweeper</title>
+<link rel="stylesheet" href="ms-v5-2-style.css">
+<style>
+  #evidence { max-width: 76rem; margin: auto; padding: 1rem; color: #f4eeff; background: #211b36; }
+  #evidence a { color: #cfe6ff; }
+  #counts { display: block; margin: .5rem 0; }
+  #results li { margin: .65rem 0; }
+  #frames, #portraits { display: flex; flex-wrap: wrap; gap: .75rem; }
+  #frames figure, #portraits figure { margin: 0; }
+  #frames canvas { display: block; width: 260px; max-width: 100%; background: #282342; }
+  #portraits img { width: 100px; height: 100px; object-fit: contain; }
+  #fixture { max-width: 100%; overflow: auto; }
+</style>
+</head>
+<body>
+<section id="evidence" aria-labelledby="evidence-title">
+  <h1 id="evidence-title">Legacy projected board checks</h1>
+  <p>Runs the local game scripts and checks the canvas pixels and UI with deterministic inputs and a controlled clock. This is an acceptance fixture, not the regular game entry.</p>
+  <label for="filter">Filter by status</label>
+  <select id="filter"><option value="all">All</option><option value="verified">Verified</option><option value="failed">Failed</option><option value="untested">Untested / blocked</option></select>
+  <output id="counts" aria-live="polite">Checks not run yet</output>
+  <ul id="results">
+    <li data-status="untested">Untested · Native controls and layout · Trusted hardware touch, physical keyboard activation, complete production-page visual review at 360/1280 viewport widths, and subjective motion quality. Fixture events are synthetic.</li>
+    <li data-status="untested">Untested · Desktop · Cross-build and native Windows behavior are outside this web milestone.</li>
+  </ul>
+  <noscript><p>Live checks and filtering require JavaScript.</p></noscript>
+  <h2>Original Luna portrait</h2>
+  <div id="portraits">
+    <figure><img id="luna-evidence" src="explorer-luna.svg" alt="Luna with a purple cap and long hair"><figcaption>Luna</figcaption></figure>
+  </div>
+  <h2>Canvas captures</h2>
+  <div id="frames"></div>
+  <details open><summary>Fixture controls (not the production page)</summary>
+    <div id="fixture">
+      <img id="portrait" src="explorer-luna.svg" alt="Luna with a purple cap and long hair" width="48" height="48"><span id="name"></span><p id="message"></p>
+      <label>Difficulty <select id="level"><option value="0">Beginner</option><option value="1">Intermediate</option><option value="2">Expert</option></select></label>
+      <button id="mode">Flag</button><button id="restart">Restart</button>
+      <output id="mines"></output><span id="face"></span><button id="retry" hidden>Retry</button><output id="time"></output>
+    </div>
+  </details>
+  <div id="scroll" class="scroll" style="width:360px;max-width:100%">
+    <div id="stage"><div id="board" role="grid" tabindex="0" aria-label="Verification grid"><canvas id="field" aria-hidden="true"></canvas><div id="cells" role="rowgroup"></div></div><canvas id="actor" aria-hidden="true"></canvas></div>
+  </div>
+</section>
+<script src="game.js"></script>
+<script src="board-renderer.js"></script>
+<script src="explorers.js"></script>
+<script src="ms-v5-2-clock.js"></script>
+<script src="ms-v5-2-ui.js"></script>
+<script src="ms-v5-2-preview.js"></script>
+</body>
+</html>

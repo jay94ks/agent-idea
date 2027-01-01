@@ -379,8 +379,8 @@ function pct(n?: number): string {
   border-top: 1px dashed var(--border);
 }
 .btn-active {
-  background: var(--accent, #4f46e5);
-  color: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .btn-link {
   background: none;

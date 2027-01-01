@@ -1,0 +1,207 @@
+// Optional renderer test. Build @agent-idea/desktop and make Playwright available to Node.
+// All requests are fulfilled from Vite output. No Electron, user profile or live provider.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const { chromium } = require('playwright');
+
+const dist = path.resolve(__dirname, '../../apps/desktop/dist');
+const origin = 'https://renderer.test';
+const cases = [[1024, 720, 'en', true], [1280, 800, 'ko', false], [1440, 900, 'ko', true]];
+
+function mockBridge({ locale, darkMode }) {
+  const data = {
+    GET_APP_SETTINGS: { locale, darkMode, workspaceViewMode: 'deep', inspectorOpen: true },
+    GET_PROVIDER_STATUS: { configured: false, providerMode: 'ScriptedTestProvider' },
+    PROJECT_LIST: [
+      { name: '별빛 지뢰찾기', projectId: 'game', source: { kind: 'LOCAL_FOLDER', canonicalIdentity: '/examples/miner' } },
+      { name: 'Agent Idea', projectId: 'app', source: { kind: 'LOCAL_GIT', canonicalIdentity: '/workspace/agent-idea' } },
+    ],
+    PROJECT_REOPEN: { sessions: [{
+      sessionId: 'exec-' + 'projection'.repeat(7) + '-slot-12', role: 'executor', state: 'RUNNING',
+      modelId: 'model-' + 'large'.repeat(12), modelSource: 'coordinator-plan',
+      modelRationale: '긴모델배정근거'.repeat(14),
+      events: [{seq: 1, kind:'TOOL', title:'attachments.import_model', summary:'assets/'+'attachment'.repeat(14)+'.glb'}],
+    }], messages: [
+      { id: 'a', role: 'user', text: '3D 보드에서 숫자와 깃발이 더 잘 보이게 해줘.' },
+      { id: 'b', role: 'assistant', text: [
+        '### 보드 가독성 개선', '밝은 칸과 어두운 칸에서 **숫자와 깃발**이 잘 구분되도록 조정했습니다.',
+        '', '| 항목 | 확인 결과 |', '| --- | --- |', '| 데스크톱 | 1366 × 768 |', '| 모바일 | 390 × 844 |',
+        '', '```sh', 'node --test scene-3d.test.js', '```',
+      ].join('\n'), steps: [
+        { label: 'Read project', status: 'done' },
+        { label: 'Build', status: 'failed' },
+        { label: 'Review', status: 'running' },
+      ] },
+    ] },
+    CONTROL_STOP: {}, CONTROL_RESUME: {},
+  };
+  window.commands = [];
+  data.DELIVERABLE_PREVIEW_BUNDLE = { entryPath: 'index.html', bundledHtml: '<input id="progress">' };
+  window.agentIdeaBridge = { onRuntimeEvent: receive => {
+    window.pushPreview = seq => {
+      const messages = structuredClone(data.PROJECT_REOPEN.messages);
+      messages[1].uiWidgets = [{ kind: 'deliverable-preview', id: 'game-card', title: 'Game', entryPath: 'index.html' }];
+      receive({ kind: 'RUNTIME_EVENT', seq, projectId: 'game', snapshot: {
+        messages, deliverableVerifications: [{ id: 'other', entryPath: 'other.html', overallStatus: 'PASS' }],
+      } });
+    };
+  }, sendCommand: async ({ type, attachments }) => {
+    window.commands.push(type);
+    if (type === 'CHAT_SEND') {
+      window.chatFiles = attachments.map(a => [a.name, a.mimeType, a.dataUrl.split(',')[0]]);
+      return { ok: false, error: 'INVALID_GLB_CONTAINER' };
+    }
+    return { ok: Object.hasOwn(data, type), data: data[type] };
+  } };
+}
+
+function measure() {
+  const targets = [
+    'html', '.orch-sidebar', '.orch-header', '.orch-menubar', '.orch-inspector',
+    '.chat-stream', '.composer-card', '.composer-toolbar', '.assistant-block',
+    '.advanced-deck-tabs', '.watch-pane', '.watch-progress-strip', '.kpi-mini-grid', '.watch-stages', '.graphs-grid',
+  ];
+  const overflow = [...document.querySelectorAll(targets.join(','))]
+    .filter(e => e.scrollWidth > e.clientWidth + 1)
+    .map(e => [e.className || e.tagName, e.scrollWidth - e.clientWidth]);
+  function luminance(color) {
+    const rgb = color.match(/\d+/g).slice(0, 3).map(Number).map(v => v / 255)
+      .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  }
+  const code = getComputedStyle(document.querySelector('.md-pre code'));
+  const bg = luminance(getComputedStyle(document.querySelector('.md-pre')).backgroundColor);
+  const fg = luminance(code.color);
+  return { overflow, contrast: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05),
+    codeSize: parseFloat(code.fontSize), chat: document.querySelector('.chat-stream').clientHeight };
+}
+
+async function check(browser, [width, height, locale, darkMode]) {
+  const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
+  const errors = [], assets = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    const file = path.resolve(dist, '.' + url.pathname);
+    if (url.origin !== origin || !file.startsWith(dist + path.sep) || !fs.existsSync(file)) return route.abort();
+    assets.push(path.basename(file));
+    return route.fulfill({ path: file });
+  });
+  await page.addInitScript(mockBridge, { locale, darkMode });
+  await page.goto(origin + '/index.html');
+  await page.locator('.assistant-block').waitFor();
+  assert(!assets.some(file => file.startsWith('ActiveWatch')));
+  assert.equal(await page.locator('.orch-shell.dark').count(), Number(darkMode));
+  assert.equal(await page.locator('.tab-label').first().textContent(), locale === 'ko' ? '채팅' : 'Chat');
+  const capture = async mode => {
+    const result = await page.evaluate(measure);
+    console.log(width, mode, result);
+    assert.deepEqual(result.overflow, []);
+    assert(result.contrast >= 4.5 && result.codeSize >= 13 && result.chat > 0);
+    if (process.env.UI_SCREENSHOTS) {
+      fs.mkdirSync(process.env.UI_SCREENSHOTS, { recursive: true });
+      await page.screenshot({ path: path.join(process.env.UI_SCREENSHOTS, width + '-' + mode + '.png') });
+    }
+  };
+  await capture('deep');
+  const stream = page.locator('.chat-stream');
+  const toggle = page.locator('.steps-toggle');
+  assert((await toggle.innerText()).includes(locale === 'ko' ? '1개 실패' : '1 failed'));
+  assert(await stream.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight < 2));
+  await toggle.click();
+  assert.equal(await page.locator('.step-row .pill-danger').count(), 1);
+  assert.equal(await page.locator('.step-row .pill-ok').count(), 1);
+  assert.equal(await page.locator('.step-row .pill-warn').count(), 1);
+  await toggle.click();
+  if (await stream.evaluate(el => el.scrollHeight - el.clientHeight > 64)) {
+    await stream.evaluate(el => { el.scrollTop = 0; });
+    await page.locator('.jump-latest').click();
+    assert(await stream.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight < 2));
+  }
+  const picker = page.locator('.add-tab');
+  await picker.press('Enter');
+  await page.locator('#tab-picker').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#tab-picker').waitFor({ state: 'hidden' });
+  const draft = page.locator('.composer-textarea');
+  await draft.fill('한글');
+  await draft.dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true });
+  assert.equal(await draft.inputValue(), '한글');
+  assert(!await page.evaluate(() => window.commands.includes('CHAT_SEND')));
+  const files = page.locator('.attach-button input');
+  assert((await files.getAttribute('accept')).includes('.glb'));
+  await files.setInputFiles([
+    { name: '테스트'.repeat(20)+'.glb', mimeType: 'application/octet-stream', buffer: Buffer.from('broken') },
+    { name: 'portrait.png', mimeType: 'image/png', buffer: Buffer.from('reference') },
+  ]);
+  await page.locator('.composer-chips .pill').nth(1).waitFor();
+  assert.match(await page.locator('.file-status').innerText(), /OpenAI/);
+  assert.deepEqual((await page.evaluate(measure)).overflow, []);
+  await draft.press('Enter');
+  await page.getByText('Error: INVALID_GLB_CONTAINER').waitFor();
+  assert.equal(await draft.inputValue(), '한글');
+  assert.equal(await page.locator('.composer-chips .pill').count(), 2);
+  assert.deepEqual(await page.evaluate(() => window.chatFiles), [
+    ['테스트'.repeat(20)+'.glb', 'model/gltf-binary', 'data:model/gltf-binary;base64'],
+    ['portrait.png', 'image/png', 'data:image/png;base64'],
+  ]);
+  await page.locator('.composer-chips .chip-close').first().click();
+  await page.locator('.composer-chips .chip-close').first().click();
+  await page.locator('.btn-stop').click();
+  assert(await draft.isDisabled());
+  await page.locator('.menu-group .btn-primary').click();
+  await page.waitForSelector('.composer-textarea:enabled');
+  assert.deepEqual(await page.evaluate(() => window.commands.filter(c => c.startsWith('CONTROL_'))),
+    ['CONTROL_STOP', 'CONTROL_RESUME']);
+  await draft.fill('');
+  await page.locator('.sidebar-switch').click();
+  assert(!await page.locator('#projects').isVisible());
+  await page.locator('.sidebar-switch').click();
+  await page.locator('.mdi-tabs .tab-label').nth(3).click();
+  await page.locator('.session-card').first().click();
+  await page.locator('.timeline-summary').waitFor();
+  const clipped = await page.evaluate(() => [...document.querySelectorAll(
+    '.observer-layout,.observer-list-pane,.session-cards,.session-card,.observer-detail-header,.observer-controls,.observer-detail-pane,.timeline-item,.timeline-summary,.live-session-card'
+  )].filter(el => el.scrollWidth > el.clientWidth + 1).map(el => [el.className,el.scrollWidth,el.clientWidth]));
+  console.log(width, 'observer overflow', clipped);
+  assert.deepEqual(clipped, []);
+  await page.locator('.mdi-tabs .tab-label').first().click();
+  await page.locator('[data-view-mode=advanced]').click();
+  await page.locator('.three-viewport canvas').waitFor();
+  await page.locator('.chart-box canvas').nth(1).waitFor();
+  assert.equal(await page.locator('.mini-stat').count(), 5);
+  await capture('advanced');
+  await page.locator('[data-view-mode=simple]').click();
+  await page.locator('.simple-workspace').waitFor();
+  await capture('simple');
+  await page.evaluate(() => window.pushPreview(1));
+  const card = page.locator('[data-widget-id="game-card"]');
+  const progress = card.frameLocator('iframe').locator('#progress');
+  await progress.fill('41');
+  await page.evaluate(async () => {
+    for (let i = 2; i <= 5; i++) {
+      window.pushPreview(i);
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+  });
+  const loads = () => page.evaluate(() => window.commands.filter(c => c === 'DELIVERABLE_PREVIEW_BUNDLE').length);
+  assert.equal(await loads(), 1, 'Unrelated snapshots must keep the running game');
+  assert.equal(await progress.inputValue(), '41');
+  assert.equal(await card.locator('.pill-ok').count(), 0, 'Unrelated entry must not contribute a verdict');
+  await card.locator('.widget-header-actions button').first().click();
+  assert.equal(await loads(), 2);
+  assert.equal(await progress.inputValue(), '');
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+(async () => {
+  const browser = await chromium.launch({ channel: process.env.UI_BROWSER_CHANNEL || undefined });
+  try {
+    for (const params of cases) await check(browser, params);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

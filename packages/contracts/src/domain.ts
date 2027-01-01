@@ -64,6 +64,7 @@ export interface ChecklistRecord {
   id: string;
   subject: string;
   reasonId: string;
+  requiresSourceChange?: boolean;
   generation: number;
   state: ChecklistState;
   activeDocumentRef?: string;

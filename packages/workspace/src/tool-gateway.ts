@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Role } from '@agent-idea/contracts';
 import { assertPathWithinRoot } from './artifact-store.js';
@@ -29,12 +29,36 @@ export interface ToolGatewayContext {
 }
 
 export class ToolGateway {
-  readWorkspaceFile(ctx: ToolGatewayContext, relPath: string): string {
+  private resolveReadablePath(ctx: ToolGatewayContext, relPath: string): string {
     if (!ctx.fenceValid) {
       throw new Error(`FENCE_DENIED:${ctx.fenceReason ?? 'INVALID'}`);
     }
-    const safePath = assertPathWithinRoot(ctx.workspaceRoot, relPath);
-    return readFileSync(safePath, 'utf8');
+    return assertPathWithinRoot(ctx.workspaceRoot, relPath);
+  }
+
+  readWorkspaceFile(ctx: ToolGatewayContext, relPath: string): string {
+    return readFileSync(this.resolveReadablePath(ctx, relPath), 'utf8');
+  }
+
+  /** Read a prefix without allocating or reading the rest of a large artifact. */
+  readWorkspaceBytes(ctx: ToolGatewayContext, relPath: string, maxBytes: number): Buffer {
+    const path = this.resolveReadablePath(ctx, relPath);
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new RangeError('INVALID_BYTE_LIMIT');
+    const fd = openSync(path, 'r');
+    try {
+      const st = fstatSync(fd);
+      if (!st.isFile()) throw new Error('NOT_REGULAR_FILE');
+      const bytes = Buffer.allocUnsafe(Math.min(st.size, maxBytes));
+      let offset = 0;
+      while (offset < bytes.length) {
+        const count = readSync(fd, bytes, offset, bytes.length - offset, offset);
+        if (!count) throw new Error('ARTIFACT_TRUNCATED_DURING_READ');
+        offset += count;
+      }
+      return bytes;
+    } finally {
+      closeSync(fd);
+    }
   }
 
   readSkillFile(ctx: ToolGatewayContext, skillRootDir: string, relPath = 'SKILL.md'): string {
@@ -67,14 +91,41 @@ export class ToolGateway {
     return readFileSync(safePath, 'utf8');
   }
 
-  writeWorkspaceFile(ctx: ToolGatewayContext, relPath: string, content: string): string {
+  private resolveWritablePath(ctx: ToolGatewayContext, relPath: string): string {
     if (!ctx.fenceValid) {
       throw new Error(`FENCE_DENIED:${ctx.fenceReason ?? 'INVALID'}`);
     }
     if (ctx.role !== 'executor' || !ctx.writable) {
       throw new Error(`WRITE_DENIED_FOR_ROLE:${ctx.role}`);
     }
-    const safePath = assertPathWithinRoot(ctx.workspaceRoot, relPath);
+    return assertPathWithinRoot(ctx.workspaceRoot, relPath);
+  }
+
+  createWorkspaceAsset(ctx: ToolGatewayContext, relPath: string, bytes: Buffer): string {
+    const safePath = this.resolveWritablePath(ctx, relPath);
+    mkdirSync(dirname(safePath), { recursive: true });
+    writeFileSync(safePath, bytes, { flag: 'wx' });
+    return safePath;
+  }
+
+  writeChangedText(ctx: ToolGatewayContext, relPath: string, content: string): boolean {
+    const path = this.resolveWritablePath(ctx, relPath);
+    const bytes = Buffer.from(content, 'utf8');
+    if (existsSync(path) && statSync(path).size === bytes.length && readFileSync(path).equals(bytes)) return false;
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, bytes);
+    return true;
+  }
+
+  deleteWorkspaceFile(ctx: ToolGatewayContext, relPath: string): boolean {
+    const path = this.resolveWritablePath(ctx, relPath);
+    if (!existsSync(path)) return false;
+    unlinkSync(path);
+    return true;
+  }
+
+  writeWorkspaceFile(ctx: ToolGatewayContext, relPath: string, content: string): string {
+    const safePath = this.resolveWritablePath(ctx, relPath);
     mkdirSync(dirname(safePath), { recursive: true });
     writeFileSync(safePath, content, 'utf8');
     return safePath;

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import ActiveWatch3DScene from './ActiveWatch3DScene.vue';
-import ActiveWatchGraphs from './ActiveWatchGraphs.vue';
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 import type { SessionEventKind, SessionTimelineEntry } from '../types/runtime';
+
+const ActiveWatch3DScene = defineAsyncComponent(() => import('./ActiveWatch3DScene.vue'));
+const ActiveWatchGraphs = defineAsyncComponent(() => import('./ActiveWatchGraphs.vue'));
 
 const store = useRuntimeStore();
 const { t } = useI18n();
@@ -160,14 +161,14 @@ watch(
     <!-- Live Header & Heartbeat -->
     <header class="watch-header">
       <div>
-        <div style="display: flex; align-items: center; gap: 10px;">
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
           <h3 style="margin: 0; font-size: 17px;">{{ t('watch.title') }}</h3>
           <span :class="['live-dot-badge', { active: isActiveWork }]">
             <span class="pulse-dot"></span>
             {{ isActiveWork ? t('watch.liveWorking') : t('watch.liveIdle') }}
           </span>
           <span class="pill pill-muted">push #{{ store.lastPushSeq }}</span>
-          <span class="muted-text" style="font-size: 11px;">{{ elapsedLabel }}</span>
+          <span class="muted-text" style="font-size: 12px;">{{ elapsedLabel }}</span>
         </div>
         <div class="muted-text" style="font-size: 12px; margin-top: 3px;">
           {{ t('watch.subtitle') }}
@@ -241,7 +242,7 @@ watch(
             @click="store.openObserverForSession(s.sessionId)"
           >
             <div class="worker-top">
-              <code style="font-size: 10px;">{{ s.sessionId.slice(0, 16) }}</code>
+              <code style="font-size: 12px;">{{ s.sessionId.slice(0, 16) }}</code>
               <span :class="['pill', statePillClass(s.archived ? 'ARCHIVED' : s.state)]">
                 {{ s.archived ? 'ARCHIVED' : s.state }}
               </span>
@@ -265,7 +266,7 @@ watch(
             </div>
           </div>
         </div>
-        <div v-else class="muted-text" style="font-size: 11px; padding: 6px 2px;">
+        <div v-else class="muted-text" style="font-size: 12px; padding: 6px 2px;">
           {{ t('watch.idle') }}
         </div>
       </div>
@@ -357,7 +358,7 @@ watch(
               <span style="font-weight: 600;">{{ m.title || m.id }} (r{{ m.revision }})</span>
               <span :class="['pill', statePillClass(m.state)]">{{ m.state }}</span>
             </div>
-            <div class="muted-text" style="font-size: 11px; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 3px;">
+            <div class="muted-text" style="font-size: 12px; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 3px;">
               <span v-if="m.assignedModel">model: <code>{{ m.assignedModel }}</code></span>
               <span v-if="m.reviewVerdict">verdict: <strong>{{ m.reviewVerdict }}</strong></span>
               <span v-if="m.dependencyIds.length">deps: <code>{{ m.dependencyIds.join(', ') }}</code></span>
@@ -380,7 +381,7 @@ watch(
             class="artifact-quick-row"
             @click="store.openDocumentInPipeline(d.path)"
           >
-            <span class="pill pill-muted" style="font-size: 10px;">{{ d.category }}</span>
+            <span class="pill pill-muted" style="font-size: 12px;">{{ d.category }}</span>
             <span class="artifact-path">{{ d.path }}</span>
           </div>
           <div v-if="store.projectDocuments.length === 0" class="muted-text" style="font-size: 12px;">
@@ -388,14 +389,14 @@ watch(
           </div>
         </div>
         <div class="memory-mini">
-          <div class="muted-text" style="font-size: 11px; font-weight: 700; margin-bottom: 4px;">
+          <div class="muted-text" style="font-size: 12px; font-weight: 700; margin-bottom: 4px;">
             {{ t('watch.adaptiveMemoryEpoch', { epoch: store.memorySummary.validityEpoch }) }}
           </div>
           <div v-for="me in store.memorySummary.entries.slice(-3).reverse()" :key="me.id" class="memory-mini-row">
-            <span class="pill pill-info" style="font-size: 10px;">{{ me.kind }}</span>
+            <span class="pill pill-info" style="font-size: 12px;">{{ me.kind }}</span>
             <span>{{ me.content }}</span>
           </div>
-          <div v-if="store.memorySummary.entries.length === 0" class="muted-text" style="font-size: 11px;">
+          <div v-if="store.memorySummary.entries.length === 0" class="muted-text" style="font-size: 12px;">
             {{ t('watch.noMemoryLessons') }}
           </div>
         </div>
@@ -406,6 +407,9 @@ watch(
 
 <style scoped>
 .watch-pane {
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 16px;
   overflow-y: auto;
   display: flex;
@@ -427,7 +431,7 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   padding: 3px 9px;
   border-radius: 999px;
@@ -476,8 +480,10 @@ watch(
 }
 .kpi-head {
   display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 13px;
 }
 .progress-track {
   height: 8px;
@@ -507,13 +513,13 @@ watch(
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 12px;
 }
-.mini-stat span { color: var(--ink-muted); font-size: 10px; }
-.mini-stat strong { font-size: 13px; }
+.mini-stat span { color: var(--ink-muted); font-size: 12px; }
+.mini-stat strong { font-size: 15px; font-variant-numeric: tabular-nums; }
 .watch-stages {
   display: grid;
-  grid-template-columns: repeat(5, minmax(145px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
   gap: 10px;
 }
 .watch-stage-card {
@@ -538,7 +544,7 @@ watch(
   background: var(--accent-soft, #eef2ff);
   color: var(--accent, #4f46e5);
   font-weight: 700;
-  font-size: 11px;
+  font-size: 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -557,7 +563,7 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .worker-card.running {
   border-color: #f59e0b;
@@ -565,14 +571,15 @@ watch(
 }
 .worker-top, .worker-meta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 4px;
 }
-.worker-meta { color: var(--ink-muted); font-size: 10px; }
+.worker-meta { color: var(--ink-muted); font-size: 12px; }
 .mini-ctx-track { height: 4px; background: var(--border); border-radius: 3px; overflow: hidden; }
 .mini-ctx-fill { height: 100%; background: var(--accent, #4f46e5); }
-.worker-sandbox { font-size: 10px; color: var(--ink-muted); }
+.worker-sandbox { font-size: 12px; color: var(--ink-muted); }
 .worker-last { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 500; }
 .watch-panel {
   background: var(--surface);
@@ -602,13 +609,13 @@ watch(
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 12px;
   padding: 5px 8px;
   border-radius: 6px;
   background: var(--surface-alt);
   border: 1px solid var(--border);
 }
-.feed-time { color: var(--ink-muted); font-size: 10px; flex-shrink: 0; }
+.feed-time { color: var(--ink-muted); font-size: 12px; flex-shrink: 0; }
 .feed-role { flex-shrink: 0; }
 .feed-session-link {
   background: none;
@@ -617,7 +624,7 @@ watch(
   color: var(--accent, #4f46e5);
   cursor: pointer;
   font-family: monospace;
-  font-size: 10px;
+  font-size: 12px;
   flex-shrink: 0;
   text-decoration: underline;
 }
@@ -631,6 +638,16 @@ watch(
   display: grid;
   grid-template-columns: 1.2fr 1fr;
   gap: 12px;
+}
+@container (max-width: 760px) {
+  .watch-progress-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-mini-grid { grid-column: 1 / -1; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .mini-stat { padding-inline: 3px; }
+  .watch-bottom-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 350px) {
+  .watch-progress-strip { grid-template-columns: 1fr; }
+  .kpi-mini-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .tracker-list {
   display: flex;
@@ -662,7 +679,7 @@ watch(
   flex-wrap: wrap;
 }
 .stage-dot {
-  font-size: 9px;
+  font-size: 12px;
   padding: 1px 5px;
   border-radius: 4px;
   border: 1px solid var(--border);
@@ -686,7 +703,7 @@ watch(
   align-items: center;
   gap: 6px;
   padding: 4px 6px;
-  font-size: 11px;
+  font-size: 12px;
   border-radius: 6px;
   cursor: pointer;
   background: var(--surface-alt);
@@ -705,12 +722,12 @@ watch(
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  font-size: 11px;
+  font-size: 12px;
 }
-.btn-active { background: var(--accent, #4f46e5); color: #fff; }
+.btn-active { background: var(--accent); color: var(--on-accent); }
 .clickable-item { cursor: pointer; }
 .clickable-item:hover { border-color: var(--accent, #4f46e5); }
-.btn-link { background: none; border: none; color: var(--accent, #4f46e5); cursor: pointer; padding: 0; font-size: 11px; text-decoration: underline; }
+.btn-link { background: none; border: none; color: var(--accent, #4f46e5); cursor: pointer; padding: 0; font-size: 12px; text-decoration: underline; }
 .pill-warn { background: #fef3c7; color: #92400e; }
 .pill-danger { background: #fee2e2; color: #991b1b; }
 </style>

@@ -102,18 +102,18 @@ const deckTabs: Array<{ id: AdvancedDeckTab; labelKey: string }> = [
 </template>
 
 <style scoped>
-.advanced-workspace { flex: 1; display: flex; min-width: 0; min-height: 0; background: var(--border); gap: 1px; }
+.advanced-workspace { flex: 1; display: flex; min-width: 0; min-height: 0; background: var(--border); gap: 1px; overflow-x: auto; }
 .advanced-chat-pane { flex: 0 0 46%; min-width: 340px; min-height: 0; display: flex; background: var(--surface); }
 .advanced-deck { flex: 1; min-width: 380px; min-height: 0; display: flex; flex-direction: column; background: var(--paper); }
-.advanced-deck-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; background: var(--surface-alt); border-bottom: 1px solid var(--border); flex-wrap: nowrap; overflow-x: auto; }
-.advanced-deck-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; }
-.deck-tab { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; font-size: 12px; font-weight: 500; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink-muted); cursor: pointer; white-space: nowrap; }
+.advanced-deck-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; background: var(--surface-alt); border-bottom: 1px solid var(--border); }
+.advanced-deck-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.deck-tab { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; font-size: 13px; font-weight: 500; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink-muted); cursor: pointer; white-space: nowrap; }
 .deck-tab:hover { color: var(--ink); background: var(--surface); }
-.deck-tab.active { background: var(--surface); color: var(--ink); font-weight: 600; border-color: var(--border); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+.deck-tab.active { background: var(--accent-soft); color: var(--accent); font-weight: 700; border-color: var(--accent); }
 .deck-tab-detail { max-width: 190px; }
 .deck-tab-detail span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .deck-tab-close { border: none; background: transparent; color: var(--ink-subtle); cursor: pointer; font-size: 13px; padding: 0 2px; line-height: 1; }
 .deck-tab-close:hover { color: var(--ink); }
-.advanced-deck-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.advanced-deck-actions { display: flex; align-items: flex-end; flex-direction: column; gap: 6px; flex-shrink: 0; }
 .advanced-deck-body { flex: 1; display: flex; min-height: 0; min-width: 0; overflow: hidden; }
 </style>

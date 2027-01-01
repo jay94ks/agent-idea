@@ -1,17 +1,30 @@
-/* Novela.so/ko Design System — High-Contrast Warm Paper, Charcoal Ink & Emerald Accent */
+html, body, #app { margin: 0; height: 100%; }
+.orch-shell, .orch-shell *, .orch-shell *::before, .orch-shell *::after { box-sizing: border-box; }
+.orch-shell :is(button, input, select, textarea) { font-family: inherit; }
+.orch-shell :is(button, select, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.orch-shell :disabled { cursor: not-allowed; }
+.orch-shell :is(input, textarea)::placeholder { color: var(--ink-subtle); opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .orch-shell *, .orch-shell *::before, .orch-shell *::after { animation: none !important; transition: none !important; }
+}
+
 .orch-shell {
-  --paper: #ecefe9;
+  --paper: #f2f5f6;
   --surface: #ffffff;
-  --surface-alt: #f4f6f2;
-  --border: #cfd5cb;
-  --border-strong: #aeb6aa;
-  --accent: #00735a;
-  --accent-hover: #005c48;
-  --accent-soft: rgba(0, 115, 90, 0.11);
-  --ink: #141612;
-  --ink-muted: #42473f;
-  --ink-subtle: #666c62;
-  --ok: #047857;
+  --surface-alt: #f5f8fa;
+  --border: #d6dfe4;
+  --border-strong: #aabac3;
+  --accent: #006b59;
+  --accent-hover: #005344;
+  --on-accent: #ffffff;
+  --accent-soft: #ddf3ec;
+  --ink: #152536;
+  --ink-muted: #405264;
+  --ink-subtle: #526474;
+  --ok: #006347;
   --ok-soft: #dcfce7;
   --warn: #9a3412;
   --warn-soft: #fef3c7;
@@ -26,14 +39,17 @@
   height: 100vh;
   background: var(--paper);
   color: var(--ink);
-  font-family: 'Pretendard', -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  font-family: 'Pretendard', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
   letter-spacing: -0.01em;
   word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .orch-shell ::selection {
   background: #b7ded1;
-  color: var(--ink);
+  color: #10251f;
 }
 
 .orch-shell code {
@@ -46,24 +62,26 @@
 }
 
 .orch-shell.dark {
-  --paper: #111311;
-  --surface: #181b18;
-  --surface-alt: #212621;
-  --border: #323931;
-  --border-strong: #485247;
-  --accent: #10b981;
-  --accent-hover: #059669;
-  --accent-soft: rgba(16, 185, 129, 0.16);
-  --ink: #f3f5f1;
-  --ink-muted: #c2c8be;
-  --ink-subtle: #969e92;
+  color-scheme: dark;
+  --paper: #101820;
+  --surface: #19242f;
+  --surface-alt: #222f3d;
+  --border: #364858;
+  --border-strong: #54697c;
+  --accent: #65e3c0;
+  --accent-hover: #8beed3;
+  --on-accent: #092b26;
+  --accent-soft: #193f3c;
+  --ink: #f2f7fc;
+  --ink-muted: #c7d6e2;
+  --ink-subtle: #a7bacb;
   --ok: #34d399;
   --ok-soft: rgba(16, 185, 129, 0.18);
   --warn: #fbbf24;
   --warn-soft: rgba(245, 158, 11, 0.18);
-  --info: #60a5fa;
+  --info: #a6ceff;
   --info-soft: rgba(59, 130, 246, 0.18);
-  --danger: #f87171;
+  --danger: #ffacac;
   --danger-soft: rgba(239, 68, 68, 0.22);
   --code-bg: rgba(243, 245, 241, 0.09);
   --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
@@ -101,9 +119,9 @@
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
-.btn-primary {
+.orch-shell .btn-primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border: none;
   border-radius: 6px;
   padding: 7px 13px;
@@ -112,7 +130,7 @@
   transition: background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
 }
 
-.btn-primary:hover {
+.orch-shell .btn-primary:hover {
   background: var(--accent-hover);
   transform: translateY(-1px);
   box-shadow: 0 6px 20px -4px rgba(0, 115, 90, 0.35);
@@ -145,20 +163,20 @@
 }
 
 .btn-stop {
-  background: #dc2626;
+  background: #bc3039;
   color: #fff;
   border: none;
   border-radius: 6px;
-  padding: 6px 12px;
+  padding: 8px 14px;
   font-weight: 600;
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 
-.btn-sm { padding: 6px 10px; font-size: 12px; }
+.btn-sm { padding: 7px 11px; font-size: 13px; }
 .btn-xs {
-  padding: 3px 8px;
-  font-size: 12px;
+  padding: 5px 8px;
+  font-size: 13px;
   font-weight: 500;
   border-radius: 5px;
   border: 1px solid var(--border-strong);
@@ -173,13 +191,16 @@
 
 .pill {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   align-items: center;
-  font-size: 11px;
-  line-height: 1.2;
-  padding: 2px 8px;
-  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 3px 7px;
+  border-radius: 6px;
   font-weight: 600;
-  white-space: nowrap;
+  white-space: normal;
 }
 .pill-muted { background: var(--surface-alt); color: var(--ink-muted); border: 1px solid var(--border-strong); }
 .pill-info { background: var(--info-soft); color: var(--info); border: 1px solid transparent; }
@@ -188,7 +209,7 @@
 .pill-ok { background: var(--ok-soft); color: var(--ok); border: 1px solid transparent; }
 .pill-danger { background: var(--danger-soft); color: var(--danger); border: 1px solid transparent; }
 
-.muted-text { font-size: 12px; color: var(--ink-muted); }
+.muted-text { font-size: 13px; color: var(--ink-muted); }
 .empty-hint { font-size: 13px; color: var(--ink-muted); }
 .status-ok { font-size: 13px; color: var(--ok); margin-top: 8px; }
 .error-banner { background: var(--danger-soft); color: var(--danger); padding: 7px 9px; border-radius: 6px; font-size: 12px; font-weight: 500; }

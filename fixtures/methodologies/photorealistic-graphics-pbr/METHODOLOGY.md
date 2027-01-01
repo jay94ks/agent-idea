@@ -22,6 +22,8 @@ Use this methodology when realism, material fidelity, physically plausible light
 4. **Surface Micro-Detail**: Tangent-space normal mapping (MikkTSpace), detail normals, specular anti-aliasing (Toksvig / geometric roughness clamp), clearcoat/anisotropy only where justified.
 
 ## Phase 3 — Phased Implementation
+For a stylized game, keep the direct-light result as a comparison mode. Follow [From physical lighting to anime materials](./examples/pbr-to-anime.md) before adding post-processing.
+
 1. Validate shaders on a **standard look-dev scene**: chrome sphere (`metallic=1, roughness=0.05`), matte gray ball (`albedo=0.18`), dielectric roughness ramp (`0.1`→`0.9`), and Macbeth chart.
 2. Verify **energy conservation** (a white furnace test must not gain brightness or show glowing dark rims).
 3. Add HDR environment map, local reflection probes, shadow penumbrae, contact AO, and subtle optical bloom.

@@ -13,7 +13,7 @@ export interface BuiltinFeatureSpec {
   effects: 'read' | 'write' | 'external';
   defaultEnabled: boolean;
   recommendedRoles: Role[];
-  responsesToolType: 'image_generation' | 'web_search_preview' | 'code_interpreter' | 'file_search' | 'function';
+  responsesToolType: 'image_generation' | 'web_search' | 'code_interpreter' | 'file_search' | 'function';
   inputSchema: Record<string, unknown>;
 }
 
@@ -28,12 +28,14 @@ export const CODEX_BUILTIN_FEATURES: BuiltinFeatureSpec[] = [
     companionSkillId: 'skill.imagegen',
     effects: 'external',
     defaultEnabled: true,
-    recommendedRoles: ['executor', 'conversation'],
+    recommendedRoles: ['executor'],
     responsesToolType: 'image_generation',
     inputSchema: {
       type: 'object',
       properties: {
         prompt: { type: 'string', description: 'Detailed image generation or edit prompt' },
+        outputPath: { type: 'string', description: 'New local PNG under assets/ or public/images/. Do not replace existing files.' },
+        background: { type: 'string', enum: ['auto', 'opaque', 'transparent'] },
         size: { type: 'string', enum: ['1024x1024', '1536x1024', '1024x1536', 'auto'] },
       },
       required: ['prompt'],
@@ -51,7 +53,7 @@ export const CODEX_BUILTIN_FEATURES: BuiltinFeatureSpec[] = [
     effects: 'external',
     defaultEnabled: true,
     recommendedRoles: ['conversation', 'coordinator', 'executor', 'reviewer'],
-    responsesToolType: 'web_search_preview',
+    responsesToolType: 'web_search',
     inputSchema: {
       type: 'object',
       properties: {
@@ -84,9 +86,9 @@ export const CODEX_BUILTIN_FEATURES: BuiltinFeatureSpec[] = [
   {
     id: 'builtin:file_search',
     featureKey: 'file_search',
-    name: 'Semantic File Search (file_search)',
+    name: 'Workspace File Search (file_search)',
     description:
-      'Search workspace files, symbols, and indexed documentation for relevant code context.',
+      'Match filename and path tokens within the project. Read matching files separately to inspect their contents.',
     category: 'core-tool',
     companionSkillId: 'skill.patch-and-verify',
     effects: 'read',

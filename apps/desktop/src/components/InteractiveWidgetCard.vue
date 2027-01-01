@@ -18,6 +18,7 @@ const iframeHeight = ref(props.widget.height ?? 280);
 const previewSrcdoc = ref('');
 const previewLoading = ref(false);
 const previewError = ref('');
+let requestVersion = 0;
 
 // Metrics table search & sort state
 const tableQuery = ref('');
@@ -27,11 +28,11 @@ const sortAsc = ref(true);
 const latestVerification = computed(() => {
   const list = store.currentProject?.deliverableVerifications ?? [];
   if (props.widget.verificationId) {
-    const match = list.find((v) => v.id === props.widget.verificationId);
-    if (match) return match;
+    return list.find((v) => v.id === props.widget.verificationId &&
+      (!props.widget.entryPath || v.entryPath === props.widget.entryPath)) ?? null;
   }
   if (props.widget.entryPath) {
-    return [...list].reverse().find((v) => v.entryPath === props.widget.entryPath) ?? list.at(-1) ?? null;
+    return [...list].reverse().find((v) => v.entryPath === props.widget.entryPath) ?? null;
   }
   return list.at(-1) ?? null;
 });
@@ -67,11 +68,14 @@ function toggleSort(colIdx: number) {
 }
 
 async function loadPreviewBundle() {
-  if (props.widget.kind !== 'deliverable-preview') return;
-  previewLoading.value = true;
+  const version = ++requestVersion;
+  previewSrcdoc.value = '';
   previewError.value = '';
+  previewLoading.value = props.widget.kind === 'deliverable-preview' && !!store.activeProjectId;
+  if (!previewLoading.value) return;
   try {
     const bundle = await store.fetchDeliverableBundle(props.widget.entryPath);
+    if (version !== requestVersion) return;
     if (bundle?.bundledHtml) {
       previewSrcdoc.value = bundle.bundledHtml;
       iframeHeight.value = props.widget.height ?? 340;
@@ -79,9 +83,9 @@ async function loadPreviewBundle() {
       previewError.value = t('preview.noEntry');
     }
   } catch (err) {
-    previewError.value = err instanceof Error ? err.message : t('preview.noEntry');
+    if (version === requestVersion) previewError.value = err instanceof Error ? err.message : t('preview.noEntry');
   } finally {
-    previewLoading.value = false;
+    if (version === requestVersion) previewLoading.value = false;
   }
 }
 
@@ -114,22 +118,19 @@ function onWindowMessage(ev: MessageEvent) {
 
 onMounted(() => {
   window.addEventListener('message', onWindowMessage);
-  if (props.widget.kind === 'deliverable-preview') {
-    void loadPreviewBundle();
-  }
 });
 
 onBeforeUnmount(() => {
+  requestVersion++;
   window.removeEventListener('message', onWindowMessage);
 });
 
+// Runtime pushes replace message objects. Comparing scalar sources preserves the
+// iframe and the player's progress when the preview target stays the same.
 watch(
-  () => [props.widget.kind, props.widget.entryPath],
-  () => {
-    if (props.widget.kind === 'deliverable-preview') {
-      void loadPreviewBundle();
-    }
-  },
+  [() => store.activeProjectId, () => props.widget.id, () => props.widget.kind, () => props.widget.entryPath],
+  loadPreviewBundle,
+  { immediate: true },
 );
 </script>
 
@@ -315,7 +316,9 @@ watch(
 <style scoped>
 .widget-card { margin-top: 10px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .widget-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-.widget-title-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.widget-title-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.widget-header-actions, .metric-tile, .widget-body, .widget-header-actions button { min-width: 0; max-width: 100%; }
+.widget-header-actions button { white-space: normal; overflow-wrap: anywhere; }
 .widget-kind-pill { font-size: 10px; text-transform: uppercase; letter-spacing: 0.03em; }
 .widget-title { font-size: 12px; color: var(--ink); }
 .widget-header-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }

@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import * as echarts from 'echarts';
+import * as echarts from 'echarts/core';
+import { BarChart, GraphChart, LineChart } from 'echarts/charts';
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
+
+echarts.use([BarChart, GraphChart, LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
 const store = useRuntimeStore();
 const { t } = useI18n();
@@ -289,6 +294,7 @@ watch(
   gap: 12px;
 }
 .graph-card {
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -314,7 +320,7 @@ watch(
   width: 100%;
   height: 255px;
 }
-@media (max-width: 1080px) {
+@container (max-width: 820px) {
   .graphs-grid {
     grid-template-columns: 1fr;
   }

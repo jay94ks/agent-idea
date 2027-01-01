@@ -1,8 +1,122 @@
 # Implementation Status & Traceability
 
-[한국어 (Korean)](docs/ko/IMPLEMENTATION_STATUS.md) · [Milestones](../MILESTONES.md) · [README](../README.md)
+[한국어 (Korean)](ko/IMPLEMENTATION_STATUS.md) · [Milestones](../MILESTONES.md) · [README](../README.md)
 
-## Current Verification Summary
+## M4.18 — Miner delivery audit · 2027-01-02
+
+**FAIL — the separate playable C++ Vulkan version is missing.** This is the external product verdict on Agent Idea's output. It preserves the internal review history, including PARTIAL. The evaluated game is frozen. No replacement renderer was commissioned or added after this finding. The user reported **USD 69** spent on miner through this point.
+
+### What reached the agent
+
+1. The user wanted Vulkan alongside the web game. The evaluator's live prompt prioritized a Linux/WSL offscreen board, reproducible build and pixel checks. The later material assignment was limited to `native/vulkan/`, the existing board format and a new `make materials` check. The evaluator repeatedly asked to preserve that work during other changes.
+2. The user clarified the intended product at audit time. A separate C++ renderer must run the interactive Vulkan game. The evaluator had never carried that end condition into the assigned work. The resulting defect concerns both the narrow test brief and the missing deliverable. This run cannot establish how Agent Idea would handle an explicit request for the full native game.
+3. The live project used Conversation, Coordinator, Executors, Reviewer and Reporter. The restricted review lacked a native run. WSL, Windows and offline browser observations below came from the evaluator. They cannot retroactively change the internal verdict. The later role prompt and methodology revisions have no new paid run behind them.
+
+### Evidence by executable
+
+| Target | Observation | Verdict |
+|---|---|---|
+| Windows x64 ZIP | [Build](../examples/miner/desktop/package.py) compiles Go. Its 17 entries comprise one EXE, 14 [runtime assets](../examples/miner/desktop/assets.txt), a manifest and instructions. [launch()](../examples/miner/desktop/main_windows.go#L58-L82) resolves local `index.html`, starts `msedge.exe --app=…` and releases the process. Clean extraction under a Korean path with spaces, # and % opened a responsive Edge window and returned 0. The final EXE-only control reported missing HTML and returned 1 after an earlier dialog detection miss. | PASS for web startup. FAIL for native game delivery. |
+| C++ Vulkan | [render.cpp](../examples/miner/native/vulkan/render.cpp#L40-L161) reads a [serialized board](../examples/miner/native/vulkan/export.cjs), draws a scissored triangle per cell, copies an image into a buffer and writes one PPM. No game window, presentation loop, live input or character pass. The executable is absent from the Windows ZIP. | PASS for offscreen rendering. The interactive target is absent from source and distribution. |
+| Material test | WSL llvmpipe LLVM 20.1.2, CPU Vulkan 1.4, Khronos validation. Actual 240×192 readbacks changed cells 0, 1, 2, 8. Both SPIR-V variants validated. All 2,880 material samples changed. Four baseline and five material negative controls were rejected. Eleven evidence checksums matched. No validation errors observed. | PASS on a software device. Hardware game presentation NOT RUN. Windows device enumeration alone does not test a game. |
+| Browser game | Extracted assets on offline Edge 159. WebGL changed 5,095/5,157 material samples. [Fragment check](../tests/e2e/miner-fragments.cjs) observed 5,427 source triangles, 16 pieces, red caps, 4,008 exterior swatches, 5 supported pieces (4 with reduced motion) and 81/81 fixed picks. Tested retry, keyboard and pointer input, victory and narrow screens separately. | PASS for these browser cases only. |
+
+**User-reported discrepancy.** The supplied loss screenshot shows the message “루나: 지뢰 폭발로 사망했습니다.” and one intact, reclining character on the tile. The image contains no device or backend identification. [The model pass](../examples/miner/luna-avatar.js#L171-L178) needs WebGL2 and [declines software drawing](../examples/miner/luna-avatar.js#L381-L386). [The procedural rover](../examples/miner/rover-3d.js#L104-L152) can fall as one body. This is a plausible explanation. The exact trigger is unknown. Record the actual `#overlay[data-backend]`, `#luna-model` load, active and reason fields and package identity on a future reproduction. Preserve the screenshot finding even though a different WebGL run passed.
+
+### Reproduction and limits
+
+- Frozen `examples/miner` Git tree `776c09163a008eb0d7aa3679385081b9200f645f` (compare with `git rev-parse HEAD:examples/miner` at this revision). Original ZIP `Starlight-Minesweeper-windows-amd64.zip` SHA-256 `e8bb55be81d249a3a9cd549db309aba52e09fcf310da0d291d988640e3a6b2e2`. Extracted EXE SHA-256 `4c7ac868303553fc51e1d5b0f36a62d3ce99978f01cbf56ee7f28af8007f8b52`. Generated binaries and private session logs are excluded from Git.
+- On a disposable copy follow the [browser and ZIP steps](../examples/miner/README.md#verify), then inspect the ZIP entry point and process it launches. In [native/vulkan](../examples/miner/native/vulkan/README.md) run `make -B check`, `make materials`, `make evidence` and verify the generated `SHA256SUMS`. Keep each result tied to its artifact.
+- Release checks in the example passed `node --test` 29/29 and `GO111MODULE=off GOPROXY=off GOTOOLCHAIN=local go test -v ./desktop` 2/2. Package creation and `--check` passed. `python3 tests/e2e/miner-archive.py` rejected six corrupt copies. The later production interaction run passed after the earlier tile 40 timeout. The excluded [v5 preview](../examples/miner/ms-v5-2-preview.js#L96-L98) at 1× retained a separate failure (zero exact rim pixels for `#9c94cf`, six checks passed, two manual checks outstanding).
+- Agent Idea release run passed `corepack pnpm -r typecheck` across nine workspaces and `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=60000 --hookTimeout=60000` (108/108 across 21 files). Backend disconnect passed. These checks cover Agent Idea itself. See [M4.18](../MILESTONES.md#m418--playable-vulkan-target--failed) for the next evaluation criteria.
+
+### Changes to Agent Idea after the finding
+
+Updated the [renderer methodology](../fixtures/methodologies/3d-renderer-architecture/examples/vulkan-checks.md), game production and shading guidance, [verification skill](../fixtures/skills/patch-and-verify/SKILL.md) and [evaluation rules](../AGENTS.md). Trace the original request, package entry point, actual rendering process and evidence by target. The evaluator reverted temporary local edits to the avatar, legacy board and external fragment check before recording the final result. The frozen game tree is unchanged.
+
+`corepack pnpm exec vitest run tests/integration/methodologies.test.ts packages/capabilities/src/capabilities.test.ts --pool=threads --poolOptions.threads.singleThread --testTimeout=60000 --hookTimeout=60000` passed 7/7. This verifies discovery, links and access controls. Whether future agents follow the new guidance remains untested.
+
+## M4.16–4.17 · release audit · 2027-01-02
+
+**Cumulative cost to this point in miner development was USD 69**, as reported by the user on 2027-01-02. This is a point-in-time total for the project. No invoice reconciliation or provider, role or tool breakdown was supplied.
+
+- The [role contracts](../packages/model-openai/src/role-templates.ts) now identify each submission and distinguish a pending assignment, an implementation defect, missing evidence and a publishable result. The live baseline repeatedly reported that Conversation lacked the Coordinator's planning tool. The revised prompts are evaluated separately from that baseline. See [the handoff matrix](../ROLE_PROMPTS.md#11-implemented-prompt-composition-and-role-handoffs).
+- A failed executor and its replacement shared one ID. The archived session accumulated 287 events while the current one showed six assignments and no token usage. Added unique replacement identities and recovery of duplicate records, with a [restart regression](../tests/integration/live-watch-push.test.ts). Earlier ambiguous events remain where they were recorded.
+- The real Electron session accepted a superseding Luna-only request while reviewing a previous wave. The agents removed the selector, alternate rendering paths and two packaged assets. An external run found three outdated assertions (26/29). Follow-up intake targeted the two affected test files and the earlier v5 fixture. The internal reviewer passed the movement and impact cases but reported a tile 40 timeout in the interaction fixture. Retain the internal PARTIAL independently of external checks.
+
+## M4.10–4.15 · follow-up on the same live project · 2027-01-02
+
+The additional game changes used the real Electron composer, Coordinator assignments, independent review and corrective prompts. The checks below include external verification of reviewed source. These observations do not change Agent Idea's internal verdict.
+
+| Area | Reproduction and observation |
+|---|---|
+| M4.12 · desktop | Rebuilt Vite entry 413.23 kB, 116.18 kB gzip. The deferred graph and 3D chunks still warn. [Desktop readability](../tests/e2e/desktop-readability.cjs) reproduced 1,760 px of content in a 281 px observer pane at 1024 px. Pane-aware wrapping removed measured overflow in nine layouts and three observer views. A rejected mixed submission kept both attachments and the draft. This run used a mocked bridge. |
+| M4.12 · game | The 390 px pressed flag label still wrapped when the page had zero horizontal overflow. [HUD check](../tests/e2e/miner-readability.cjs) now measures the text itself. Corrected CSS produced one line at 320, 340, 360 and 390 px. Checked progress and controls in WebGL and software. |
+| M4.13 · revisions | The ten-entry rolling notification list saturated. Comparing current generations and original source IDs now triggers scoped replanning. In the actual project a correction during review produced new assignments for exterior color and phone layout. The replacement remained open after the previous verdict. Added stale grant and interrupted-provider regressions. An injected ECONNRESET in one parallel assignment blocks that assignment and leaves its sibling eligible for independent review. |
+| M4.10 · planning | Eight bundled skills and twelve methodologies including character motion. Three planning skills passed package validation. Tests exercise read grants, revocation, linked examples and the [hypothetical reward traces](../fixtures/methodologies/game-content-planning/files/first-survey.json). Conversation read all three skills and the linked example through live tools. A planning-only question returned an optional first-clue hint versus a timed mission, with the hint preferred. Checklist count stayed at 20. No human trial or reward rollout. |
+| M4.13 · failure recovery | A scoped replan produced a material contract without assignments. The new coverage check detects omitted current targets. Another submission and a Vulkan Executor stalled. Closed the test window, confirmed the orphaned backend, terminated that child and reopened the same managed project with the revised build. Local SSE tests exercise inactivity, caller cancellation and premature EOF. [IPC disconnect](../tests/e2e/backend-disconnect.cjs) confirmed shutdown with a live timer. The underlying network cause was not established. |
+| M4.14 · lighting | The [material test](../tests/e2e/miner-materials.cjs) compiled the bundled direct-light helper. Normal-incidence roughness, metal and backlight gave RGBA 52/40/10/0. The original game failed with 0 changes in 5,157 opaque samples. The new shader changed 5,095 with the same silhouette. The new WebGL path sends clip and world positions, face normal, linear color and material parameters (15 floats per vertex, 180 bytes per triangle). This supersedes the M4.5 payload for WebGL. No FPS gain inferred. |
+| M4.11 · geometry | The first attempt visibly moved eight pieces and then discarded them at 1.7 s. [External test](../tests/e2e/miner-fragments.cjs) caught zero remaining triangles. A later independent review exposed penetration at a raised rim. The corrected solver samples the rim as well as the tile center. It uses conservative boxes at 90 Hz, so gaps between irregular surfaces are possible. The cutter closes recovered loops. Arbitrary open or nonmanifold character geometry is outside this test. |
+| M4.11 · model and timing | Corrected anchor drift visible at 56 CSS px after Follow and four zoom steps. Check the actual alpha pixels, rest pose, animation and retry in [miner-model](../tests/e2e/miner-model.cjs). Isolated mine seeding from Three.js IDs. Limiting long-frame correction to loaded WebGL Luna restored the existing 1,500 ms fallback win regression. The GLB and fragment simulation are specific to Luna. Mio and Canvas keep the procedural fallback. |
+
+### Independent measurements on the later build
+
+| Area | Observation |
+|---|---|
+| M4.15 · gait | The Tripo asset faces local +X. A quarter-turn correction increased the travel/foot-direction dot product from −0.31 to 0.9944. Sampling each ankle relative to the pelvis over 32 phases yielded 1.34963 tiles per cycle on both screen sizes. The independent Edge test found a 1 CSS px gap after Follow and four zooms. This measures alignment at rest. Stance slip and foot IK remain open. |
+| M4.15 · impact | Both motion modes cut the actual 5,427-triangle skin into 16 pieces. Exterior colors came from 4,008 sampled swatches. Red caps and brighter rims remained after sleep. All 81 picks stayed fixed. Retry and the earlier default cutter are separate checks. |
+| M4.14 · native | Ran `make -B check`, `make materials` and `make evidence` on WSL CPU llvmpipe with Khronos validation. Both material variants passed `spirv-val`. 2,880/2,880 face samples changed, protected markers passed, five bad inputs were rejected and the baseline bundle matched 11 checksums. No validation errors observed. This exercises the top-down offscreen board only. |
+| M4.2 · Windows | Launched the unsigned x64 EXE in the extracted Korean path with spaces, # and %. Edge opened a responsive game window and the launcher exited 0. A launcher-only copy reported missing index.html and exited 1. A later automation attempt did not locate the dialog. Offline game interaction is tested separately in Edge. |
+
+## M4.8–4.9 · live miner acceptance · 2027-01-02
+
+The [miner example](../examples/miner/README.md) is the current working source. The initial move, rules, camera, readability and shading fixes were direct maintenance. Subsequent artwork, game integration, native renderer and Luna movement came from Agent Idea's live Electron chat, in an isolated managed copy under **RESTRICTED**. Only reviewed paths were transferred. The former WSL home checkout and its Git metadata were retained in a separate backup. No old project was synced.
+
+### Evidence from the real application
+
+| Path | Observed effect |
+|---|---|
+| Conversation → Coordinator | Playwright drove Electron's project picker, composer and session view under WSL/Xvfb using the authorized OpenAIResponsesProvider. The initial request became “Checklist item” with a documents-only success. Linked the original message and revisions through intake, current targets and review. The same user flow subsequently produced actual game assets and source changes. |
+| Five live built-ins | `builtin.file_search` found workspace paths. `builtin.apply_patch` edited files. `builtin.web_search` returned 12 sources in the accessibility exercise. `builtin.code_interpreter` returned Python logs with contrast ratios 13.37353061 and 13.08303847. Three `builtin.image_generation` calls produced two 1024×1536 transparent portraits and a 1536×1024 backdrop. The Executor read skills and methodologies. Verified originals, fallback artwork and offline display. |
+| Two isolated built-ins | `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run tests/integration/live-tools-and-docs.test.ts` exercises `builtin.workspace_exec` with a sanitized environment and `builtin.qemu_emulator` on a disposable 1 MiB boot image with TCG, q35 and COM1 marker `IDEA-QEMU-OK`. Both are denied for restricted execution. Seven registered built-ins exercised in total. This does not cover every app feature or the full Live Golden Suite. |
+| Reviewer → Reporter | Corrected stale handoffs, no-op edits, missing and flat verdict handling, unsupported claims of completion and widget resets. After earlier deadline failures, the independent review passed the original art and gameplay fixture on both renderers and both viewports in 43,270 ms. Reporter retained INTERMEDIATE / PARTIAL for unverified native and package work. |
+| Mixed input | Tripo Studio generated an original character and applied a biped rig and walk clip. Selected `luna.glb` and `luna-v3.png` together in Electron. Conversation described the navy cape and gold star/crescent details. The GLB stayed local. Executor imported 217,500 bytes matching the [original SHA-256](../tests/e2e/miner-model.cjs) and integrated a textured skinned mesh. Initial capability discovery incorrectly said NOT_FOUND outside the Executor. Discovery now indicates role and eligibility separately. |
+| Independent native check | Agent Idea produced [Vulkan source and SPIR-V build](../examples/miner/native/vulkan/README.md). Outside the restricted session, `make -B check` and `make evidence` ran on WSL llvmpipe LLVM 20.1.2, CPU Vulkan 1.4 with validation 1.3.275. Two 240×192 readbacks changed cells 0, 1, 2 and 8. Four negative controls rejected, 11 checksums matched, no validation error. The interactive game uses a browser. Physical GPU, swapchain and interactive Vulkan remain unverified. |
+
+### Regression coverage
+
+- `live-tools-and-docs.test.ts` covers source linkage, grants, stop and revocation, model identity, withheld bytes, stale generations, altered blobs, idempotent imports and verdict handling. `desktop-transport.test.ts` reproduces two simultaneous requests with the same caller ID. These supplement INV-07/11/12.
+- The initial M4.8 suite with QEMU passed 99/99 across 20 files in 129.04 s after isolating it from a busy live run. An earlier concurrent run saw five worker/RPC failures. The renderer test preserves a running iframe across four unrelated snapshots and explicitly reloads it on request.
+- Initial GLB review caught too few frames under software rendering. After correcting timing, movement passed but a later tile 40 check failed. In Edge the close-up exposed a separate placement bug despite valid walk and idle samples. Three.js also changed a global RNG count. Track these separately from load success. See [decisions](DECISIONS.md) and [M4.9](../MILESTONES.md#m49--mixed-chat-attachments-and-moving-glb-character).
+
+## M4.1–4.6 baseline before live changes · 2027-01-01
+
+**UI first.** See [M4](../MILESTONES.md#m4--maintenance-and-miner), [decisions D-4.1–D-4.6](DECISIONS.md#m4--maintenance-and-the-miner) and the [game workflow](../examples/miner/README.md). The active game now lives in `examples/miner`. The older WSL home source and newer managed 3D revision were preserved separately. The old runtime registration was left unchanged. Do not sync it over the example.
+
+### Results
+
+| Scope | Command or procedure | Observed result |
+|---|---|---|
+| Workspace · WSL, Node 20.20.2, pnpm 10.6.5 | `corepack pnpm -r build` and `corepack pnpm -r typecheck` | Both passed for 9 workspaces. Repeated `corepack pnpm --filter @agent-idea/backend build` and `corepack pnpm --filter @agent-idea/backend typecheck` after the timeout change. Desktop TypeScript checks cover Electron, Vite builds Vue |
+| Deterministic suite | `corepack pnpm test` | **90/90 passed across 20 files** in 69.76 s, up from 84 baseline tests. An intermediate run exited 1 after 89 passing tests and a Vitest worker RPC timeout. Both `corepack pnpm exec vitest run --maxWorkers=3 --minWorkers=1` (113.84 s) and the final default run passed without increasing test timeouts |
+| M4.6 · production renderer, mock IPC | [node tests/e2e/desktop-readability.cjs](../tests/e2e/desktop-readability.cjs) with external Playwright and `UI_BROWSER_CHANNEL=msedge` | 9/9 layouts passed. Simple, Advanced and Deep at 1024×720 English dark, 1280×800 Korean light and 1440×900 Korean dark. No horizontal overflow in measured regions. Code text 13 px, contrast 15.51 to 1. Tested synthetic composing Enter, keyboard picker, sidebar, Stop and Resume |
+| M4.4 · Edge 159.0.4402.78 | Observe local asset requests and mounted canvases while switching Watch views | Initial chat requested neither visualization. 3D/chart canvases were 1/2 → 0/0 → 0/2 → 1/0 → 1/2 in combined, compact, graphs, 3D and combined views |
+| M4.2 · from `examples/miner` | `node --test` and `GO111MODULE=off GOPROXY=off GOTOOLCHAIN=local go test -v ./desktop` | 24/24 Node and 2/2 Go tests passed. Includes negative flag count, camera bounds at three difficulties, picking, terminal input and round cleanup |
+| M4.2 · ZIP | `python3 desktop/package.py` then `python3 desktop/package.py --check` | 783,309 bytes. AMD64 Windows GUI header and 8 runtime assets verified. Extracted into a Korean path containing spaces, # and %. Offline Edge played the extracted HTML using mouse, emulated touch and keyboard |
+| M4.3 · interactive checks | Bundle `ms-v9-2-preview.html` through ToolGateway. Check terminal state, browser errors and `#out` | Edge passed 1366×768 and 390×844 in WebGL and forced Canvas with reduced motion on Canvas. Both portraits, camera, flags, reveal, timer, loss, retry, win and restart exercised. The hidden Electron verifier separately passed the game and rejected explicit failure and a 2 s pending timeout. The ordinary sandboxed preview isolates nested frames. Use **Verify & Test** for automation |
+| M4.5 · catalog and shading | `tests/integration/methodologies.test.ts` and a WebGL shader smoke test | 3/3 tests passed with 10 built-ins. Linked [shader](../fixtures/methodologies/3d-game-shading/files/game-shading.glsl) compiled and rendered the expected RGBA pixel (255, 0, 255, 255) |
+
+### Performance and coverage
+
+- **M4.1** — For the same 32 MiB local binary in WSL, one warm-up then 15 calls to `inspectDeliverableAsset` gave median 17.71 ms before and 0.28 ms on the final build. The binary read fell to 2,048 bytes. This measures one warm local probe. Full-format validation and explicit image delivery still read complete inputs.
+- **M4.4** — The Vite entry fell from 2,134.77 to 409.34 kB minified, 643.35 to 114.73 kB gzip. The deferred 3D and graph chunks are 588.79 and 589.35 kB. Both still trigger Vite's size warning. Startup time and peak memory were not measured.
+- **M4.5** — Per-face lighting and buffer reuse changed the WebGL vertex payload from 120 to 84 bytes per triangle. No frame-rate claim.
+- **Invariants** — `multi-domain-verification.test.ts` (8 tests) exercises rejected grants and traversal, bounded reads and malformed archive evidence. `methodologies.test.ts` checks read-only roots and escapes. These supplement `INV-01/07/11`. `interactive-and-deliverable.test.ts` (7 tests) checks missing browser evidence, timeout selection, frame containment and asset errors for `INV-11/12`. The kernel matrix below remains applicable.
+- **Not run at this baseline** — Paid models and Electron project flow were exercised later. Native Windows installation and isolation gates, miner EXE startup and physical mobile devices were outside this baseline.
+
+## Historical verification before M4
+
+The following counts, paths, packages and live-run observations describe earlier revisions.
 
 - **Monorepo Build (`corepack pnpm -r build`):** All 9 workspace packages (`contracts`, `persistence`, `model-openai`, `workspace`, `capabilities`, `memory`, `runtime`, `backend`, `desktop`) build cleanly (including Vite bundle with `three` and `echarts`).
 - **Desktop Typecheck (`corepack pnpm --filter @agent-idea/desktop typecheck`):** Passed with zero errors.

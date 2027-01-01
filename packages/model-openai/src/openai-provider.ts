@@ -4,13 +4,16 @@ import type { ModelEvent, ModelProvider, ModelTurnRequest, ToolCallItem } from '
 export interface OpenAIProviderOptions {
   apiKey: string;
   baseURL?: string;
+  idleTimeoutMs?: number;
 }
 
 export class OpenAIResponsesProvider implements ModelProvider {
   public readonly kind = 'openai' as const;
   private readonly client: OpenAI;
+  private readonly idleTimeoutMs: number;
 
   constructor(options: OpenAIProviderOptions) {
+    this.idleTimeoutMs = options.idleTimeoutMs ?? 180_000;
     this.client = new OpenAI({
       apiKey: options.apiKey,
       baseURL: options.baseURL,
@@ -18,6 +21,9 @@ export class OpenAIResponsesProvider implements ModelProvider {
   }
 
   async *runTurn(request: ModelTurnRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
+    const idle = new AbortController();
+    const timer = setTimeout(() => idle.abort(), this.idleTimeoutMs);
+    timer.unref();
     try {
       const decodeToolName = new Map<string, string>();
       const encodeName = (name: string): string => {
@@ -65,15 +71,17 @@ export class OpenAIResponsesProvider implements ModelProvider {
           metadata: request.metadata,
           stream: true,
         },
-        { signal },
+        { signal: AbortSignal.any([signal, idle.signal]) },
       );
 
       let outputText = '';
       const completedToolCalls: ToolCallItem[] = [];
       const pendingCalls = new Map<string, { callId: string; name: string }>();
       let responseId = '';
+      let completed = false;
 
       for await (const ev of stream as AsyncIterable<Record<string, unknown>>) {
+        timer.refresh();
         const type = ev.type as string | undefined;
 
         if (type === 'response.created') {
@@ -124,7 +132,9 @@ export class OpenAIResponsesProvider implements ModelProvider {
             type: 'incomplete',
             reason: resp?.incomplete_details?.reason ?? 'incomplete',
           };
+          return;
         } else if (type === 'response.completed') {
+          completed = true;
           const resp = ev.response as {
             id?: string;
             usage?: {
@@ -142,6 +152,7 @@ export class OpenAIResponsesProvider implements ModelProvider {
               cachedTokens: resp.usage.input_tokens_details?.cached_tokens ?? 0,
             };
           }
+          break;
         } else if (type === 'response.failed' || type === 'error') {
           const errObj = (ev.error as { code?: string; message?: string }) ?? {};
           yield {
@@ -154,6 +165,11 @@ export class OpenAIResponsesProvider implements ModelProvider {
         }
       }
 
+      if (idle.signal.aborted || signal.aborted) throw new Error('Stream aborted');
+      if (!completed) {
+        yield { type: 'error', code: 'STREAM_INTERRUPTED', message: 'Response ended before completion', retryable: true };
+        return;
+      }
       yield {
         type: 'completed',
         responseId,
@@ -162,7 +178,11 @@ export class OpenAIResponsesProvider implements ModelProvider {
       };
     } catch (err) {
       const anyErr = err as { status?: number; code?: string; message?: string; name?: string };
-      if (anyErr.name === 'AbortError') {
+      if (idle.signal.aborted && !signal.aborted) {
+        yield { type: 'error', code: 'STREAM_IDLE_TIMEOUT', message: 'No response stream activity within the deadline', retryable: true };
+        return;
+      }
+      if (signal.aborted || anyErr.name === 'AbortError') {
         yield {
           type: 'error',
           code: 'ABORTED',
@@ -178,6 +198,8 @@ export class OpenAIResponsesProvider implements ModelProvider {
         message: anyErr.message ?? 'Unknown OpenAI provider error',
         retryable: status === 429 || (status !== undefined && status >= 500),
       };
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

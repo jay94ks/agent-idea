@@ -259,8 +259,9 @@ const visibleMilestones = computed(() => {
 
 <style scoped>
 .orch-inspector {
-  width: 348px;
-  min-width: 320px;
+  flex: 0 0 clamp(290px, 25vw, 360px);
+  min-width: 0;
+  overflow-wrap: anywhere;
   background: var(--surface);
   border-left: 1px solid var(--border-strong);
   padding: 14px 16px;
@@ -278,7 +279,7 @@ const visibleMilestones = computed(() => {
   padding-bottom: 10px;
 }
 .head-left { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.head-title { font-size: 14px; color: var(--ink); }
+.head-title { font-size: 16px; color: var(--ink); }
 .head-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .live-badge {
   display: inline-flex;
@@ -307,7 +308,7 @@ const visibleMilestones = computed(() => {
 }
 .progress-card-title { font-size: 12px; font-weight: 700; color: var(--ink); }
 .progress-row { display: flex; flex-direction: column; gap: 4px; }
-.progress-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-muted); }
+.progress-meta { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink-muted); }
 .progress-meta strong { color: var(--ink); font-variant-numeric: tabular-nums; }
 .progress-track { height: 7px; border-radius: 999px; background: var(--border); overflow: hidden; }
 .progress-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
@@ -315,7 +316,7 @@ const visibleMilestones = computed(() => {
 .fill-info { background: var(--info); }
 
 .inspector-section { display: flex; flex-direction: column; gap: 8px; }
-.inspector-label { font-size: 12px; font-weight: 700; color: var(--ink); letter-spacing: 0.01em; }
+.inspector-label { font-size: 14px; font-weight: 700; color: var(--ink); letter-spacing: 0.01em; }
 .label-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 
 .inspect-card {
@@ -332,7 +333,9 @@ const visibleMilestones = computed(() => {
 .inspect-card.tone-warn { border-left-color: var(--warn); }
 .inspect-card.tone-danger { border-left-color: var(--danger); }
 .inspect-card.tone-info { border-left-color: var(--info); }
-.inspect-card.tone-muted { border-left-color: var(--border-strong); opacity: 0.88; }
+.inspect-card.tone-muted { border-left-color: var(--border-strong); }
+.inspect-card-head > :first-child { min-width: 0; }
+.inspect-detail button { max-width: 100%; overflow-wrap: anywhere; }
 .live-session-card, .clickable-card { cursor: pointer; }
 .live-session-card:hover, .clickable-card:hover { border-color: var(--accent); background: var(--surface); }
 

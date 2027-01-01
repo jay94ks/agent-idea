@@ -187,8 +187,8 @@ async function openInDeep() {
 .status-dot.stopped { background: #dc2626; }
 .simple-progress-track { max-width: 920px; width: 100%; margin: 0 auto; height: 4px; border-radius: 999px; background: var(--surface-alt); overflow: hidden; }
 .simple-progress-fill { height: 100%; background: var(--accent); transition: width 0.25s ease; }
-.simple-chips { max-width: 920px; width: 100%; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 6px; }
-.chip-btn { font-size: 11px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-alt); color: var(--ink); cursor: pointer; }
+.simple-chips { max-width: 920px; width: 100%; max-height: 16vh; overflow-y: auto; padding: 5px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-btn { max-width: 100%; overflow-wrap: anywhere; font-size: 13px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-alt); color: var(--ink); cursor: pointer; }
 .chip-btn:hover { border-color: var(--accent); color: var(--accent); }
 .chip-checklist { background: var(--accent-soft); border-color: transparent; }
 .simple-chat-wrap { flex: 1; display: flex; justify-content: center; min-height: 0; min-width: 0; padding: 0 12px; }

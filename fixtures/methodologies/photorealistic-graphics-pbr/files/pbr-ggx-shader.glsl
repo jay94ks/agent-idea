@@ -1,15 +1,19 @@
-// Minimal energy-conserving Cook-Torrance GGX PBR direct light helper (GLSL)
+// Direct light in linear RGB. Use highp floats and normalized N, V and L.
+// The material supplies perceptual roughness r. Both lobes use alpha = r*r.
 const float PI = 3.14159265359;
 
 float D_GGX(float NoH, float roughness) {
-  float a = max(roughness, 0.04);
+  float r = clamp(roughness, 0.04, 1.0);
+  float a = r * r;
   float a2 = a * a;
-  float denom = (NoH * NoH) * (a2 - 1.0) + 1.0;
-  return a2 / max(PI * denom * denom, 1e-6);
+  float cos2 = NoH * NoH;
+  float denom = (1.0 - cos2) + cos2 * a2;
+  return a2 / (PI * denom * denom);
 }
 
 float V_SmithGGXCorrelated(float NoV, float NoL, float roughness) {
-  float a = max(roughness, 0.04);
+  float r = clamp(roughness, 0.04, 1.0);
+  float a = r * r;
   float a2 = a * a;
   float ggxV = NoL * sqrt(NoV * NoV * (1.0 - a2) + a2);
   float ggxL = NoV * sqrt(NoL * NoL * (1.0 - a2) + a2);
@@ -24,11 +28,13 @@ vec3 evalPbrDirectLight(
   vec3 N, vec3 V, vec3 L, vec3 radiance,
   vec3 baseColor, float metallic, float roughness
 ) {
-  vec3 H = normalize(V + L);
-  float NoV = max(dot(N, V), 1e-4);
-  float NoL = max(dot(N, L), 0.0);
-  float NoH = max(dot(N, H), 0.0);
-  float HoV = max(dot(H, V), 0.0);
+  float NoV = clamp(dot(N, V), 0.0, 1.0);
+  float NoL = clamp(dot(N, L), 0.0, 1.0);
+  vec3 sumVL = V + L;
+  if (NoV <= 0.0 || NoL <= 0.0 || dot(sumVL, sumVL) < 1e-8) return vec3(0.0);
+  vec3 H = normalize(sumVL);
+  float NoH = clamp(dot(N, H), 0.0, 1.0);
+  float HoV = clamp(dot(H, V), 0.0, 1.0);
 
   vec3 F0 = mix(vec3(0.04), baseColor, metallic);
   vec3 F = F_Schlick(HoV, F0);

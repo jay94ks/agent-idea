@@ -25,4 +25,5 @@ Use this methodology when designing expressive visual identity — cel/anime sha
 3. Layer surface personality: MatCap accents, stylized hair anisotropic ring, subtle screen-space halftone/paper grain, and expressive UI frames.
 
 ## Phase 4 — Verification & Pitfalls
+- Compare hard and softened ramps on a moving character using the `3d-game-shading` material exercise. Preserve the silhouette and visible clues at the smallest gameplay scale.
 - Common defects: harsh jagged flickering outlines at distance (missing width clamp or mip filtering), washed-out focal characters competing with overly busy backgrounds, and pure black (`#000000`) outlines instead of dark warm/cool ink hues.

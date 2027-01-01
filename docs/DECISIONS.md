@@ -99,3 +99,149 @@ Concrete implementation choices and tunable defaults recorded prior to implement
   - `cliChecks` pipe optional `stdin` through `ToolGateway.runCommandWithTelemetry` with clamped `timeoutMs` (`1000–60000 ms`) and capture non-zero exits cleanly for exit-code, stdout/stderr, JSONPath, and created-file assertions.
   - `serviceCheck` runs an ephemeral Node HTTP verification harness inside the sandbox (bringing up private loopback `lo` inside `linux-unshare -r -n`, binding an OS-assigned `127.0.0.1` port, passing config via `stdin` to avoid shell injection, zero host port exposure, and guaranteed child shutdown).
 - **Graceful Degradation:** Missing optional toolchains or QEMU binaries degrade cleanly to `UNAVAILABLE` (`WARN`) rather than crashing verification or fabricating `PASS` (`INV-12`).
+
+## M4 — Maintenance and the miner example
+
+### D-4.1-01 — Bounded verifier reads
+
+Keep binary reads behind the same workspace and fence checks as text reads. Use actual bounded reads for large previews (2 KiB header for files over 2 MiB, at most 200,000 UTF-16 units displayed) and artifact probes (2 MiB). Reuse the bytes for small text, image and ZIP checks. Retain whole-document validation for JSON and XML. Refuse ZIP inspection above 64 MiB or with a missing or incomplete central directory. A prefix cannot prove an archive valid. Measure bytes read on a fixed local file and test the limits without wall-clock thresholds.
+
+### D-4.2-01 — Resume miner in this repository
+
+Use `examples/miner` as the working tree for Starlight Minesweeper. Preserve the source and the later managed 3D revision before moving. Keep the example independent of pnpm workspaces, use a local CommonJS boundary for its existing Node tests and exclude generated packages and runtime data from Git. Use the production skin definitions and HTML references to verify the offline asset list. Never import prior session state into tests.
+
+### D-4.3-01 — Offline preview acceptance
+
+Bundle directly referenced local HTML frames as escaped `srcdoc` with their existing attributes and sandbox restrictions. Limit expansion to one level and four frames, report unresolved local dependencies, and never grant additional file or network access. Exercise the real game entry at desktop and mobile sizes. An initial page load alone does not establish the result of an asynchronous interaction test.
+
+Fixtures may set `data-agent-verify="pending"` on the document element and finish with `pass` or `fail`. Electron waits within the existing host timeout. A missing terminal result after opting in, a failure or a timeout fails verification. A pass still requires normal browser checks and requested assertions.
+
+The WSL software GPU run took 18.8 s. Default only opted-in pages to the existing 30 s browser ceiling. Keep 12 s for ordinary pages and honor shorter requests. Allow the private host RPC 35 s for browser verification including window creation and result transfer. Missing browser support yields `UNAVAILABLE` and a warning for opted-in pages.
+
+### D-4.4-01 — Active Watch loading
+
+Load the topology and graph components on demand with Vue async components. Register only the graph, line, bar, tooltip, legend, grid and Canvas modules used by Active Watch. Keep the existing default view and compare the production Vite entry and deferred chunks separately. Test mounting and switching modes before claiming a UI improvement.
+
+### D-4.5-01 — Game shading methodology and example
+
+Ship `3d-game-shading` as a read-only methodology package with local links and a GLSL ES helper. Keep its full text out of role prompts. In miner the directional light and normal are constant across a triangle. Compute one palette band per face before rasterization, retain the existing display palette, and send clip position and shaded color to WebGL. The Canvas path uses the same band. Smooth materials still need interpolated normals for per-fragment lighting.
+
+### D-4.6-01 — UI readability is the first acceptance gate
+
+Prioritize usable workspace height, legible conversation and code, keyboard access, visible execution mode and direct Stop/Resume. Consolidate repeated tab actions in one keyboard-accessible picker. Keep long paths available via titles. Use 15 px conversation text, 13 px code and controls, 12 px secondary labels and explicit foreground/background pairs in both themes. Check Korean and English with a narrow window and long content. For miner check clue size, flag contrast, focus and retry placement at both target sizes. Keep the hidden verification window rendering frames while an opted-in asynchronous test runs, within its timeout.
+
+Size Watch cards by pane width. Fit the unzoomed game board using the projected bounds of the slabs with a 12 CSS pixel inset at normal sizes. Explicit zoom and follow may crop the board. Keep the full bytes of explicitly referenced images in HTML bundles. The 2 MiB probe cap applies only to inspection, not asset delivery.
+
+### D-4.8-01 — Exercise Agent Idea through miner
+
+Use Agent Idea's actual Electron chat, supervised backend and managed copy for miner changes. Follow [role grants](../IMPLEMENTATION.md#84-role-grants). Conversation captures goals. Coordinator plans. Only assigned executors may create assets. Reviewer inspects evidence independently. Reporter distinguishes code, assets, builds, renderer output and source delivery. Verify changes in the managed copy before applying reviewed paths. Keep existing runtime budgets and stop controls. The current authorization covers live miner work and image generation without an additional attempt count. It does not authorize unrelated live suites.
+
+Replace the retired image model using the [deprecation list](https://developers.openai.com/api/docs/deprecations) and [Images API guide](https://developers.openai.com/api/docs/guides/image-generation). Request PNG from `gpt-image-2.5-sunburst`. Accept base64 PNG bytes with dimensions and an end chunk, never an unverified URL. Reject empty responses, existing targets and revoked dispatches. Provide an explicit output path in the tool schema. Keep the existing WebGL and Canvas entry working while testing native Vulkan separately.
+
+### D-4.8-02 — Preserve source intent across the five sessions
+
+The first miner run reduced `{originalMessage, context}` to “Checklist item”. The resulting review covered documents only. Bind new live checklists and revisions to the actual chat message ID. Use its text as evidence for planning and review, independent of mutable specification documents. Never use a model echo to authorize an action. Block final publication on incomplete or obsolete targets. For explicit implementation work also require evidence of a successful workspace operation. Treat standalone image creation as an edit. A successful write is necessary evidence in this case and still requires independent review. Keep the original failure in the ledger.
+
+### D-4.8-03 — Make long live runs readable
+
+Open chat at the latest message. Follow updates while the reader is near the bottom, preserve their position while they read earlier messages and provide a keyboard-accessible jump to the latest message. Show failed and running tool steps distinctly, including the count of failures on a collapsed step list. Keep the review verdict separate from tool success. Check the built renderer against a mixed-status fixture in both locales.
+
+### D-4.8-04 — Test the seven registered features and close authority gaps
+
+Drive enabled features through the miner UI where the role permits it. Test command execution and emulation separately with disposable, explicitly trusted fixtures. Never grant host execution to miner. Keep the live result, local fixture, denied path and untested cases distinct. Check invocation against the current role and project switches. Require provider tool-call evidence before recording search or Python execution. Keep provider error bodies private.
+
+The second review ran out of tool rounds. Reserve the last existing review round for a structured verdict. An absent verdict cannot pass. Reporter submissions must never complete checklists or milestones. Reject a final success unless the controller has already completed every target. Check actual changes independently of tool invocation.
+
+Include dynamic artwork up to 8 MiB per file within the prior aggregate scan allowance of 30 × 512,000 bytes. Resolve local CSS image references against the sheet path. Avoid copying a parent's unused dynamic image map into a child-only preview wrapper. Keep unavailable images observable.
+
+### D-4.8-05 — Discover the current tool contract
+
+In miner, Executors tried both `deliverable.verify` and `deliverable:verify` and received six lookup failures marked “Described capability”. Resolve canonical tool descriptions from the same role profile used for dispatch. Expose the real browser assertion fields. Keep discovery separate from grants and reject calls absent from the current turn's tools. Avoid asking an executor to make incidental source edits on a verification-only milestone. Distinguish a successful command from an actual source delta.
+
+### D-4.8-06 — Keep corrective evidence current
+
+The second executor attempt ran Python and verified the game, but a previous auto-generated handoff still said the calculation was missing. Allocate a distinct reference per attempt and retain the latest steps for the fallback. Keep the active reference on the milestone. Send only current handoffs as report inputs. A fresh rerun of the expanded two-renderer, two-viewport fixture reached the host's fixed 30 s deadline twice. Keep the 30 s default, accept explicit requests up to 90 s for pending fixtures, retain the 30 s ordinary ceiling and align the IPC deadline with the requested time plus transfer overhead. A timeout is still a failure.
+
+### D-4.8-07 — Preserve interactive preview state across telemetry updates
+
+An open game card repeatedly displayed “Bundling preview” as the live pipeline pushed new copies of the same messages. Observe the project, widget identity, kind and entry path as individual values. Preserve the sandbox and game state during unrelated pushes. Refresh on explicit reload or a target change and discard stale asynchronous results. Display verification badges only for matching evidence. Use an IPC counter and a stateful iframe in the renderer regression.
+
+### D-4.9 — Deliver a selected GLB through the same chat as a visual reference
+
+Use a bounded file picker batch (8 files, 16 MiB per batch). Show the transmission policy before sending. Store the original bytes in a project-specific immutable store and link each manifest to a unique source message before intake. Retain hashes, decoded sizes, MIME and scope in history. Only reference images and supported documents may enter the Conversation provider as content. A GLB is opaque local data. Check its container header, avoid model interpretation and expose only its manifest to planning. Reject invalid batches rather than silently dropping an attachment. Folder intake and large-file streaming remain separate §9.1 work.
+
+Offer `attachments.import_model` only for an Executor assigned a current checklist linked to the input. Recheck project, source, generation, stop state and hash. Write through ToolGateway with create-only semantics under assets, accepting exact retries. For file-based web delivery, optionally generate an offline base64 script from the same bytes. Keep both out of model text reads. Preserve originals across restarts. Test dispatch with denied roles, changed bytes, stale scopes and an offline browser. Require the game to use the attached asset and movement, not merely display the name of a file.
+
+Tripo export uses meshopt compression. Build an opt-in classic script from the desktop's pinned Three.js, GLTFLoader and MeshoptDecoder at build time. Preserve the MIT notices. Restrict loader dependencies to embedded resources. Ship it only with explicit offline model imports. The game Executor owns projection, animation state, controls, fallbacks and verification.
+
+### D-4.9-02 — Discovery and concurrent replies
+
+The first mixed live message succeeded but Conversation described the Executor importer as missing. Publish a role-qualified description for discovery, keep invocation assignment-bound and recheck at dispatch. A separate renderer IPC request reported “reply was never sent”. The supervisor indexed pending callbacks by caller IDs based on milliseconds. Two same-ID requests can orphan the first promise. Allocate a private transport ID for each request and restore the caller's ID on response. Exercise the collision independently. The live error alone cannot identify the abandoned request.
+
+### D-4.9-03 — Make remaining Executor rounds visible
+
+One Executor wrote a temporary rig probe after extensive discovery and ran out of tool rounds. Its status and memory still claimed a submitted handoff and completion. Signal the halfway point and last two rounds, retain the existing bound and provide the assigned evidence again on a nudge. Distinguish a generated evidence summary from an Executor-authored handoff, and record an attempt pending review. Keep role document writes in ToolGateway. A probe alone cannot prove the acceptance criteria. Include a regression for a close-up where the model was animated correctly but the nearest rendered pixel missed its tile anchor by 56 CSS pixels.
+
+### D-4.10 — Plan game content with existing roles
+
+Add three small runtime skills for the design brief, balance and playtest, plus one linked methodology and an explicitly hypothetical example. Reuse the existing Conversation, Coordinator, Executor, Reviewer and Reporter roles. A planning-only request does not authorize changing gameplay. Treat modeled outcomes, scripted observations and human feedback separately. Recheck enabled skills at read time and reject another project's package even when the caller knows its ID.
+
+### D-4.11 — Verify stylized destruction and character readability
+
+Ask Agent Idea to split actual posed triangles, cap the two cut faces with a visible interior material and draw the pieces using the same board projection. Keep the board intact. The updated request retains settled pieces until restart. Only transient sparks expire. Test cut topology separately from gravity, rotation, inter-piece support, sleep, accessibility and reset. Preserve the user-selected GLB. Compare character highlights and silhouette against clue visibility at phone and desktop scales. A particle overlay or changing a HUD label cannot establish geometry slicing.
+
+### D-4.12 — Narrow observer and long text
+
+At 1024 px, a 281 px observer detail pane had 1760 px of horizontal content. Let the actual pane width control stacking. Wrap IDs, translated labels and paths at available break points. Keep preformatted code independently scrollable. Cap the height of the attachment list so the editor and submit button stay accessible.
+
+### D-4.13 — Keep changed requests distinct from older waves
+
+The pile-up requirement arrived during Executor work. Counting a rolling ten-entry notice list misses updates once full. Compare source checklist generations directly, including new items and cancellations, and regenerate assignment and review context from the linked user messages. Revalidate milestone generation and state before dispatch, handoff, review and closure. A late result cannot mark a replacement as done. Keep unrelated planning questions from automatically relaunching old work.
+
+### D-4.13-02 — Preserve independent handoffs after a provider failure
+
+A live Executor received ECONNRESET. The wave returned before review, leaving successful siblings waiting for a restart. Block only the affected current assignment with a provider failure marker. Do not synthesize a Reviewer verdict or replay the failed call. Review independent handoffs and tell the Reporter about missing ones. Consume revisions during replanning and coalesce new intake arriving during final reporting into one subsequent run. A project stop takes precedence.
+
+### D-4.14 — Compare physical and stylized materials across two GPU APIs
+
+Ask Agent Idea to adapt its existing metallic-roughness methodology in both production WebGL and the native offscreen Vulkan target. Require a comparison with the smooth direct-light response, common material parameters, protected game cues and executed draws. Preserve the original Vulkan reference images as an independent test. Compare the same material inputs instead of requiring two different board projections to match pixel for pixel. Keep browser fallback, CPU Vulkan and hardware verification separate. Do not label direct lighting alone photorealism.
+
+### D-4.13-03 — Check plan coverage after a revision
+
+When four material tasks arrived mid-review, the Coordinator used the replan turn to write a lighting contract. The scheduler retried an older milestone and left the new tasks unassigned. Compare changed checklist IDs and generations against live milestones after replanning. Offer one bounded corrective turn only for uncovered current work. Ignore removed and completed targets. The current fracture request supersedes the larger count and targets roughly sixteen real pieces in the deployed character.
+
+### D-4.15 — Character lifecycle and current art direction
+
+Bundle character production and animation guidance with linked motion and loss checks. Separate model-space locomotion, gameplay movement and screen-space evidence. The active request targets approximately 16 Luna fragments, red interiors, retained exterior colors, fixed tiles and persistent stacks. Preserve the eight-way primitive test and evaluate the actual skinned character independently. Treat planted-foot slip and final projected foot alignment as different measurements.
+
+### D-4.13-04 — Detect interrupted Responses streams
+
+A chat submission and a parallel Executor remained pending for several minutes without an observed tool call. The exact cause is unknown. Use a 180 s inactivity deadline for role requests, refreshed on each provider event. Preserve caller cancellation. Refuse to execute buffered calls on a partial stream or a clean EOF without a completed event. This is separate from image-tool and browser verification timeouts. Never blindly retry a tool that may already have taken effect.
+
+### D-4.13-05 — Quit when the supervising IPC channel closes
+
+During the interrupted live run, quitting Electron left a backend process alive under the WSL relay. Use the same synchronous shutdown and journal flush on parent disconnect and SIGTERM. Guard late replies on the closed channel. Check this with a forked backend, a referenced timer and disposable data.
+
+### D-4.13-06 — Distinguish evidence gaps from missing implementation
+
+After the first material review all browser fixtures passed, but the restricted Reviewer lacked independent native execution. A corrective Executor still received an instruction to write code. Reuse the existing source-change requirement and generation-specific edit evidence for both the assignment and its tool-round reminder. Require a patch when implementation is missing. For evidence-only work, inspect the current result first and patch only a demonstrated defect within scope. Preserve the independent verdict, budget, ownership checks and source-change gate.
+
+### D-4.13-07 — Separate executor slot and session identity after failure
+
+In the live session list, a replacement executor displayed only assignments and zero input tokens. Its tools and usage had been attributed to an archived executor with the same ID. Keep the first ID stable. When an executor is replaced, assign a fresh ID and retain its slot key for warm reuse. Recover duplicate IDs in persisted insertion order, preserving earlier IDs, event logs and accounting as recorded. Avoid reconstructing historical activity from ambiguous IDs. Do not preload archived turns into the replacement.
+
+### D-4.16 — Retire the second playable character
+
+The latest request replaces earlier companion switching criteria. Use Luna alone. Remove the selector, alternate assets, code paths and archive entries. Keep the original Luna model, animated and reduced-motion states, illustration, SVG and procedural fallbacks. Exercise the single-character UI and offline package, including missing portrait and disabled WebGL. Retain the earlier evidence as a historical record.
+
+### D-4.17 — Review role prompts against actual session behavior
+
+The miner trace exposed three recurring problems. Conversation described the Coordinator's tool as missing after successful intake. A replan produced a document without assigning work. Reviewers had to separate verified behavior from static checks and outside observations. Give each role an explicit next action, receipt and stopping condition. Keep generation checks, tool authorization and verdict gates in code. Test the intermediate submissions as well as the published answer, following [OpenAI's evaluation guidance](https://developers.openai.com/api/docs/guides/agent-evals).
+
+Following the [guardrails guidance](https://developers.openai.com/api/docs/guides/agents/guardrails-approvals), reserve trusted instructions for application-controlled policy. Serialize project text, catalogs and contextual records as data at user priority. Preserve the ordered, reusable reference block ahead of changing turns and include it in the prefix fingerprint. See [prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching). A matching local fingerprint does not measure a provider cache hit. The live test uses the provider and tool results separately.
+
+### D-4.18 — Preserve the evaluated artifact and trace each target
+
+Miner measures Agent Idea's ability to deliver a game through conversation. Freeze the submitted example at audit time. The evaluator may inspect it, build it, exercise it and retain independent evidence outside its sources. Record any missing implementation. A correction requires a new Agent Idea submission and a separate result. Do not patch the specimen to improve its score.
+
+Trace the user's intended deliverable, the task actually sent to Agent Idea and the artifact it returned separately. In this run the evaluator requested a WSL offscreen step and later restricted work to its material comparison. The clarified product requirement is a separate playable C++ Vulkan renderer. Preserve the offscreen result and mark the product requirement failed. Record the observed fallback separately from any explanation inferred from a screenshot. See the [audit](IMPLEMENTATION_STATUS.md#m418--miner-delivery-audit--2027-01-02).

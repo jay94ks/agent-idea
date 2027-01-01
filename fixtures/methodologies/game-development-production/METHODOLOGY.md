@@ -10,6 +10,8 @@ recommendedRoles: [coordinator, executor, reviewer]
 
 Use this methodology for 2D/3D games, interactive puzzles, simulations, and playable web/desktop prototypes.
 
+For a new mission or progression proposal, start with the built-in `game-content-planning` methodology. Keep unresolved balance changes out of a rendering task. For a character that fractures, use the character cut-surface study under `3d-game-shading` and allocate separate acceptance checks for geometry, physics, settled state and retry.
+
 ## Phase 1 — Analysis & Core Loop
 1. Define the **30-second core loop**: input → state change → immediate feedback → reward/risk decision.
 2. Specify win/loss/restart invariants, difficulty tuning knobs, and target frame budget (e.g., 60 FPS = 16.67 ms/frame).
@@ -25,7 +27,17 @@ Use this methodology for 2D/3D games, interactive puzzles, simulations, and play
 1. Build the **graybox playable loop** first (no fancy assets) and verify rules with headless unit tests.
 2. Integrate input buffering, state transitions (`title` → `playing` → `paused` → `won`/`lost`), and clean reset with zero leaked timers/listeners.
 3. Layer visual polish, portraits/sprites, sound cues, and responsive layout.
+4. For 3D games, use the built-in `3d-game-shading` methodology to test material readability under camera motion and on the lowest supported renderer.
+5. For playable characters, use `methodology.game-character-motion` to plan scale, rig, walk timing, contact, pose capture and restart across renderers.
 
 ## Phase 4 — Verification & Pitfalls
 - Test edge cases: tiny maps, instant-win first moves, rapid double-clicks, zero-delta/huge-delta frames (tab switching), and restart state leakage.
 - Use `deliverable.verify` to assert canvas/board presence, zero console errors, and readable layout in sandboxed Chromium.
+
+## Integration checkpoints
+
+1. Agree on asset paths, state format and minimum viewport before assigning work. Let gameplay, art and native rendering progress independently. Schedule integration as soon as the required files exist. Keep packaging and platform checks visible if a host tool is unavailable.
+2. Verify a fixed seed from ready through play, loss, retry, win and restart. Include a touch-sized viewport, keyboard focus, a wide board, long localized counters and reduced motion. Check visibility before scrolling.
+3. Compare a direct launch, bundled preview and extracted distribution. Check the selected character's decoded dimensions. For a single-character game verify identity after loss, retry and victory. Test switching only when requested. Withhold one resource in a disposable copy and confirm the visible fallback.
+4. Give each playable target a separate acceptance row. Record the binary, renderer, actual device, input and resulting frames. For native Vulkan use the presentation checks in `3d-renderer-architecture`. For WebGL and Canvas compare picking, hints, flags, focus and character effects. Keep offline image tests separate from gameplay.
+5. At review, compare the original request with the brief that reached each role. If a prototype became the only assigned output, record the missing game integration explicitly. Preserve the candidate and report the gap to the Coordinator.

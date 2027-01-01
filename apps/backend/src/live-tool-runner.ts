@@ -1,8 +1,10 @@
-import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative } from 'node:path';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { basename, join, relative } from 'node:path';
+import { importModel } from './chat-attachments.js';
 import type { CapabilityRegistry, MethodologyManager, SkillManager } from '@agent-idea/capabilities';
+import { CODEX_BUILTIN_FEATURES } from '@agent-idea/capabilities';
 import type { Clock, Role } from '@agent-idea/contracts';
-import type { ToolCallItem } from '@agent-idea/model-openai';
+import { getCanonicalToolProfile, type ToolCallItem } from '@agent-idea/model-openai';
 import type { ProjectRuntime } from '@agent-idea/runtime';
 import {
   type ExecutionMode,
@@ -22,6 +24,7 @@ import {
   type ServiceVerifyCheck,
   type VerificationProfileKind,
   discoverDeliverables,
+  inspectBinaryFormat,
   normalizeInteractiveWidget,
   verifyDeliverable,
 } from './deliverable-verifier.js';
@@ -43,6 +46,12 @@ export interface LiveToolRunnerContext {
   sandboxAllowNetwork?: boolean;
   sandboxRootDir?: string;
   openAiApiKey?: string;
+  builtinAllowed?: (id: string) => boolean;
+  offeredTools?: ReadonlySet<string>;
+  intakeSource?: { id: string; text: string };
+  readAssignedModel?: (id: string) => Buffer;
+  skillAllowed?: (id: string) => boolean;
+  assignmentCurrent?: () => boolean;
   runtime: ProjectRuntime;
   registry: CapabilityRegistry;
   skillManager: SkillManager;
@@ -76,6 +85,12 @@ export interface LiveToolCallResult {
   ok: boolean;
   output: string;
   summary: string;
+  sourceChanged?: boolean;
+}
+
+function isProjectFile(root: string, path: string) {
+  const rel = relative(root, assertPathWithinRoot(root, path)).replace(/\\/g, '/');
+  return !/(^|\/)(?:\.git|\.agent-idea)(?:\/|$)/i.test(rel);
 }
 
 function normalizeDocRelPath(docRef: string): string {
@@ -128,61 +143,69 @@ export async function executeLiveToolCall(
     ...readGrant,
     writable: true,
   };
+  const readForModel = (path: string) => {
+    const file = realpathSync(assertPathWithinRoot(ctx.workspaceRoot, path));
+    if (/\.glb(?:\.js)?$|[\\/]agent-glb\.js$/i.test(file)) throw new Error('LOCAL_MODEL_ASSET');
+    return gw.readWorkspaceFile(readGrant, path);
+  };
 
   try {
-    if (call.name === 'capabilities.list') {
-      const filter = typeof args.filter === 'string' ? args.filter.trim().toLowerCase() : '';
-      const all = ctx.registry.list(ctx.projectId);
-      const tokens = filter
-        ? filter.split(/[\s,;|/]+/).map((t) => t.replace(/[^a-z0-9_.:-]/g, '')).filter((t) => t.length >= 2)
-        : [];
-      const list = tokens.length === 0
-        ? all
-        : all.filter((c) => {
-            const hay = `${c.id} ${c.name} ${c.description} ${c.kind}`.toLowerCase();
-            return tokens.some((tok) => hay.includes(tok));
-          });
-      return {
-        ok: true,
-        output: JSON.stringify(
-          list.length > 0 || tokens.length === 0
-            ? list
-            : { matches: [], filter, availableIds: all.map((c) => c.id) },
-        ),
-        summary: `Listed ${list.length} capabilities`,
-      };
+    if (ctx.assignmentCurrent?.() === false) throw new Error('STALE_ASSIGNMENT');
+    if (ctx.offeredTools && !ctx.offeredTools.has(call.name)) throw new Error('TOOL_NOT_OFFERED');
+    if (call.name.startsWith('builtin.')) {
+      const spec = CODEX_BUILTIN_FEATURES.find(f => call.name === 'builtin.' + f.featureKey);
+      if (!spec || !spec.recommendedRoles.includes(ctx.role) ||
+          !(ctx.builtinAllowed?.(spec.id) ?? (spec.effects !== 'external' && spec.defaultEnabled))) {
+        throw new Error('BUILTIN_DENIED');
+      }
+      const state = ctx.runtime.getState();
+      if (state.stoppedScopes.includes('*') || state.stoppedScopes.includes(ctx.sessionId)) {
+        throw new Error('BUILTIN_STOPPED');
+      }
     }
-
-    if (call.name === 'capabilities.search') {
-      const q = String(args.query ?? '').trim().toLowerCase();
-      const all = ctx.registry.list(ctx.projectId);
-      const tokens = q
-        .split(/[\s,;|/]+/)
-        .map((t) => t.replace(/[^a-z0-9_.:-]/g, ''))
-        .filter((t) => t.length >= 2);
-      const matches = tokens.length === 0
-        ? all
-        : all.filter((c) => {
-            const hay = `${c.id} ${c.name} ${c.description} ${c.kind}`.toLowerCase();
-            return tokens.some((tok) => hay.includes(tok));
-          });
-      return {
-        ok: true,
-        output: JSON.stringify(
-          matches.length > 0 || tokens.length === 0
-            ? matches
-            : { matches: [], query: q, availableIds: all.map((c) => c.id) },
-        ),
-        summary: `Found ${matches.length} capabilities for "${q}"`,
+    if (['capabilities.list', 'capabilities.search', 'capabilities.describe'].includes(call.name)) {
+      const importTool = getCanonicalToolProfile('executor').tools.find(t => t.name === 'attachments.import_model')!;
+      const importer = {
+        id: importTool.name, name: importTool.name, kind: 'tool', description: importTool.description,
+        role: 'executor', requires: 'A current assignment linked to a user-selected GLB',
+        callable: ctx.role === 'executor' && !!ctx.readAssignedModel &&
+          (!ctx.offeredTools || ctx.offeredTools.has(importTool.name)),
       };
-    }
-
-    if (call.name === 'capabilities.describe') {
-      const desc = ctx.registry.describe(String(args.id ?? ''), ctx.projectId);
+      if (call.name !== 'capabilities.describe') {
+        const listing = call.name === 'capabilities.list';
+        const query = String((listing ? args.filter : args.query) ?? '').trim().toLowerCase();
+        const all = [...ctx.registry.list(ctx.projectId), importer];
+        const tokens = query.split(/[\s,;|/]+/).map(t => t.replace(/[^a-z0-9_.:-]/g, '')).filter(t => t.length >= 2);
+        const matches = !tokens.length ? all : all.filter(c => {
+          const hay = [c.id, c.name, c.description, c.kind].join(' ').toLowerCase();
+          return tokens.some(tok => hay.includes(tok));
+        });
+        return {
+          ok: true,
+          output: JSON.stringify(matches.length || !tokens.length ? matches :
+            { matches: [], [listing ? 'filter' : 'query']: query, availableIds: all.map(c => c.id) }),
+          summary: (listing ? 'Listed ' : 'Found ') + matches.length + ' capabilities',
+        };
+      }
+      const id = String(args.id ?? '').trim();
+      if (id.replace(':', '.') === importer.id) {
+        return { ok: true, output: JSON.stringify({ ...importer, inputSchema: importTool.parameters }),
+          summary: 'Described assigned Executor GLB import' };
+      }
+      const canonical = id.replace(':', '.');
+      const desc = ctx.registry.describe(id.replace(/^builtin\./, 'builtin:'), ctx.projectId);
+      const tool = getCanonicalToolProfile(ctx.role).tools.find(t => t.name === canonical);
+      if (!desc && tool && (!ctx.offeredTools || ctx.offeredTools.has(tool.name))) {
+        return {
+          ok: true,
+          output: JSON.stringify({ id: tool.name, name: tool.name, description: tool.description, inputSchema: tool.parameters }),
+          summary: `Described role tool ${tool.name}`,
+        };
+      }
       return {
         ok: Boolean(desc),
         output: JSON.stringify(desc ?? { error: 'NOT_FOUND' }),
-        summary: `Described capability ${String(args.id ?? '')}`,
+        summary: desc ? `Described capability ${id}` : `Capability not found: ${id}`,
       };
     }
 
@@ -190,9 +213,8 @@ export async function executeLiveToolCall(
       const skillId = String(args.skillId ?? '');
       const relPath = typeof args.relPath === 'string' && args.relPath.trim() ? args.relPath.trim() : 'SKILL.md';
       const pkg = ctx.skillManager.listSkills(ctx.projectId).find((s) => s.id === skillId);
-      const content = pkg
-        ? gw.readSkillFile(readGrant, pkg.rootDir, relPath)
-        : ctx.skillManager.readSkillDocument(skillId, relPath);
+      if (!pkg || ctx.skillAllowed?.(skillId) === false) throw new Error('SKILL_DISABLED_OR_NOT_FOUND');
+      const content = gw.readSkillFile(readGrant, pkg.rootDir, relPath);
       return { ok: true, output: content, summary: `Read skill ${skillId} (${relPath})` };
     }
 
@@ -266,6 +288,7 @@ export async function executeLiveToolCall(
     }
 
     if (call.name === 'intake.propose') {
+      if (ctx.role !== 'conversation') throw new Error('INTAKE_REQUIRES_CONVERSATION');
       const proposal = (args.proposal ?? {}) as Record<string, unknown>;
       const rawClauses = Array.isArray(proposal.clauses)
         ? proposal.clauses
@@ -283,9 +306,14 @@ export async function executeLiveToolCall(
         idx: number,
         existingId?: string,
         action?: string,
+        activity?: unknown,
       ) => {
         const existing = existingId ? ctx.runtime.getState().checklists[existingId] : undefined;
         const normalizedAction = (action ?? '').toUpperCase();
+        const source = ctx.intakeSource;
+        if (!subj && !existing) throw new Error('INTAKE_SUBJECT_REQUIRED');
+        const requiresSourceChange = activity === 'IMPLEMENT' || existing?.requiresSourceChange === true ||
+          (activity == null && !!source && typeof proposal.originalMessage === 'string' && !rawClauses);
         if (
           existing &&
           (normalizedAction === 'CANCEL' || normalizedAction === 'SUPERSEDE' || normalizedAction === 'ARCHIVE')
@@ -324,7 +352,7 @@ export async function executeLiveToolCall(
               state: nextState,
             },
           );
-          if (subj && subj !== existing.subject) {
+          if (source || (subj && subj !== existing.subject) || requiresSourceChange !== existing.requiresSourceChange) {
             await ctx.runtime.commitDurableMutation(
               `subj-${existing.id}-g${nextGen}-${ctx.clock.now()}`,
               existing.id,
@@ -333,7 +361,9 @@ export async function executeLiveToolCall(
               {
                 checklist: {
                   ...existing,
-                  subject: subj,
+                  subject: subj || existing.subject,
+                  reasonId: source?.id ?? existing.reasonId,
+                  requiresSourceChange,
                   generation: nextGen,
                   state: nextState,
                 },
@@ -350,7 +380,8 @@ export async function executeLiveToolCall(
           checklist: {
             id: chkId,
             subject: subj,
-            reasonId: `prompt-${ctx.clock.now()}`,
+            reasonId: source?.id ?? `prompt-${ctx.clock.now()}`,
+            requiresSourceChange,
             generation: 1,
             state: 'NEW',
             activeDocumentRef: docRef,
@@ -360,7 +391,7 @@ export async function executeLiveToolCall(
           gw.writeRuntimeDocument(
             writeGrant,
             docRef,
-            `# Checklist ${chkId}\n\n- **Subject:** ${subj}\n- **State:** NEW\n- **Generation:** 1\n\n## Intake Notes\nAutomatically registered by Front Desk intake.\n`,
+            `# Checklist ${chkId}\n\n- **Subject:** ${subj}\n- **State:** NEW\n- **Generation:** 1\n\n## Intake Notes\n${source?.text ?? subj}\n`,
           );
         } catch {
           // Non-fatal if workspace root is not yet writable
@@ -387,7 +418,7 @@ export async function executeLiveToolCall(
             if (sub) return sub;
           }
         }
-        return isRevision ? '' : 'Checklist item';
+        return isRevision ? '' : (ctx.intakeSource?.text ?? '').trim().split('\n')[0]!.slice(0, 120);
       };
 
       if (rawClauses && rawClauses.length > 0) {
@@ -405,13 +436,13 @@ export async function executeLiveToolCall(
                     : undefined;
           const action = typeof item.action === 'string' ? item.action.toUpperCase() : undefined;
           const subj = extractClauseSubject(item, Boolean(targetId && action === 'REVISE'));
-          await upsertOrReviseChecklist(subj, i + 1, targetId, action);
+          await upsertOrReviseChecklist(subj, i + 1, targetId, action, item.activity ?? proposal.activity);
         }
       } else {
         const targetId = typeof proposal.checklistId === 'string' ? proposal.checklistId : undefined;
         const action = typeof proposal.action === 'string' ? proposal.action.toUpperCase() : undefined;
         const subj = extractClauseSubject(proposal, Boolean(targetId && action === 'REVISE'));
-        await upsertOrReviseChecklist(subj, 1, targetId, action);
+        await upsertOrReviseChecklist(subj, 1, targetId, action, proposal.activity);
       }
 
       ctx.onStateChanged?.('CHECKLIST_UPDATED');
@@ -510,11 +541,12 @@ export async function executeLiveToolCall(
           summary: `Document not found: ${rawRef} (${availableDocuments.length} available)`,
         };
       }
-      const text = gw.readWorkspaceFile(readGrant, hit);
+      const text = readForModel(hit);
       return { ok: true, output: text, summary: `Read document ${hit}` };
     }
 
     if (call.name === 'plan.propose') {
+      if (ctx.role !== 'coordinator') throw new Error('COORDINATOR_REQUIRED');
       const proposal = (args.proposal ?? {}) as Record<string, unknown>;
       const rawMilestones = Array.isArray(proposal.milestones)
         ? proposal.milestones
@@ -659,14 +691,26 @@ export async function executeLiveToolCall(
       };
     }
 
+    if (call.name === 'attachments.import_model') {
+      const { stoppedScopes } = ctx.runtime.getState();
+      if (ctx.role !== 'executor' || !ctx.readAssignedModel || stoppedScopes.includes('*') ||
+          stoppedScopes.includes(ctx.sessionId)) throw new Error('MODEL_IMPORT_DENIED');
+      const data = importModel(gw, writeGrant, ctx.readAssignedModel(String(args.id)), String(args.path), args.offline === true);
+      return { ok: true, output: JSON.stringify(data), sourceChanged: data.changed,
+        summary: `Verified ${args.path} (${data.sizeBytes} bytes, SHA-256 ${data.sha256})` };
+    }
+
     if (call.name === 'workspace.read') {
-      const text = gw.readWorkspaceFile(readGrant, String(args.path ?? ''));
+      const text = readForModel(String(args.path ?? ''));
       return { ok: true, output: text, summary: `Read ${String(args.path ?? '')}` };
     }
 
     if (call.name === 'workspace.write') {
-      const written = gw.writeWorkspaceFile(writeGrant, String(args.path ?? ''), String(args.content ?? ''));
-      return { ok: true, output: JSON.stringify({ written }), summary: `Wrote ${String(args.path ?? '')}` };
+      const path = String(args.path ?? '');
+      const changed = gw.writeChangedText(writeGrant, path, String(args.content ?? ''));
+      const written = assertPathWithinRoot(ctx.workspaceRoot, path);
+      return { ok: true, output: JSON.stringify({ written, changed }), sourceChanged: changed && isProjectFile(ctx.workspaceRoot, path),
+        summary: `${changed ? 'Wrote' : 'Unchanged'} ${path}` };
     }
 
     if (call.name === 'ui.render_widget') {
@@ -767,10 +811,13 @@ export async function executeLiveToolCall(
     }
 
     if (call.name === 'review.submit_verdict') {
-      const v = (args.verdict ?? args) as Record<string, unknown>;
-      const verdictStr = String(v.verdict ?? v.status ?? 'PASS').toUpperCase();
+      if (ctx.role !== 'reviewer') throw new Error('REVIEWER_REQUIRED');
+      const v = (args.verdict && typeof args.verdict === 'object' ? args.verdict : args) as Record<string, unknown>;
+      const verdictStr = String(v.verdict ?? v.status ?? '').toUpperCase();
+      if (!['PASS', 'PARTIAL', 'FAIL', 'STALE', 'BLOCKED'].includes(verdictStr)) throw new Error('INVALID_REVIEW_VERDICT');
       const summary = String(v.summary ?? v.reason ?? 'Review completed');
       const findings = Array.isArray(v.findings) ? v.findings : [];
+      if (verdictStr === 'PASS' && findings.some(f => f?.blocking === true)) throw new Error('BLOCKING_REVIEW_FINDING');
       ctx.onReviewVerdict?.({ verdict: verdictStr, summary, findings });
       return {
         ok: true,
@@ -780,29 +827,18 @@ export async function executeLiveToolCall(
     }
 
     if (call.name === 'report.submit') {
+      if (ctx.role !== 'reporter') throw new Error('REPORTER_REQUIRED');
       const r = (args.report ?? args) as Record<string, unknown>;
-      const kind = String(r.kind ?? 'FINAL').toUpperCase();
+      const kind = String(r.kind ?? 'INTERMEDIATE').toUpperCase();
       const summary = String(r.summary ?? r.text ?? r.message ?? 'Report submitted');
       const checklistIds = Array.isArray(r.checklistIds)
         ? r.checklistIds.map(String)
         : Object.keys(ctx.runtime.getState().checklists);
-      const verdict = typeof r.verdict === 'string' ? r.verdict.toUpperCase() : 'PASS';
-      if (kind === 'FINAL' && verdict === 'PASS') {
-        for (const cid of checklistIds) {
-          const existing = ctx.runtime.getState().checklists[cid];
-          if (existing && existing.state !== 'DONE') {
-            await ctx.runtime.commitDurableMutation(`done-${cid}-${ctx.clock.now()}`, cid, 'CHECKLIST_COMMITTED', 'controller', {
-              checklist: { ...existing, state: 'DONE' },
-            });
-          }
-        }
-        for (const ms of Object.values(ctx.runtime.getState().milestones)) {
-          if (ms.state !== 'SUCCEEDED') {
-            await ctx.runtime.commitDurableMutation(`ms-done-${ms.id}-${ctx.clock.now()}`, ms.id, 'MILESTONE_UPSERTED', 'controller', {
-              milestone: { ...ms, state: 'SUCCEEDED' },
-            });
-          }
-        }
+      const verdict = typeof r.verdict === 'string' ? r.verdict.toUpperCase() : 'PARTIAL';
+      // Only the controller may transition a checklist or milestone to success.
+      if (kind === 'FINAL' && (verdict !== 'PASS' || !checklistIds.length ||
+          checklistIds.some(id => ctx.runtime.getState().checklists[id]?.state !== 'DONE'))) {
+        throw new Error('REPORT_TARGET_INCOMPLETE');
       }
       ctx.onReportSubmitted?.({ kind, summary, checklistIds, verdict });
       ctx.onStateChanged?.('REPORT_SUBMITTED');
@@ -872,12 +908,8 @@ export async function executeLiveToolCall(
       }
       const emuRes = runFirmwareInQemuSandbox(
         {
-          projectId: ctx.projectId,
-          role: ctx.role,
-          executionMode: ctx.effectiveMode,
-          workspaceRoot: ctx.workspaceRoot,
+          ...readGrant,
           writable: ctx.role === 'executor',
-          fenceValid: true,
         },
         {
           arch: (args.arch as 'x86_64' | 'aarch64' | 'riscv64' | 'arm') ?? 'x86_64',
@@ -899,136 +931,99 @@ export async function executeLiveToolCall(
       };
     }
 
-    if (call.name === 'builtin.web_search') {
-      if (!ctx.openAiApiKey) {
-        return {
-          ok: false,
-          output: JSON.stringify({ error: 'NO_API_KEY' }),
-          summary: 'Web search skipped (no API key)',
-        };
-      }
-      const query = String(args.query ?? '');
+    if (call.name === 'builtin.web_search' || call.name === 'builtin.code_interpreter') {
+      if (!ctx.openAiApiKey) throw new Error('NO_API_KEY');
+      const search = call.name === 'builtin.web_search';
+      const value = search ? args.query : args.code;
+      if (typeof value !== 'string' || !value.trim()) throw new Error('MISSING_TOOL_INPUT');
+      const tool = search ? { type: 'web_search' } : { type: 'code_interpreter', container: { type: 'auto' } };
       const resp = await fetch('https://api.openai.com/v1/responses', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${ctx.openAiApiKey}`,
-        },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.openAiApiKey}` },
         body: JSON.stringify({
-          model: 'gpt-6-luna',
+          model: search ? 'gpt-6-luna' : 'gpt-6.2-sol',
           store: false,
-          tools: [{ type: 'web_search_preview' }],
-          input: query,
+          tools: [tool],
+          tool_choice: 'required',
+          include: search ? ['web_search_call.action.sources'] : ['code_interpreter_call.outputs'],
+          input: search ? value : `Execute this Python code verbatim. Return the exact output:\n${value}`,
         }),
       });
-      if (!resp.ok) {
-        const errText = await resp.text();
-        return {
-          ok: false,
-          output: JSON.stringify({ error: `WEB_SEARCH_${resp.status}`, detail: errText.slice(0, 400) }),
-          summary: `Web search failed (${resp.status})`,
-        };
-      }
-      const json = (await resp.json()) as { output_text?: string; output?: unknown[] };
-      const text =
-        json.output_text ??
-        extractResponsesOutputText(json.output) ??
-        '';
-      return {
-        ok: true,
-        output: JSON.stringify({ query, result: text.slice(0, 8000) }),
-        summary: `Web search: ${query.slice(0, 50)}`,
+      if (!resp.ok) throw new Error(`${tool.type.toUpperCase()}_${resp.status}`);
+      const json = await resp.json() as {
+        output_text?: string;
+        output?: Array<{ type?: string; status?: string; action?: { sources?: Array<{ url?: string }> };
+          outputs?: Array<{ type?: string; logs?: string }> }>;
       };
-    }
-
-    if (call.name === 'builtin.code_interpreter') {
-      if (!ctx.openAiApiKey) {
+      const calls = (json.output ?? []).filter(o => o.type === tool.type + '_call' && o.status === 'completed');
+      if (!calls.length) throw new Error('PROVIDER_TOOL_CALL_MISSING');
+      const answer = (json.output_text || extractResponsesOutputText(json.output)).trim().slice(0, 8000);
+      if (search) {
+        const sources = [...new Set(calls.flatMap(c => c.action?.sources ?? []).map(s => s.url)
+          .filter(url => typeof url === 'string' && /^https?:\/\//i.test(url)))].slice(0, 12);
+        if (!answer && !sources.length) throw new Error('SEARCH_OUTPUT_MISSING');
         return {
-          ok: false,
-          output: JSON.stringify({ error: 'NO_API_KEY' }),
-          summary: 'Code interpreter skipped (no API key)',
+          ok: true, output: JSON.stringify({ query: value, result: answer, sources }),
+          summary: `Web search completed (${sources.length} sources)`,
         };
       }
-      const code = String(args.code ?? '');
-      const resp = await fetch('https://api.openai.com/v1/responses', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${ctx.openAiApiKey}`,
-        },
-        body: JSON.stringify({
-          model: 'gpt-6.2-sol',
-          store: false,
-          tools: [{ type: 'code_interpreter', container: { type: 'auto' } }],
-          input: `Run this Python code and return the exact output:\n\`\`\`python\n${code}\n\`\`\``,
-        }),
-      });
-      if (!resp.ok) {
-        const errText = await resp.text();
-        return {
-          ok: false,
-          output: JSON.stringify({ error: `CODE_INTERPRETER_${resp.status}`, detail: errText.slice(0, 400) }),
-          summary: `Code interpreter failed (${resp.status})`,
-        };
-      }
-      const json = (await resp.json()) as { output_text?: string; output?: unknown[] };
-      const text =
-        json.output_text ??
-        extractResponsesOutputText(json.output) ??
-        '';
+      const logs = calls.flatMap(c => c.outputs ?? []).filter(o => o.type === 'logs')
+        .map(o => o.logs ?? '').join('\n');
+      if (!logs && !answer) throw new Error('INTERPRETER_OUTPUT_MISSING');
+      if (/Traceback \(most recent call last\)/.test(logs)) throw new Error('INTERPRETER_TRACEBACK');
       return {
         ok: true,
-        output: JSON.stringify({ executed: true, output: text.slice(0, 8000) }),
-        summary: 'Executed code in Code Interpreter',
+        output: JSON.stringify({ executed: true, output: logs.slice(0, 8000) || answer, evidence: logs ? 'logs' : 'response' }),
+        summary: `Code Interpreter completed (${logs ? 'logs' : 'response'})`,
       };
     }
 
     if (call.name === 'builtin.image_generation') {
-      if (!ctx.openAiApiKey) {
-        return {
-          ok: false,
-          output: JSON.stringify({ error: 'NO_API_KEY' }),
-          summary: 'Image generation skipped (no API key)',
-        };
-      }
-      const prompt = String(args.prompt ?? '');
-      const size = typeof args.size === 'string' && args.size !== 'auto' ? args.size : '1024x1024';
+      const epoch = ctx.runtime.getState().safetyEpoch;
+      const checkGrant = () => {
+        if (ctx.assignmentCurrent?.() === false) throw new Error('STALE_ASSIGNMENT');
+        const state = ctx.runtime.getState();
+        if (ctx.role !== 'executor' || !ctx.builtinAllowed?.('builtin:image_generation')) throw new Error('IMAGE_GENERATION_DENIED');
+        if (state.safetyEpoch !== epoch || state.stoppedScopes.includes('*') || state.stoppedScopes.includes(ctx.sessionId)) {
+          throw new Error('IMAGE_GENERATION_REVOKED');
+        }
+      };
+      checkGrant();
+      if (!ctx.openAiApiKey) throw new Error('NO_API_KEY');
+      const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
+      const size = args.size ?? '1024x1024';
+      const background = args.background ?? 'auto';
+      if (!prompt || !['1024x1024', '1024x1536', '1536x1024', 'auto'].includes(String(size)) ||
+          !['auto', 'opaque', 'transparent'].includes(String(background))) throw new Error('INVALID_IMAGE_REQUEST');
+      const path = String(args.outputPath ?? `assets/gen-${ctx.clock.now()}.png`);
+      if (!/^(?:assets|public\/images)\/(?:[\w-]+\/)*[\w.-]+\.png$/i.test(path)) throw new Error('INVALID_IMAGE_PATH');
+      if (existsSync(assertPathWithinRoot(ctx.workspaceRoot, path))) throw new Error('IMAGE_TARGET_EXISTS');
+      const model = 'gpt-image-2.5-sunburst';
       const resp = await fetch('https://api.openai.com/v1/images/generations', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${ctx.openAiApiKey}`,
-        },
-        body: JSON.stringify({
-          model: 'gpt-image-1',
-          prompt,
-          size,
-        }),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.openAiApiKey}` },
+        body: JSON.stringify({ model, prompt, size, background, output_format: 'png', n: 1 }),
       });
       if (!resp.ok) {
-        const errText = await resp.text();
-        return {
-          ok: false,
-          output: JSON.stringify({ error: `IMAGE_API_${resp.status}`, detail: errText.slice(0, 400) }),
-          summary: `Image generation failed (${resp.status})`,
-        };
+        const body = await resp.json().catch(() => ({})) as { error?: { code?: string } };
+        const code = String(body.error?.code ?? 'request_failed').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60);
+        throw new Error(`IMAGE_API_${resp.status}:${code}`);
       }
-      const json = (await resp.json()) as { data?: Array<{ b64_json?: string; url?: string }> };
-      const item = json.data?.[0];
-      const relOut = typeof args.outputPath === 'string' && args.outputPath ? args.outputPath : `assets/gen-${ctx.clock.now()}.png`;
-      const absOut = assertPathWithinRoot(ctx.workspaceRoot, relOut);
-      mkdirSync(dirname(absOut), { recursive: true });
-      if (item?.b64_json) {
-        writeFileSync(absOut, Buffer.from(item.b64_json, 'base64'));
-      } else if (item?.url) {
-        const imgResp = await fetch(item.url);
-        const buf = Buffer.from(await imgResp.arrayBuffer());
-        writeFileSync(absOut, buf);
+      const json = await resp.json() as { data?: Array<{ b64_json?: string }> };
+      const encoded = json.data?.[0]?.b64_json;
+      if (typeof encoded !== 'string' || !encoded) throw new Error('IMAGE_DATA_MISSING');
+      const bytes = Buffer.from(encoded, 'base64');
+      const png = inspectBinaryFormat(bytes);
+      if (png.format !== 'png' || !png.dimensions?.width || !png.dimensions.height ||
+          bytes.toString('ascii', 12, 16) !== 'IHDR' || bytes.toString('ascii', -8 + bytes.length, bytes.length - 4) !== 'IEND') {
+        throw new Error('IMAGE_INVALID_PNG');
       }
+      checkGrant();
+      gw.createWorkspaceAsset(writeGrant, path, bytes);
       return {
         ok: true,
-        output: JSON.stringify({ generated: true, path: relOut, mimeType: 'image/png' }),
-        summary: `Generated image ${relOut}`,
+        output: JSON.stringify({ generated: true, model, path, mimeType: 'image/png', ...png.dimensions, byteLength: bytes.length }),
+        summary: `Generated ${png.detail} at ${path}`,
       };
     }
 
@@ -1038,6 +1033,7 @@ export async function executeLiveToolCall(
       return {
         ok: true,
         output: JSON.stringify(applied),
+        sourceChanged: [...applied.touchedFiles, ...applied.deletedFiles].some(path => isProjectFile(ctx.workspaceRoot, path)),
         summary: `Applied patch (${applied.touchedFiles.length} updated, ${applied.deletedFiles.length} deleted)`,
       };
     }
@@ -1169,13 +1165,10 @@ export function applyStructuredPatch(
           body.push(lines[i]!.startsWith('+') ? lines[i]!.slice(1) : lines[i]!);
           i += 1;
         }
-        gw.writeWorkspaceFile(writeGrant, rel, body.join('\n'));
-        touchedFiles.push(rel);
+        if (gw.writeChangedText(writeGrant, rel, body.join('\n'))) touchedFiles.push(rel);
       } else if (line.startsWith('*** Delete File:')) {
         const rel = line.slice('*** Delete File:'.length).trim();
-        const safePath = assertPathWithinRoot(workspaceRoot, rel);
-        if (existsSync(safePath)) unlinkSync(safePath);
-        deletedFiles.push(rel);
+        if (gw.deleteWorkspaceFile(writeGrant, rel)) deletedFiles.push(rel);
         i += 1;
       } else if (line.startsWith('*** Update File:')) {
         const rel = line.slice('*** Update File:'.length).trim();
@@ -1187,8 +1180,7 @@ export function applyStructuredPatch(
         }
         const orig = gw.readWorkspaceFile(readGrant, rel);
         const updated = applyHunksToContent(orig, hunkLines);
-        gw.writeWorkspaceFile(writeGrant, rel, updated);
-        touchedFiles.push(rel);
+        if (gw.writeChangedText(writeGrant, rel, updated)) touchedFiles.push(rel);
       } else {
         i += 1;
       }
@@ -1210,18 +1202,14 @@ export function applyStructuredPatch(
           i += 1;
         }
         if (newPath === '/dev/null') {
-          const safePath = assertPathWithinRoot(workspaceRoot, oldPath);
-          if (existsSync(safePath)) unlinkSync(safePath);
-          deletedFiles.push(oldPath);
+          if (gw.deleteWorkspaceFile(writeGrant, oldPath)) deletedFiles.push(oldPath);
         } else if (oldPath === '/dev/null') {
           const body = hunkLines.filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n');
-          gw.writeWorkspaceFile(writeGrant, newPath, body);
-          touchedFiles.push(newPath);
+          if (gw.writeChangedText(writeGrant, newPath, body)) touchedFiles.push(newPath);
         } else {
           const orig = gw.readWorkspaceFile(readGrant, oldPath);
           const updated = applyHunksToContent(orig, hunkLines);
-          gw.writeWorkspaceFile(writeGrant, newPath, updated);
-          touchedFiles.push(newPath);
+          if (gw.writeChangedText(writeGrant, newPath, updated)) touchedFiles.push(newPath);
         }
       } else {
         i += 1;

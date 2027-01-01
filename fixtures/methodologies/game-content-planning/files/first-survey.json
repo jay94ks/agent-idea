@@ -1,0 +1,47 @@
+{
+  "id": "miner.first-survey",
+  "revision": 1,
+  "status": "proposal",
+  "board": {
+    "rows": 9,
+    "cols": 9,
+    "mines": 10
+  },
+  "reward": {
+    "condition": "won",
+    "minimumDistinctFlaggedMinesAtFinish": 1,
+    "maximumBadgesPerRound": 1
+  },
+  "traces": [
+    {
+      "terminal": "playing",
+      "flaggedMines": 1,
+      "badges": 0
+    },
+    {
+      "terminal": "lost",
+      "flaggedMines": 1,
+      "badges": 0
+    },
+    {
+      "terminal": "won",
+      "flaggedMines": 0,
+      "badges": 0
+    },
+    {
+      "terminal": "won",
+      "flaggedMines": 1,
+      "badges": 1
+    },
+    {
+      "terminal": "won",
+      "flaggedMines": 10,
+      "badges": 1
+    },
+    {
+      "terminal": "retry",
+      "flaggedMines": 0,
+      "badges": 0
+    }
+  ]
+}

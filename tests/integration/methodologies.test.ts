@@ -30,18 +30,21 @@ describe('Problem-Solving Methodologies (Linked Docs, App/Project Inheritance & 
     const mgr = new MethodologyManager(registry);
     const builtinRoot = resolve(process.cwd(), 'fixtures/methodologies');
     const found = mgr.scanRoot(builtinRoot, undefined, { scope: 'builtin', isBuiltin: true });
-    expect(found).toHaveLength(9);
     const expectedIds = [
       'methodology.problem-framing-and-decomposition',
       'methodology.hypothesis-driven-debugging',
       'methodology.software-engineering-delivery',
       'methodology.game-development-production',
+      'methodology.game-content-planning',
+      'methodology.game-character-motion',
       'methodology.3d-renderer-architecture',
+      'methodology.3d-game-shading',
       'methodology.photorealistic-graphics-pbr',
       'methodology.rendering-techniques-and-optimization',
       'methodology.stylized-and-visual-expression-techniques',
       'methodology.image-generation-composition-and-expression',
     ];
+    expect(found.map(pkg => pkg.id).sort()).toEqual([...expectedIds].sort());
     for (const id of expectedIds) {
       const pkg = mgr.resolvePackage(id);
       expect(pkg, `Missing ${id}`).toBeDefined();
@@ -66,6 +69,28 @@ describe('Problem-Solving Methodologies (Linked Docs, App/Project Inheritance & 
       fenceValid: true,
     };
     expect(gw.readMethodologyFile(approvedGrant, pbrPkg.rootDir, 'files/pbr-ggx-shader.glsl')).toContain('D_GGX');
+    expect(mgr.readDocument(pbrPkg.id, 'examples/pbr-to-anime.md').outboundLinks
+      .some(link => link.targetPath === 'files/pbr-ggx-shader.glsl' && link.exists)).toBe(true);
+    const content = mgr.resolvePackage('methodology.game-content-planning')!;
+    const character = mgr.resolvePackage('methodology.game-character-motion')!;
+    const motion = JSON.parse(gw.readMethodologyFile(approvedGrant, character.rootDir, 'files/motion-cases.json'));
+    const impact = motion.cases.find((c: { id: string }) => c.id === 'loss');
+    expect(impact).toMatchObject({ pieces: 16, interior: 'red', expectedPicks: motion.board.rows * motion.board.cols });
+    const turn = motion.cases.find((c: { id: string }) => c.id === 'wrap');
+    const delta = (turn.toDegrees - turn.fromDegrees) * Math.PI / 180;
+    expect(Math.atan2(Math.sin(delta), Math.cos(delta)) * 180 / Math.PI).toBeCloseTo(turn.expectedDeltaDegrees);
+    const brief = JSON.parse(gw.readMethodologyFile(approvedGrant, content.rootDir, 'files/first-survey.json'));
+    for (const t of brief.traces) {
+      const eligible = t.terminal === brief.reward.condition &&
+        t.flaggedMines >= brief.reward.minimumDistinctFlaggedMinesAtFinish;
+      expect(t.badges).toBe(eligible ? 1 : 0);
+      expect(t.badges).toBeLessThanOrEqual(brief.reward.maximumBadgesPerRound);
+    }
+    const shading = mgr.resolvePackage('methodology.3d-game-shading')!;
+    expect(shading.links.filter(link => link.fromPath === 'METHODOLOGY.md').map(link => link.toPath)).toEqual(
+      expect.arrayContaining(['examples/material-comparison.md', 'examples/miner-shading.md', 'files/game-shading.glsl']),
+    );
+    expect(gw.readMethodologyFile(approvedGrant, shading.rootDir, 'files/game-shading.glsl')).toContain('gameToon');
     expect(() => gw.readMethodologyFile(approvedGrant, pbrPkg.rootDir, '../secret.md')).toThrow();
     expect(() =>
       gw.readMethodologyFile({ ...approvedGrant, readOnlyMethodologyRoots: [] }, pbrPkg.rootDir, 'METHODOLOGY.md'),
@@ -319,9 +344,12 @@ describe('Problem-Solving Methodologies (Linked Docs, App/Project Inheritance & 
     expect(p1.instructions).toContain('[04] TOOLING_AND_ACCESS_RULES');
     expect(p1.instructions).toContain('Read-Only Methodologies Filesystem');
     expect(p1.instructions).toContain('METHODOLOGIES_CATALOG_READONLY');
-    expect(p1.instructions).toContain('"fileCount":1');
-    expect(p1.instructions).not.toContain('"linkedFiles"');
-    expect(p1.manifest.specVersion).toBe('2.0');
+    const index = p1.suffixMessages[0];
+    expect(index?.role).toBe('user');
+    expect(index?.content).toContain('"fileCount":1');
+    expect(index?.content).not.toContain('"linkedFiles"');
+    expect(p1.instructions).not.toContain('"fileCount"');
+    expect(p1.manifest.specVersion).toBe('2.1');
     expect(p1.manifest.stablePrefixHash).toBe(p2.manifest.stablePrefixHash);
     expect(p1.tools.some((t) => t.name === 'methodology.list')).toBe(true);
     expect(p1.tools.some((t) => t.name === 'methodology.read')).toBe(true);

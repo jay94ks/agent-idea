@@ -57,6 +57,7 @@ function dedupeChatMessages(messages: ChatItem[]): ChatItem[] {
     const prev = out[out.length - 1];
     const isNearDuplicate =
       prev &&
+      !prev.attachments?.length && !msg.attachments?.length &&
       prev.role === msg.role &&
       prev.text.trim() === (msg.text ?? '').trim() &&
       Math.abs((msg.timestamp ?? 0) - (prev.timestamp ?? 0)) < 15_000;
@@ -762,21 +763,23 @@ export const useRuntimeStore = defineStore('runtime', {
 
     async sendPrompt(text: string, attachments: ChatAttachment[] = []) {
       const proj = this.currentProject;
-      if (!proj || (!text.trim() && attachments.length === 0)) return;
+      if (!proj || this.sendingChat || proj.stopped || (!text.trim() && attachments.length === 0)) return false;
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return false;
       const replyRef = this.replyToReportId ?? undefined;
+      const optimisticId = `optimistic-u-${Date.now()}`;
       proj.messages.push({
-        id: `optimistic-u-${Date.now()}`,
+        id: optimisticId,
         role: 'user',
         text: replyRef ? `[Reply to ${replyRef}] ${text}` : text,
-        attachments: attachments.length > 0 ? [...attachments] : undefined,
+        attachments: attachments.length > 0 ? attachments.map(({ name, mimeType, sizeBytes }) => ({ name, mimeType, sizeBytes })) : undefined,
         timestamp: Date.now(),
       });
       proj.composerDraft = '';
       this.replyToReportId = null;
 
-      const send = getBridgeApi()?.sendCommand;
-      if (!send) return;
       this.sendingChat = true;
+      let accepted = false;
       try {
         const res = await send({
           id: `chat-${Date.now()}`,
@@ -791,6 +794,7 @@ export const useRuntimeStore = defineStore('runtime', {
           })),
         });
         if (res.ok && res.data) {
+          accepted = true;
           const d = res.data as {
             assistantMessageId?: string;
             replyText?: string;
@@ -827,15 +831,21 @@ export const useRuntimeStore = defineStore('runtime', {
           if ((res.data as { pipelineRunning?: boolean }).pipelineRunning) {
             this.schedulePipelinePoll(proj.projectId);
           }
-        } else if (res.error) {
-          proj.messages.push({
-            id: `err-${Date.now()}`,
-            role: 'assistant',
-            text: `Error: ${res.error}`,
-            timestamp: Date.now(),
-          });
+          return true;
         }
+        throw new Error(res.error || 'CHAT_SEND_FAILED');
+      } catch (error) {
+        proj.messages.push({
+          id: `err-${Date.now()}`, role: 'assistant', timestamp: Date.now(),
+          text: 'Error: ' + (error instanceof Error ? error.message : 'CHAT_SEND_FAILED'),
+        });
+        return accepted;
       } finally {
+        if (!accepted) {
+          proj.messages = proj.messages.filter(m => m.id !== optimisticId);
+          proj.composerDraft ||= text;
+          if (this.currentProject?.projectId === proj.projectId) this.replyToReportId ??= replyRef ?? null;
+        }
         this.sendingChat = false;
       }
     },

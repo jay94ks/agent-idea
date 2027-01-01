@@ -245,8 +245,8 @@ function getObserverEvents() {
 </template>
 
 <style scoped>
-.observer-layout { flex: 1; display: flex; min-width: 0; }
-.observer-list-pane { width: 255px; border-right: 1px solid var(--border); background: var(--surface); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.observer-layout { flex: 1; display: flex; flex-wrap: wrap; min-width: 0; min-height: 0; container: observer / inline-size; overflow-wrap: anywhere; }
+.observer-list-pane { width: min(255px, 34%); min-width: 0; min-height: 0; border-right: 1px solid var(--border); background: var(--surface); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .observer-toolbar { display: flex; flex-direction: column; gap: 6px; }
 .session-cards { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .session-card { text-align: left; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; cursor: pointer; }
@@ -269,4 +269,24 @@ function getObserverEvents() {
 .timeline-item { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
 .timeline-item-head { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
 .timeline-summary { font-size: 13px; color: var(--ink-muted); margin-top: 6px; }
+.observer-layout :is(button, input, select, .pill, .timeline-feed, .observer-controls) { min-width: 0; max-width: 100%; }
+.observer-layout :is(.pill, button) { white-space: normal; overflow-wrap: anywhere; }
+.session-card-top, .observer-detail-header, .observer-controls, .observer-filter-bar,
+.timeline-item-head, .compact-handoff-head { flex-wrap: wrap; row-gap: 6px; }
+.observer-detail-header > div { min-width: 0; max-width: 100%; }
+.observer-controls select { flex: 1 1 150px; }
+.observer-filter-bar input { flex-basis: 140px !important; }
+.session-card { flex: none; }
+.session-card-sub { font-size: 12px; }
+@container observer (max-width: 650px) {
+  .observer-list-pane { width: 36%; padding: 6px; }
+  .observer-detail-pane { padding: 8px; }
+  .observer-detail-header, .timeline-item { padding: 8px; }
+  .observer-detail-header h3 { font-size: 14px; }
+}
+@container observer (max-width: 560px) {
+  .observer-list-pane { width: 100%; height: 35%; border: 0; border-bottom: 1px solid var(--border); }
+  .observer-toolbar { flex-flow: row wrap; align-items: center; }
+  .observer-detail-pane { flex: none; width: 100%; height: 65%; }
+}
 </style>

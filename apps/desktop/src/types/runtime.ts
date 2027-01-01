@@ -1,4 +1,5 @@
 export interface ChatAttachment {
+  sha256?: string;
   name: string;
   mimeType: string;
   sizeBytes: number;
