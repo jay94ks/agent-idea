@@ -231,4 +231,60 @@ describe('M1B OpenAIResponsesProvider & Prompt Composition', () => {
     expect(JSON.stringify(parts)).not.toContain('SECRET');
     expect(parts.some((p) => p.type === 'input_text' && p.text?.includes('withheld by InfoPolicy'))).toBe(true);
   });
+
+  it('embeds Think-in-English / Report-in-Project-Language policy, static catalogs in prefix, and rolling priorMessages', () => {
+    const p = composeRolePrompt({
+      role: 'reporter',
+      contextEpoch: 1,
+      ownershipEpoch: 1,
+      generationVector: { 'chk-1': 1 },
+      thinkInEnglish: true,
+      reportLanguage: 'ko',
+      availableSkills: [
+        { id: 'sk-b', name: 'Skill B', description: 'b', skillMdPath: '/b', revision: '1' },
+        { id: 'sk-a', name: 'Skill A', description: 'a', skillMdPath: '/a', revision: '1' },
+      ],
+      priorMessages: [
+        { role: 'user', content: 'Summarize wave 1.' },
+        { role: 'assistant', content: 'Wave 1 verified.' },
+      ],
+      latestTurn: 'Now summarize wave 2.',
+    });
+
+    expect(p.instructions).toContain('Pipeline Language Policy');
+    expect(p.instructions).toContain('canonical English');
+    expect(p.instructions).toContain('Korean (ko)');
+    expect(p.instructions).toContain('SKILLS_CATALOG_READONLY');
+    expect(p.instructions.indexOf('sk-a')).toBeLessThan(p.instructions.indexOf('sk-b'));
+    expect(p.suffixMessages[0]).toEqual({ role: 'user', content: 'Summarize wave 1.' });
+    expect(p.suffixMessages[1]).toEqual({ role: 'assistant', content: 'Wave 1 verified.' });
+
+    const execP = composeRolePrompt({
+      role: 'executor',
+      contextEpoch: 1,
+      ownershipEpoch: 1,
+      generationVector: {},
+      thinkInEnglish: true,
+      reportLanguage: 'ko',
+      latestTurn: 'Implement widget.',
+    });
+    expect(execP.instructions).toContain('Think in English');
+    expect(execP.instructions).toContain('Korean (ko)');
+
+    // Stable prefix hash matches when catalogs are passed in a different order
+    const pReordered = composeRolePrompt({
+      role: 'reporter',
+      contextEpoch: 2,
+      ownershipEpoch: 1,
+      generationVector: { 'chk-1': 2 },
+      thinkInEnglish: true,
+      reportLanguage: 'ko',
+      availableSkills: [
+        { id: 'sk-a', name: 'Skill A', description: 'a', skillMdPath: '/a', revision: '1' },
+        { id: 'sk-b', name: 'Skill B', description: 'b', skillMdPath: '/b', revision: '1' },
+      ],
+      latestTurn: 'Different turn',
+    });
+    expect(pReordered.manifest.stablePrefixHash).toBe(p.manifest.stablePrefixHash);
+  });
 });

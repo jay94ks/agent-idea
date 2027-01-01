@@ -67,6 +67,12 @@ export interface SessionTimelineEntry {
   ownershipEpoch: number;
   contextEpoch?: number;
   compactionCount?: number;
+  reuseCount?: number;
+  totalInputTokens?: number;
+  totalCachedTokens?: number;
+  totalOutputTokens?: number;
+  cacheHitRatePct?: number;
+  promptCacheKey?: string;
   lastInputTokens?: number;
   contextWindowTokens?: number;
   workingBudgetTokens?: number;
@@ -126,7 +132,47 @@ export interface RuntimeInternalSnapshot {
   };
 }
 
-export type MdiTabKind = 'chat' | 'observer' | 'pipeline' | 'watch' | 'capabilities' | 'settings' | 'inspector';
+export type MdiTabKind = 'chat' | 'observer' | 'pipeline' | 'watch' | 'memory' | 'capabilities' | 'settings' | 'inspector';
+
+export type ReportLanguageSetting = 'auto' | 'en' | 'ko' | 'ja' | 'zh';
+
+export interface MemoryEntryView {
+  id: string;
+  kind: string;
+  content: string;
+  validity: string;
+  evidenceKind?: 'observed' | 'reported' | 'inferred' | 'hypothesis';
+  confidence?: number;
+  significance?: number;
+  retentionClass?: string;
+  createdAt?: number;
+  memoryRevision?: number;
+  agentId?: string;
+  sourceRefs: string[];
+  applicableWhen?: string[];
+  supersededBy?: string;
+}
+
+export interface CognitiveSignalView {
+  id: string;
+  type: string;
+  content: string;
+  sourceRefs: string[];
+  relevance?: number;
+  confidence?: number;
+  expectedUtility?: number;
+  expiresAt?: number;
+}
+
+export interface MemorySummaryState {
+  validityEpoch: number;
+  totalCount?: number;
+  countsByKind?: Record<string, number>;
+  countsByValidity?: Record<string, number>;
+  heads: Record<string, string>;
+  entries: MemoryEntryView[];
+  recentSignals: CognitiveSignalView[];
+}
 
 export interface RuntimePushEventPayload {
   kind: 'RUNTIME_EVENT';
@@ -234,6 +280,8 @@ export interface ProjectSettingsOverride {
   defaultModel?: string;
   sessionCompactThresholdTokens?: number;
   executionMode?: 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION';
+  reportLanguage?: ReportLanguageSetting;
+  thinkInEnglish?: boolean;
   sandboxBackend?: string;
   sandboxConfig?: Partial<SandboxConfigState>;
   emulatorConfig?: {

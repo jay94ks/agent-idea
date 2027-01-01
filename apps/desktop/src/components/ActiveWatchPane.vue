@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import ActiveWatch3DScene from './ActiveWatch3DScene.vue';
+import ActiveWatchGraphs from './ActiveWatchGraphs.vue';
 import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 import type { SessionEventKind, SessionTimelineEntry } from '../types/runtime';
 
 const store = useRuntimeStore();
 const { t } = useI18n();
+const visualMode = ref<'both' | '3d' | 'graphs' | 'compact'>('both');
 const feedFilter = ref<'ALL' | SessionEventKind>('ALL');
 const followLive = ref(true);
 const nowTick = ref(Date.now());
@@ -170,11 +173,18 @@ watch(
           {{ t('watch.subtitle') }}
         </div>
       </div>
-      <div style="display: flex; align-items: center; gap: 8px;">
+      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+        <button :class="['btn-xs', visualMode === 'both' ? 'btn-active' : '']" @click="visualMode = 'both'">{{ t('watch.modeBoth') }}</button>
+        <button :class="['btn-xs', visualMode === '3d' ? 'btn-active' : '']" @click="visualMode = '3d'">{{ t('watch.mode3d') }}</button>
+        <button :class="['btn-xs', visualMode === 'graphs' ? 'btn-active' : '']" @click="visualMode = 'graphs'">{{ t('watch.modeGraphs') }}</button>
+        <button :class="['btn-xs', visualMode === 'compact' ? 'btn-active' : '']" @click="visualMode = 'compact'">{{ t('watch.modeCompact') }}</button>
         <label class="follow-toggle">
           <input v-model="followLive" type="checkbox" />
           {{ t('watch.followLive') }}
         </label>
+        <button class="btn-secondary btn-xs" @click="store.openMdiTab('memory', t('tabs.memory'))">
+          {{ t('watch.openMemoryBtn') }}
+        </button>
         <button class="btn-secondary btn-xs" @click="store.openMdiTab('pipeline', t('tabs.pipeline'))">
           {{ t('watch.pipelineDetails') }}
         </button>
@@ -210,6 +220,12 @@ watch(
       </div>
     </section>
 
+    <!-- 3D Live Orchestration Topology (Three.js) -->
+    <ActiveWatch3DScene v-if="visualMode === 'both' || visualMode === '3d'" />
+
+    <!-- Interactive Graphs (ECharts DAG + Prompt Cache Telemetry) -->
+    <ActiveWatchGraphs v-if="visualMode === 'both' || visualMode === 'graphs'" />
+
     <!-- Live 5-Stage Team & Parallel Workers -->
     <section class="watch-stages">
       <div v-for="col in stageColumns" :key="col.role" class="watch-stage-card">
@@ -233,6 +249,10 @@ watch(
             <div class="worker-meta">
               <span>{{ s.modelId }}</span>
               <span>e#{{ s.contextEpoch ?? 1 }}</span>
+            </div>
+            <div class="worker-meta">
+              <span>{{ t('watch.reusesLabel') }}: #{{ s.reuseCount ?? 1 }}</span>
+              <span>{{ t('watch.cacheLabel') }}: {{ s.cacheHitRatePct ?? 0 }}%</span>
             </div>
             <div class="mini-ctx-track">
               <div class="mini-ctx-fill" :style="{ width: `${ctxPct(s)}%` }"></div>

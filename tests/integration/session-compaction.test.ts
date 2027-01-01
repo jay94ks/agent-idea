@@ -281,37 +281,39 @@ describe('Session Context Compaction & Adaptive Memory Reflection', () => {
     const appSettings = await handler.handle({ id: 'a1', type: 'GET_APP_SETTINGS' });
     expect((appSettings.data as { roleModels: Record<string, string> }).roleModels).toEqual(DEFAULT_ROLE_MODELS);
 
-    // Coordinator prompt includes PROJECT_EFFECTIVE_DEFAULTS and MODEL_CATALOG_DECISION_GUIDE in dynamic suffix without changing prefix hash
-    const pBase = composeRolePrompt({
-      role: 'coordinator',
-      contextEpoch: 1,
-      ownershipEpoch: 1,
-      generationVector: {},
-      latestTurn: 'Plan milestones',
-    });
+    // Coordinator prompt embeds PROJECT_EFFECTIVE_DEFAULTS and MODEL_CATALOG_DECISION_GUIDE in the stable cacheable prefix
     const guide = formatModelCatalogForCoordinator(FALLBACK_MODELS);
-    const pWithGuide = composeRolePrompt({
+    const defaultsCfg = {
+      defaultModel: 'gpt-6.2-sol',
+      roleModels: DEFAULT_ROLE_MODELS,
+      executionMode: 'RESTRICTED',
+      sandboxBackend: 'auto',
+      allowNetwork: false,
+      sessionCompactThresholdTokens: 64_000,
+    };
+    const pWithGuide1 = composeRolePrompt({
       role: 'coordinator',
       contextEpoch: 1,
       ownershipEpoch: 1,
       generationVector: {},
       latestTurn: 'Plan milestones',
-      effectiveDefaults: {
-        defaultModel: 'gpt-6.2-sol',
-        roleModels: DEFAULT_ROLE_MODELS,
-        executionMode: 'RESTRICTED',
-        sandboxBackend: 'auto',
-        allowNetwork: false,
-        sessionCompactThresholdTokens: 64_000,
-      },
+      effectiveDefaults: defaultsCfg,
       coordinatorModelGuide: guide,
     });
-    expect(pWithGuide.manifest.promptCacheKey).toBe(pBase.manifest.promptCacheKey);
-    const suffixText = pWithGuide.suffixMessages.map((m) => String(m.content)).join('\n');
-    expect(suffixText).toContain('PROJECT_EFFECTIVE_DEFAULTS');
-    expect(suffixText).toContain('MODEL_CATALOG_DECISION_GUIDE');
-    expect(suffixText).toContain('strengths');
-    expect(suffixText).toContain('tradeoffs');
+    const pWithGuide2 = composeRolePrompt({
+      role: 'coordinator',
+      contextEpoch: 2,
+      ownershipEpoch: 1,
+      generationVector: { 'chk-1': 2 },
+      latestTurn: 'Replan affected milestone',
+      effectiveDefaults: defaultsCfg,
+      coordinatorModelGuide: [...guide].reverse(),
+    });
+    expect(pWithGuide2.manifest.promptCacheKey).toBe(pWithGuide1.manifest.promptCacheKey);
+    expect(pWithGuide1.instructions).toContain('PROJECT_EFFECTIVE_DEFAULTS');
+    expect(pWithGuide1.instructions).toContain('MODEL_CATALOG_DECISION_GUIDE');
+    expect(pWithGuide1.instructions).toContain('strengths');
+    expect(pWithGuide1.instructions).toContain('tradeoffs');
 
     // plan.propose stores assignedModel, modelSelectionRationale, and sandboxProfile
     const clock = new FakeClock(1_700_000_000_000);

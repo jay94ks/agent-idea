@@ -13,9 +13,11 @@ import type {
   MdiTab,
   MdiTabGroup,
   MdiTabKind,
+  MemorySummaryState,
   MilestoneInspectItem,
   ProjectSettingsOverride,
   ProjectUiState,
+  ReportLanguageSetting,
   RuntimeInternalSnapshot,
   SandboxConfigState,
   SessionTimelineEntry,
@@ -145,10 +147,13 @@ export const useRuntimeStore = defineStore('runtime', {
     _lastDocRefreshAt: 0,
     memorySummary: {
       validityEpoch: 1,
-      heads: {} as Record<string, string>,
-      entries: [] as Array<{ id: string; kind: string; content: string; validity: string; sourceRefs: string[] }>,
-      recentSignals: [] as Array<{ id: string; type: string; content: string; sourceRefs: string[] }>,
-    },
+      totalCount: 0,
+      countsByKind: {},
+      countsByValidity: {},
+      heads: {},
+      entries: [],
+      recentSignals: [],
+    } as MemorySummaryState,
     modelCatalog: [
       {
         id: 'gpt-6.3-astra',
@@ -225,6 +230,8 @@ export const useRuntimeStore = defineStore('runtime', {
     inspectorOpen: true,
     darkMode: false,
     locale: 'en' as UiLocale,
+    appReportLanguage: 'auto' as ReportLanguageSetting,
+    appThinkInEnglish: true,
     openProjectDialogVisible: false,
     trustedHostConfirmVisible: false,
     globalSettingsVisible: false,
@@ -269,6 +276,15 @@ export const useRuntimeStore = defineStore('runtime', {
       if (!proj || !state.selectedObserverSessionId) return null;
       return proj.sessions.find((s) => s.sessionId === state.selectedObserverSessionId) ?? null;
     },
+    effectiveReportLanguage(state): 'en' | 'ko' | 'ja' | 'zh' {
+      const proj = state.activeProjectId ? state.projects[state.activeProjectId] : null;
+      const setting = proj?.settingsOverride.reportLanguage ?? state.appReportLanguage;
+      return setting === 'auto' ? state.locale : setting;
+    },
+    effectiveThinkInEnglish(state): boolean {
+      const proj = state.activeProjectId ? state.projects[state.activeProjectId] : null;
+      return proj?.settingsOverride.thinkInEnglish ?? state.appThinkInEnglish;
+    },
   },
 
   actions: {
@@ -308,6 +324,8 @@ export const useRuntimeStore = defineStore('runtime', {
           emulatorCapabilities?: EmulatorCapabilitiesState;
           darkMode?: boolean;
           locale?: UiLocale;
+          reportLanguage?: ReportLanguageSetting;
+          thinkInEnglish?: boolean;
           inspectorOpen?: boolean;
           activeProjectId?: string | null;
           roleModels?: Record<string, string>;
@@ -337,6 +355,8 @@ export const useRuntimeStore = defineStore('runtime', {
         } else {
           this.locale = 'en';
         }
+        if (a.reportLanguage) this.appReportLanguage = a.reportLanguage;
+        if (typeof a.thinkInEnglish === 'boolean') this.appThinkInEnglish = a.thinkInEnglish;
         if (typeof document !== 'undefined') {
           document.documentElement.lang = this.locale;
         }
@@ -539,12 +559,7 @@ export const useRuntimeStore = defineStore('runtime', {
         sessions?: SessionTimelineEntry[];
         messages?: ChatItem[];
         pipelineRunning?: boolean;
-        memorySummary?: {
-          validityEpoch: number;
-          heads: Record<string, string>;
-          entries: Array<{ id: string; kind: string; content: string; validity: string; sourceRefs: string[] }>;
-          recentSignals: Array<{ id: string; type: string; content: string; sourceRefs: string[] }>;
-        };
+        memorySummary?: MemorySummaryState;
       };
       proj.checklists = snap.checklistsFull ?? snap.activeChecklists ?? proj.checklists;
       if (snap.milestones) proj.milestones = snap.milestones;
@@ -918,6 +933,39 @@ export const useRuntimeStore = defineStore('runtime', {
       const send = getBridgeApi()?.sendCommand;
       if (send) {
         await send({ id: `app-loc-${Date.now()}`, type: 'SET_APP_SETTINGS', locale });
+      }
+    },
+
+    async setAppLanguagePolicy(patch: { reportLanguage?: ReportLanguageSetting; thinkInEnglish?: boolean }) {
+      if (patch.reportLanguage !== undefined) this.appReportLanguage = patch.reportLanguage;
+      if (typeof patch.thinkInEnglish === 'boolean') this.appThinkInEnglish = patch.thinkInEnglish;
+      const send = getBridgeApi()?.sendCommand;
+      if (send) {
+        await send({
+          id: `app-lang-${Date.now()}`,
+          type: 'SET_APP_SETTINGS',
+          ...(patch.reportLanguage !== undefined ? { reportLanguage: patch.reportLanguage } : {}),
+          ...(typeof patch.thinkInEnglish === 'boolean' ? { thinkInEnglish: patch.thinkInEnglish } : {}),
+        });
+      }
+    },
+
+    async setProjectLanguagePolicyOverride(patch: { reportLanguage?: ReportLanguageSetting | null; thinkInEnglish?: boolean | null }) {
+      const proj = this.currentProject;
+      if (!proj) return;
+      if (patch.reportLanguage === null) delete proj.settingsOverride.reportLanguage;
+      else if (patch.reportLanguage !== undefined) proj.settingsOverride.reportLanguage = patch.reportLanguage;
+      if (patch.thinkInEnglish === null) delete proj.settingsOverride.thinkInEnglish;
+      else if (typeof patch.thinkInEnglish === 'boolean') proj.settingsOverride.thinkInEnglish = patch.thinkInEnglish;
+      const send = getBridgeApi()?.sendCommand;
+      if (send) {
+        await send({
+          id: `proj-lang-${Date.now()}`,
+          type: 'SET_PROJECT_SETTINGS',
+          projectId: proj.projectId,
+          ...(patch.reportLanguage !== undefined ? { reportLanguage: patch.reportLanguage } : {}),
+          ...(patch.thinkInEnglish !== undefined ? { thinkInEnglish: patch.thinkInEnglish } : {}),
+        });
       }
     },
 

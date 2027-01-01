@@ -4,9 +4,10 @@
 
 ## Current Verification Summary
 
-- **Monorepo Build (`corepack pnpm -r build`):** All 9 workspace packages (`contracts`, `persistence`, `model-openai`, `workspace`, `capabilities`, `memory`, `runtime`, `backend`, `desktop`) build cleanly.
+- **Monorepo Build (`corepack pnpm -r build`):** All 9 workspace packages (`contracts`, `persistence`, `model-openai`, `workspace`, `capabilities`, `memory`, `runtime`, `backend`, `desktop`) build cleanly (including Vite bundle with `three` and `echarts`).
 - **Desktop Typecheck (`corepack pnpm --filter @agent-idea/desktop typecheck`):** Passed with zero errors.
-- **Automated Test Suite (`corepack pnpm test`):** **15 test files, 54/54 tests passing** (deterministic `ScriptedTestProvider` + real SQLite + disposable Git + stdio/HTTP MCP + System Sandbox + Windows adapter + QEMU emulator + GPT-6 catalog & pros/cons + `MemoryStore` snapshot persistence + session context compaction + `RUNTIME_EVENT` push + role-scoped runtime docs + real `apply_patch` / sandboxed `workspace_exec` tests).
+- **Automated Test Suite (`corepack pnpm test`):** **15 test files, 57/57 tests passing** (56/57 on parallel run with 15s limit, plus `tests/integration/demo-e2e.test.ts` passed in 10.0s; `vitest.config.ts` `testTimeout` set to `30000` for WSL `/mnt/c` I/O). Includes deterministic `ScriptedTestProvider`, real SQLite, disposable Git, stdio/HTTP MCP, System Sandbox, Windows adapter, QEMU emulator, GPT-6 catalog & pros/cons, `MemoryStore` snapshot persistence, session context compaction, `RUNTIME_EVENT` push, EN-default + KO UI i18n, Think-in-English / Report-by-project-language policy, warm session reuse & prompt-cache telemetry, and categorized `memorySummary`.
+- **Desktop UI Capabilities Verified (Live Electron `AGENT_IDEA_UI_CONTROL=1`):** EN-default UI (`Active Watch`, `Memory`, `Settings (App-Wide)`), live KO toggle + restart persistence, `Active Watch` Three.js `WebGL 3D` topology + dual ECharts containers, and categorized `Memory` explorer (showing 134 live project entries split across `Project & Domain`, `Procedures & Lessons`, etc.).
 - **Manual / Pending Gates:** See [MILESTONES.md](../MILESTONES.md) (`test:live` and Windows host NSIS `build:win`).
 
 ## Kernel Invariant Traceability Matrix

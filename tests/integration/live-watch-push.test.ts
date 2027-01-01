@@ -120,4 +120,61 @@ describe('Real-Time Push Updates for Read-Only Inspector & Active Watch', () => 
     expect(setEn.ok).toBe(true);
     expect((setEn.data as { locale: string }).locale).toBe('en');
   });
+
+  it('persists pipeline language policy, reuses warm sessions with cache hits, and returns categorized memorySummary', async () => {
+    const appDataRoot = makeTempDir('agent-idea-reuse-data-');
+    const targetDir = makeTempDir('agent-idea-reuse-proj-');
+    mkdirSync(targetDir, { recursive: true });
+
+    const handler = new BackendIpcHandler(appDataRoot);
+    const appDefaults = await handler.handle({ id: 'lp-0', type: 'GET_APP_SETTINGS' });
+    expect(appDefaults.ok).toBe(true);
+    expect((appDefaults.data as { thinkInEnglish: boolean; reportLanguage: string }).thinkInEnglish).toBe(true);
+    expect((appDefaults.data as { thinkInEnglish: boolean; reportLanguage: string }).reportLanguage).toBe('auto');
+
+    await handler.handle({
+      id: 'lp-open',
+      type: 'PROJECT_OPEN_FOLDER',
+      projectId: 'proj-reuse',
+      name: 'reuse-demo',
+      targetDir,
+    });
+    const setProjLang = await handler.handle({
+      id: 'lp-proj',
+      type: 'SET_PROJECT_SETTINGS',
+      projectId: 'proj-reuse',
+      reportLanguage: 'ko',
+      thinkInEnglish: true,
+    });
+    expect(setProjLang.ok).toBe(true);
+    expect((setProjLang.data as { effective: { reportLanguage: string; thinkInEnglish: boolean } }).effective.reportLanguage).toBe('ko');
+    expect((setProjLang.data as { effective: { reportLanguage: string; thinkInEnglish: boolean } }).effective.thinkInEnglish).toBe(true);
+
+    // Run 2 turns and verify warm sessions are reused with higher cache hit rates
+    const t1 = await handler.handle({ id: 't-1', type: 'CHAT_SEND', projectId: 'proj-reuse', text: 'Create board model' });
+    expect(t1.ok).toBe(true);
+    const t2 = await handler.handle({ id: 't-2', type: 'CHAT_SEND', projectId: 'proj-reuse', text: 'Add timer module' });
+    expect(t2.ok).toBe(true);
+    expect((t2.data as { replyText: string }).replyText).toContain('작업을 완료했습니다');
+
+    const snap = await handler.handle({ id: 'sn-1', type: 'STATUS_SNAPSHOT', projectId: 'proj-reuse' });
+    expect(snap.ok).toBe(true);
+    const data = snap.data as {
+      sessions: Array<{ sessionId: string; role: string; state: string; archived: boolean; reuseCount?: number; totalCachedTokens?: number; cacheHitRatePct?: number }>;
+      memorySummary: { totalCount: number; countsByKind: Record<string, number>; countsByValidity: Record<string, number>; entries: Array<{ kind: string; confidence?: number }> };
+    };
+    const execSlot = data.sessions.find((s) => s.sessionId === 'exec-proj-reuse-slot-1');
+    expect(execSlot).toBeDefined();
+    expect(execSlot!.archived).toBe(false);
+    expect(execSlot!.state).toBe('IDLE');
+    expect(execSlot!.reuseCount).toBe(2);
+    expect(execSlot!.totalCachedTokens).toBeGreaterThan(0);
+    expect(execSlot!.cacheHitRatePct).toBeGreaterThan(30);
+
+    expect(data.memorySummary.totalCount).toBeGreaterThanOrEqual(4);
+    expect(data.memorySummary.countsByKind.project).toBeGreaterThanOrEqual(2);
+    expect(data.memorySummary.countsByKind.procedural).toBeGreaterThanOrEqual(2);
+    expect(data.memorySummary.countsByValidity.active).toBeGreaterThanOrEqual(4);
+    expect(data.memorySummary.entries[0]?.confidence).toBeGreaterThan(0);
+  });
 });

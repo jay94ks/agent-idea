@@ -156,6 +156,9 @@ function getObserverEvents() {
           <div class="ctx-status-meta">
             <span><strong>{{ t('observer.epochLabel', { epoch: getSessionById()!.contextEpoch ?? 1 }) }}</strong></span>
             <span>{{ t('observer.compactionsLabel') }} <strong>{{ getSessionById()!.compactionCount ?? 0 }}</strong></span>
+            <span>{{ t('watch.reusedTurns') }}: <strong>#{{ getSessionById()!.reuseCount ?? 1 }}</strong></span>
+            <span>{{ t('watch.cacheHitRate') }}: <strong>{{ getSessionById()!.cacheHitRatePct ?? 0 }}%</strong> (<code>{{ (getSessionById()!.totalCachedTokens ?? 0).toLocaleString() }}</code> / <code>{{ (getSessionById()!.totalInputTokens ?? 0).toLocaleString() }}</code>)</span>
+            <span v-if="getSessionById()!.promptCacheKey">cacheKey: <code>{{ getSessionById()!.promptCacheKey }}</code></span>
             <span>
               {{ t('observer.contextLabel') }} <code>{{ (getSessionById()!.lastInputTokens ?? 0).toLocaleString() }}</code>
               / <code>{{ (getSessionById()!.workingBudgetTokens ?? store.appSessionCompactThresholdTokens).toLocaleString() }}</code> tok

@@ -4,6 +4,7 @@ import ActiveWatchPane from './components/ActiveWatchPane.vue';
 import CapabilitiesPane from './components/CapabilitiesPane.vue';
 import ChatPane from './components/ChatPane.vue';
 import InspectorDrawer from './components/InspectorDrawer.vue';
+import MemoryPane from './components/MemoryPane.vue';
 import ModalsOverlay from './components/ModalsOverlay.vue';
 import PipelinePane from './components/PipelinePane.vue';
 import SessionObserverPane from './components/SessionObserverPane.vue';
@@ -29,6 +30,8 @@ function formatTabTitle(tab: MdiTab): string {
       return t('tabs.watch');
     case 'pipeline':
       return t('tabs.pipeline');
+    case 'memory':
+      return t('tabs.memory');
     case 'observer':
       return t('tabs.observer');
     case 'capabilities':
@@ -130,6 +133,7 @@ function onTabDropOnGroup(toGroupId: string) {
                 :session-id="getActiveTab(group)?.sessionId"
               />
               <PipelinePane v-else-if="getActiveTab(group)?.kind === 'pipeline'" />
+              <MemoryPane v-else-if="getActiveTab(group)?.kind === 'memory'" />
               <ActiveWatchPane v-else-if="getActiveTab(group)?.kind === 'watch'" />
               <CapabilitiesPane v-else-if="getActiveTab(group)?.kind === 'capabilities'" />
               <SettingsPane v-else-if="getActiveTab(group)?.kind === 'settings'" scope="project" />

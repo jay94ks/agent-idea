@@ -263,6 +263,8 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
     emulatorProfiles: z.record(z.string(), EmulatorProfilePatchSchema).optional(),
     darkMode: z.boolean().optional(),
     locale: z.enum(['en', 'ko']).optional(),
+    reportLanguage: z.enum(['auto', 'en', 'ko', 'ja', 'zh']).optional(),
+    thinkInEnglish: z.boolean().optional(),
     inspectorOpen: z.boolean().optional(),
     activeProjectId: z.string().nullable().optional(),
     roleModels: z.record(z.string(), z.string()).optional(),
@@ -282,6 +284,8 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
     defaultModel: z.string().nullable().optional(),
     sessionCompactThresholdTokens: z.number().int().min(4000).max(900_000).nullable().optional(),
     executionMode: z.enum(['RESTRICTED', 'TRUSTED_HOST_EXECUTION']).nullable().optional(),
+    reportLanguage: z.enum(['auto', 'en', 'ko', 'ja', 'zh']).nullable().optional(),
+    thinkInEnglish: z.boolean().nullable().optional(),
     sandboxBackend: z.string().nullable().optional(),
     sandboxConfig: ProjectSandboxConfigPatchSchema.optional(),
     emulatorProfiles: z.record(z.string(), EmulatorProfilePatchSchema.nullable()).optional(),
@@ -339,6 +343,13 @@ interface ManagedSessionRecord {
   ownershipEpoch: number;
   contextEpoch?: number;
   compactionCount?: number;
+  reuseCount?: number;
+  totalInputTokens?: number;
+  totalCachedTokens?: number;
+  totalOutputTokens?: number;
+  cacheHitRatePct?: number;
+  promptCacheKey?: string;
+  rollingTurns?: Array<{ role: 'user' | 'assistant'; content: string }>;
   lastInputTokens?: number;
   contextWindowTokens?: number;
   workingBudgetTokens?: number;
@@ -407,6 +418,8 @@ export class BackendIpcHandler {
   };
   private darkMode = false;
   private locale: 'en' | 'ko' = 'en';
+  private appReportLanguage: 'auto' | 'en' | 'ko' | 'ja' | 'zh' = 'auto';
+  private appThinkInEnglish = true;
   private inspectorOpen = true;
   private activeProjectId: string | null = null;
   private catalogCache: CatalogModelEntry[] = [];
@@ -420,6 +433,8 @@ export class BackendIpcHandler {
       defaultModel?: string;
       sessionCompactThresholdTokens?: number;
       executionMode?: 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION';
+      reportLanguage?: 'auto' | 'en' | 'ko' | 'ja' | 'zh';
+      thinkInEnglish?: boolean;
       sandboxBackend?: string;
       sandboxConfig?: {
         backend?: string;
@@ -544,6 +559,8 @@ export class BackendIpcHandler {
         };
         darkMode?: boolean;
         locale?: 'en' | 'ko';
+        appReportLanguage?: 'auto' | 'en' | 'ko' | 'ja' | 'zh';
+        appThinkInEnglish?: boolean;
         inspectorOpen?: boolean;
         activeProjectId?: string | null;
         projectUiLayouts?: Record<string, z.infer<typeof ProjectUiLayoutSchema>>;
@@ -600,6 +617,18 @@ export class BackendIpcHandler {
       }
       if (typeof parsed.darkMode === 'boolean') this.darkMode = parsed.darkMode;
       if (parsed.locale === 'en' || parsed.locale === 'ko') this.locale = parsed.locale;
+      if (
+        parsed.appReportLanguage === 'auto' ||
+        parsed.appReportLanguage === 'en' ||
+        parsed.appReportLanguage === 'ko' ||
+        parsed.appReportLanguage === 'ja' ||
+        parsed.appReportLanguage === 'zh'
+      ) {
+        this.appReportLanguage = parsed.appReportLanguage;
+      }
+      if (typeof parsed.appThinkInEnglish === 'boolean') {
+        this.appThinkInEnglish = parsed.appThinkInEnglish;
+      }
       if (typeof parsed.inspectorOpen === 'boolean') this.inspectorOpen = parsed.inspectorOpen;
       if (parsed.activeProjectId !== undefined) this.activeProjectId = parsed.activeProjectId;
       if (parsed.projectUiLayouts) {
@@ -624,6 +653,8 @@ export class BackendIpcHandler {
             defaultModel: ov.defaultModel,
             sessionCompactThresholdTokens: ov.sessionCompactThresholdTokens,
             executionMode: ov.executionMode,
+            reportLanguage: (ov as { reportLanguage?: 'auto' | 'en' | 'ko' | 'ja' | 'zh' }).reportLanguage,
+            thinkInEnglish: (ov as { thinkInEnglish?: boolean }).thinkInEnglish,
             sandboxBackend: ov.sandboxBackend,
             sandboxConfig: ov.sandboxConfig ? { ...ov.sandboxConfig } : undefined,
             roleModels: ov.roleModels ?? {},
@@ -659,6 +690,8 @@ export class BackendIpcHandler {
         appEmulatorConfig: this.appEmulatorConfig,
         darkMode: this.darkMode,
         locale: this.locale,
+        appReportLanguage: this.appReportLanguage,
+        appThinkInEnglish: this.appThinkInEnglish,
         inspectorOpen: this.inspectorOpen,
         activeProjectId: this.activeProjectId,
         projectUiLayouts: Object.fromEntries(this.projectUiLayouts.entries()),
@@ -1243,6 +1276,7 @@ export class BackendIpcHandler {
           sess.compactionCount = (sess.compactionCount ?? 0) + 1;
           sess.lastCompactionSummary = compactRes.summary;
           sess.lastInputTokens = compactRes.summary.tokensAfter;
+          sess.rollingTurns = [];
           sess.contextWindowTokens = limits.contextWindowTokens;
           sess.workingBudgetTokens = workingBudgetTokens;
           sess.workingDigest = [compactRes.summary.lastCompletedAction];
@@ -1278,6 +1312,8 @@ export class BackendIpcHandler {
               emulatorCapabilities: detectEmulatorCapabilities(),
               darkMode: this.darkMode,
               locale: this.locale,
+              reportLanguage: this.appReportLanguage,
+              thinkInEnglish: this.appThinkInEnglish,
               inspectorOpen: this.inspectorOpen,
               activeProjectId: this.activeProjectId,
               roleModels: Object.fromEntries(this.roleModels.entries()),
@@ -1323,6 +1359,8 @@ export class BackendIpcHandler {
           }
           if (typeof req.darkMode === 'boolean') this.darkMode = req.darkMode;
           if (req.locale === 'en' || req.locale === 'ko') this.locale = req.locale;
+          if (req.reportLanguage) this.appReportLanguage = req.reportLanguage;
+          if (typeof req.thinkInEnglish === 'boolean') this.appThinkInEnglish = req.thinkInEnglish;
           if (typeof req.inspectorOpen === 'boolean') this.inspectorOpen = req.inspectorOpen;
           if (req.activeProjectId !== undefined) this.activeProjectId = req.activeProjectId;
           if (req.roleModels) {
@@ -1356,6 +1394,8 @@ export class BackendIpcHandler {
               emulatorCapabilities: detectEmulatorCapabilities(),
               darkMode: this.darkMode,
               locale: this.locale,
+              reportLanguage: this.appReportLanguage,
+              thinkInEnglish: this.appThinkInEnglish,
               inspectorOpen: this.inspectorOpen,
               activeProjectId: this.activeProjectId,
               roleModels: Object.fromEntries(this.roleModels.entries()),
@@ -1388,6 +1428,12 @@ export class BackendIpcHandler {
             cur.executionMode = req.executionMode;
             this.onboarding.setExecutionMode(req.projectId, req.executionMode);
           }
+
+          if (req.reportLanguage === null) delete cur.reportLanguage;
+          else if (req.reportLanguage !== undefined) cur.reportLanguage = req.reportLanguage;
+
+          if (req.thinkInEnglish === null) delete cur.thinkInEnglish;
+          else if (req.thinkInEnglish !== undefined) cur.thinkInEnglish = req.thinkInEnglish;
 
           if (req.sandboxBackend === null || req.sandboxBackend === '') {
             delete cur.sandboxBackend;
@@ -1739,17 +1785,169 @@ export class BackendIpcHandler {
     return existing;
   }
 
+  private resolveProjectLanguagePolicy(projectId: string): {
+    thinkInEnglish: boolean;
+    reportLanguageSetting: 'auto' | 'en' | 'ko' | 'ja' | 'zh';
+    resolvedReportLanguage: 'en' | 'ko' | 'ja' | 'zh';
+    reportLanguageLabel: string;
+  } {
+    const ov = this.projectSettingsOverrides.get(projectId);
+    const reportLanguageSetting = ov?.reportLanguage ?? this.appReportLanguage;
+    const resolvedReportLanguage =
+      reportLanguageSetting === 'auto' ? this.locale : reportLanguageSetting;
+    const thinkInEnglish = ov?.thinkInEnglish ?? this.appThinkInEnglish;
+    const labels: Record<'en' | 'ko' | 'ja' | 'zh', string> = {
+      en: 'English',
+      ko: 'Korean',
+      ja: 'Japanese',
+      zh: 'Chinese',
+    };
+    return {
+      thinkInEnglish,
+      reportLanguageSetting,
+      resolvedReportLanguage,
+      reportLanguageLabel: labels[resolvedReportLanguage],
+    };
+  }
+
+  private acquireReusableRoleSession(params: {
+    projectId: string;
+    role: Role;
+    slotKey?: string;
+    modelId: string;
+    modelSource: ManagedSessionRecord['modelSource'];
+    modelRationale: string;
+    sandboxProfile?: ManagedSessionRecord['sandboxProfile'];
+    reasonTitle: string;
+    reasonSummary: string;
+    detail?: unknown;
+  }): ManagedSessionRecord {
+    const list = this.projectSessions.get(params.projectId) ?? [];
+    const sessionId =
+      params.role === 'conversation'
+        ? `conv-${params.projectId}`
+        : params.role === 'coordinator'
+          ? `coord-${params.projectId}`
+          : params.role === 'executor'
+            ? `exec-${params.projectId}-slot-${params.slotKey ?? '1'}`
+            : params.role === 'reviewer'
+              ? `rev-${params.projectId}`
+              : `rep-${params.projectId}`;
+
+    let sess = list.find((s) => s.sessionId === sessionId && !s.archived);
+    const limits = getModelContextLimits(params.modelId);
+    const projOverride = this.projectSettingsOverrides.get(params.projectId);
+    const effectiveCompactBudget =
+      projOverride?.sessionCompactThresholdTokens ?? this.sessionCompactThresholdTokens;
+    const workingBudgetTokens = Math.min(
+      effectiveCompactBudget,
+      Math.floor((limits.contextWindowTokens - limits.maxOutputTokens) * 0.75),
+    );
+
+    if (sess) {
+      sess.state = 'RUNNING';
+      sess.reuseCount = (sess.reuseCount ?? 1) + 1;
+      if (sess.modelSource !== 'explicit-override') {
+        sess.modelId = params.modelId;
+        sess.modelSource = params.modelSource;
+        sess.modelRationale = params.modelRationale;
+      }
+      if (params.sandboxProfile) {
+        sess.sandboxProfile = params.sandboxProfile;
+      }
+      sess.contextWindowTokens = limits.contextWindowTokens;
+      sess.workingBudgetTokens = workingBudgetTokens;
+      sess.events.push({
+        seq: sess.events.length + 1,
+        kind: 'STATE',
+        title: `${params.reasonTitle} (Reuse #${sess.reuseCount})`,
+        summary: `${params.reasonSummary} · warm prompt-cache & context reused`,
+        detail: params.detail,
+        timestamp: this.clock.now(),
+      });
+    } else {
+      sess = {
+        sessionId,
+        projectId: params.projectId,
+        role: params.role,
+        state: 'RUNNING',
+        archived: false,
+        modelId: params.modelId,
+        modelSource: params.modelSource,
+        modelRationale: params.modelRationale,
+        sandboxProfile: params.sandboxProfile,
+        ownershipEpoch: 1,
+        contextEpoch: 1,
+        compactionCount: 0,
+        reuseCount: 1,
+        totalInputTokens: 0,
+        totalCachedTokens: 0,
+        totalOutputTokens: 0,
+        cacheHitRatePct: 0,
+        rollingTurns: [],
+        contextWindowTokens: limits.contextWindowTokens,
+        workingBudgetTokens,
+        events: [
+          {
+            seq: 1,
+            kind: 'STATE',
+            title: params.reasonTitle,
+            summary: params.reasonSummary,
+            detail: params.detail,
+            timestamp: this.clock.now(),
+          },
+        ],
+      };
+      list.push(sess);
+    }
+    this.projectSessions.set(params.projectId, list);
+    return sess;
+  }
+
   private getProjectMemorySummary(projectId: string) {
     const bundle = this.ensureProjectMemory(projectId);
     const heads: Record<string, string> = {};
     for (const agentId of bundle.agentRoles.keys()) {
       heads[agentId] = bundle.store.getHead(agentId);
     }
+    const countsByKind: Record<string, number> = {};
+    const countsByValidity: Record<string, number> = {};
+    for (const e of bundle.entriesList) {
+      countsByKind[e.kind] = (countsByKind[e.kind] ?? 0) + 1;
+      countsByValidity[e.validity] = (countsByValidity[e.validity] ?? 0) + 1;
+    }
     return {
       validityEpoch: bundle.store.getValidityEpoch(),
+      totalCount: bundle.entriesList.length,
+      countsByKind,
+      countsByValidity,
       heads,
-      entries: bundle.entriesList.slice(-20),
-      recentSignals: bundle.recentSignals.slice(0, 8),
+      entries: bundle.entriesList.slice(-200).map((e) => ({
+        id: e.id,
+        kind: e.kind,
+        content: e.content,
+        validity: e.validity,
+        evidenceKind: e.evidenceKind,
+        confidence: e.confidence,
+        significance: e.significance,
+        retentionClass: e.retentionClass,
+        createdAt: e.createdAt,
+        memoryRevision: e.memoryRevision,
+        agentId: e.scope.agentId,
+        sourceRefs: e.sourceRefs,
+        applicableWhen: e.applicableWhen,
+        supersededBy: e.supersededBy,
+      })),
+      recentSignals: bundle.recentSignals.slice(0, 24).map((s) => ({
+        id: s.id,
+        type: s.type,
+        content: s.content,
+        sourceRefs: s.sourceRefs,
+        relevance: s.relevance,
+        confidence: s.confidence,
+        expectedUtility: s.expectedUtility,
+        expiresAt: s.expiresAt,
+      })),
     };
   }
 
@@ -1911,11 +2109,15 @@ export class BackendIpcHandler {
 
     const projection = entry.runtime.getStatusProjection();
     const effSettings = params.role === 'coordinator' ? this.getEffectiveSettings(params.projectId) : undefined;
+    const langPolicy = this.resolveProjectLanguagePolicy(params.projectId);
     const composed = composeRolePrompt({
       role: params.role,
       contextEpoch: sess?.contextEpoch ?? 1,
       ownershipEpoch: proj?.onboarding.ownershipEpoch ?? 1,
       generationVector: {},
+      thinkInEnglish: langPolicy.thinkInEnglish,
+      reportLanguage: langPolicy.resolvedReportLanguage,
+      priorMessages: sess?.rollingTurns ?? [],
       statusProjection: projection,
       workingContext: `${params.workingContext ?? ''}${priorHandoffContext}${digestContext}${memoryContext}${noticeContext}`.trim() || undefined,
       latestTurn: params.latestTurn,
@@ -1941,6 +2143,9 @@ export class BackendIpcHandler {
         policyAllowedForOpenAI: true,
       })),
     });
+    if (sess) {
+      sess.promptCacheKey = composed.manifest.promptCacheKey;
+    }
 
     const provider = new OpenAIResponsesProvider({ apiKey: this.openAiApiKey });
     const steps: Array<{ label: string; role: string; sessionId: string; status: 'done' | 'running' | 'failed' }> = [];
@@ -1971,7 +2176,16 @@ export class BackendIpcHandler {
           totalCachedTokens += ev.cachedTokens;
           totalInputTokens += ev.inputTokens;
           latestRoundInputTokens = ev.inputTokens;
-          if (sess) sess.lastInputTokens = ev.inputTokens;
+          if (sess) {
+            sess.lastInputTokens = ev.inputTokens;
+            sess.totalInputTokens = (sess.totalInputTokens ?? 0) + ev.inputTokens;
+            sess.totalCachedTokens = (sess.totalCachedTokens ?? 0) + ev.cachedTokens;
+            sess.totalOutputTokens = (sess.totalOutputTokens ?? 0) + ev.outputTokens;
+            sess.cacheHitRatePct =
+              sess.totalInputTokens > 0
+                ? Math.round((sess.totalCachedTokens / sess.totalInputTokens) * 100)
+                : 0;
+          }
         } else if (ev.type === 'completed') {
           roundText = ev.outputText;
           roundToolCalls = ev.toolCalls;
@@ -2137,6 +2351,7 @@ export class BackendIpcHandler {
             sess.compactionCount = (sess.compactionCount ?? 0) + 1;
             sess.lastCompactionSummary = compactRes.summary;
             sess.lastInputTokens = compactRes.summary.tokensAfter;
+            sess.rollingTurns = [];
             sess.workingDigest = [compactRes.summary.lastCompletedAction];
           }
           this.recordSessionEvent(params.projectId, params.sessionId, {
@@ -2152,6 +2367,13 @@ export class BackendIpcHandler {
     if (sess) {
       const digestEntry = `Turn: ${params.latestTurn.slice(0, 120)} -> ${(replyText || '(tool actions)').slice(0, 180)}`;
       sess.workingDigest = [...(sess.workingDigest ?? []), digestEntry].slice(-16);
+      if (replyText) {
+        sess.rollingTurns = [
+          ...(sess.rollingTurns ?? []),
+          { role: 'user' as const, content: params.latestTurn.slice(0, 1200) },
+          { role: 'assistant' as const, content: replyText.slice(0, 1200) },
+        ].slice(-12);
+      }
       const digestTokens = Math.ceil(sess.workingDigest.join('\n').length / 3.5);
       if (digestTokens >= Math.floor(workingBudgetTokens * 0.8) && isSafeCompactionBoundary(inputHistory)) {
         const turnCompact = await compactSessionContext({
@@ -2182,6 +2404,7 @@ export class BackendIpcHandler {
           sess.compactionCount = (sess.compactionCount ?? 0) + 1;
           sess.lastCompactionSummary = turnCompact.summary;
           sess.lastInputTokens = turnCompact.summary.tokensAfter;
+          sess.rollingTurns = [];
           sess.workingDigest = [turnCompact.summary.lastCompletedAction];
           this.recordSessionEvent(params.projectId, params.sessionId, {
             kind: 'COMPACT',
@@ -2349,10 +2572,10 @@ export class BackendIpcHandler {
 
         await transitionChecklists('EXEC');
 
-        // Dispatch all ready milestones concurrently in separate scoped Executor sessions
+        // Dispatch all ready milestones concurrently reusing warm Executor slot sessions across waves
         const waveResults = await Promise.all(
           readyMilestones.map(async (ms, mIdx) => {
-            const execId = `exec-w${waveIdx}-${mIdx + 1}-${this.clock.now() % 10000}`;
+            const slotKey = String(mIdx + 1);
             const effSettings = this.getEffectiveSettings(projectId);
             const catalogPool = this.catalogCache.length > 0 ? this.catalogCache : FALLBACK_MODELS;
             const roleOverride = projOverride?.roleModels.executor ?? this.roleModels.get('executor');
@@ -2373,7 +2596,6 @@ export class BackendIpcHandler {
             const chosenRationale = planModelValid
               ? (ms.modelSelectionRationale ?? `Coordinator plan assigned ${ms.assignedModel} for ${ms.id}`)
               : `Role default / auto-selected ${chosenModelId} for executor`;
-            const execLimits = getModelContextLimits(chosenModelId);
             const execSandboxProfile = {
               backend: ms.sandboxProfile?.backend ?? effSettings.effective.sandboxBackend,
               allowNetwork:
@@ -2382,42 +2604,24 @@ export class BackendIpcHandler {
                 ms.sandboxProfile?.blastRadiusNote ??
                 'Isolated workspace/sandbox to limit agent mistake blast radius',
             };
-            const execSess: ManagedSessionRecord = {
-              sessionId: execId,
+            const execSess = this.acquireReusableRoleSession({
               projectId,
               role: 'executor',
-              state: 'RUNNING',
-              archived: false,
+              slotKey,
               modelId: chosenModelId,
               modelSource: chosenSource,
               modelRationale: chosenRationale,
               sandboxProfile: execSandboxProfile,
-              contextEpoch: 1,
-              compactionCount: 0,
-              contextWindowTokens: execLimits.contextWindowTokens,
-              workingBudgetTokens: Math.min(
-                this.sessionCompactThresholdTokens,
-                Math.floor((execLimits.contextWindowTokens - execLimits.maxOutputTokens) * 0.75),
-              ),
-              ownershipEpoch: 1,
-              events: [
-                {
-                  seq: 1,
-                  kind: 'STATE',
-                  title: `Assigned Milestone ${ms.id}`,
-                  summary: `${ms.title ?? ms.description ?? ms.id} · model=${chosenModelId} (${chosenSource}) · sandbox=${execSandboxProfile.backend} (net=${execSandboxProfile.allowNetwork ? 'on' : 'off'})`,
-                  detail: {
-                    modelId: chosenModelId,
-                    modelSource: chosenSource,
-                    modelRationale: chosenRationale,
-                    sandboxProfile: execSandboxProfile,
-                  },
-                  timestamp: this.clock.now(),
-                },
-              ],
-            };
-            list.push(execSess);
-            this.projectSessions.set(projectId, list);
+              reasonTitle: `Assigned Milestone ${ms.id}`,
+              reasonSummary: `${ms.title ?? ms.description ?? ms.id} · model=${chosenModelId} (${chosenSource}) · sandbox=${execSandboxProfile.backend} (net=${execSandboxProfile.allowNetwork ? 'on' : 'off'})`,
+              detail: {
+                modelId: chosenModelId,
+                modelSource: chosenSource,
+                modelRationale: chosenRationale,
+                sandboxProfile: execSandboxProfile,
+              },
+            });
+            const execId = execSess.sessionId;
             await entry.runtime.commitDurableMutation(
               `ms-run-${ms.id}-${this.clock.now()}`,
               ms.id,
@@ -2435,7 +2639,7 @@ export class BackendIpcHandler {
               },
             );
 
-            const msHandoffRef = `.agent-idea/docs/handoffs/${execId}.md`;
+            const msHandoffRef = `.agent-idea/docs/handoffs/${ms.id}-${execId}.md`;
             const upstreamHandoffs = ms.dependencyIds
               .map((depId) => entry.runtime.getState().milestones[depId]?.handoffRef)
               .filter(Boolean);
@@ -2454,13 +2658,20 @@ export class BackendIpcHandler {
               latestTurn: `Implement ONLY your assigned milestone "${ms.title ?? ms.id}" (${ms.id}).\n1) Read relevant checklist docs (documents.read) and upstream HANDOFFs if any.\n2) Use workspace.write / allowed tools to build your milestone's deliverables.\n3) Write your milestone HANDOFF to "${msHandoffRef}" via documents.write and call execution.checkpoint.\n4) You may coordinate with parallel peers via sessions.list_relevant / sessions.send.`,
             });
 
-            execSess.state = 'CLOSED';
-            execSess.archived = true;
-            execSess.archivedAt = this.clock.now();
+            if (execRes.error) {
+              execSess.state = 'CLOSED';
+              execSess.archived = true;
+              execSess.archivedAt = this.clock.now();
+            } else {
+              // Keep executor slot warm (IDLE) so subsequent waves reuse its prompt cache & context
+              execSess.state = 'IDLE';
+            }
             this.recordSessionEvent(projectId, execId, {
               kind: 'STATE',
-              title: 'Session Archived',
-              summary: execRes.error ? `Error: ${execRes.error}` : `Milestone ${ms.id} HANDOFF submitted & archived`,
+              title: execRes.error ? 'Session Archived (Error)' : 'Returned to Warm Pool',
+              summary: execRes.error
+                ? `Error: ${execRes.error}`
+                : `Milestone ${ms.id} HANDOFF submitted · kept warm for cache reuse (hits=${execSess.cacheHitRatePct ?? 0}%)`,
             });
 
             if (!execRes.error) {
@@ -2491,35 +2702,23 @@ export class BackendIpcHandler {
           return;
         }
 
-        // Independent Reviewer verifies the wave's HANDOFFs & artifacts
+        // Independent Reviewer verifies the wave's HANDOFFs & artifacts (reused warm session)
         await transitionChecklists('VERIFY');
-        const revId = `rev-w${waveIdx}-${this.clock.now() % 10000}`;
         const revDecision = selectModelFromCatalog(this.catalogCache, {
           role: 'reviewer',
           riskTier: 'HIGH_ASSURANCE',
           explicitOverride: projOverride?.roleModels.reviewer ?? this.roleModels.get('reviewer'),
         });
-        const revSess: ManagedSessionRecord = {
-          sessionId: revId,
+        const revSess = this.acquireReusableRoleSession({
           projectId,
           role: 'reviewer',
-          state: 'RUNNING',
-          archived: false,
           modelId: revDecision.modelId,
           modelSource: revDecision.source,
           modelRationale: revDecision.rationale,
-          ownershipEpoch: 1,
-          events: [
-            {
-              seq: 1,
-              kind: 'STATE',
-              title: `Wave ${waveIdx} Review Started`,
-              summary: `Verifying milestones: ${waveResults.map((w) => w.ms.id).join(', ')}`,
-              timestamp: this.clock.now(),
-            },
-          ],
-        };
-        list.push(revSess);
+          reasonTitle: `Wave ${waveIdx} Review Started`,
+          reasonSummary: `Verifying milestones: ${waveResults.map((w) => w.ms.id).join(', ')}`,
+        });
+        const revId = revSess.sessionId;
         for (const w of waveResults) {
           const curMs = entry.runtime.getState().milestones[w.ms.id] ?? w.ms;
           await entry.runtime.commitDurableMutation(
@@ -2539,15 +2738,13 @@ export class BackendIpcHandler {
           workingContext: `Wave ${waveIdx} HANDOFF refs: ${JSON.stringify(waveResults.map((w) => w.msHandoffRef))}`,
           latestTurn: `Independently review Wave ${waveIdx} milestones (${waveResults.map((w) => w.ms.id).join(', ')}) against:\n${checklistSummary}\n\nSteps:\n1) Read checklist docs, HANDOFFs, and workspace artifacts.\n2) Submit your verdict via review.submit_verdict ("PASS" | "PARTIAL" | "FAIL").`,
         });
-        revSess.state = 'CLOSED';
-        revSess.archived = true;
-        revSess.archivedAt = this.clock.now();
+        revSess.state = 'IDLE';
         const verdictStr = (latestReviewRes.reviewVerdict?.verdict ?? 'PASS').toUpperCase();
         const verdictSum = latestReviewRes.reviewVerdict?.summary ?? latestReviewRes.replyText.slice(0, 140);
         this.recordSessionEvent(projectId, revId, {
           kind: 'REVIEW',
           title: `Review Verdict: ${verdictStr}`,
-          summary: verdictSum,
+          summary: `${verdictSum} · kept warm (hits=${revSess.cacheHitRatePct ?? 0}%)`,
         });
         this.recordRoleMemoryLesson(
           projectId,
@@ -2586,51 +2783,38 @@ export class BackendIpcHandler {
       };
       const seqNum = seqBase;
 
-      // 4. Reporter: Reconcile evidence, write report doc, publish to chat & archive
-      const repId = `rep-${seqNum}-${this.clock.now() % 10000}`;
+      // 4. Reporter: Reconcile evidence, write report doc, publish in project report language (warm reused session)
+      const langPolicy = this.resolveProjectLanguagePolicy(projectId);
       const repDecision = selectModelFromCatalog(this.catalogCache, {
         role: 'reporter',
         riskTier: 'STANDARD',
         explicitOverride: projOverride?.roleModels.reporter ?? this.roleModels.get('reporter'),
       });
-      const repSess: ManagedSessionRecord = {
-        sessionId: repId,
+      const repSess = this.acquireReusableRoleSession({
         projectId,
         role: 'reporter',
-        state: 'RUNNING',
-        archived: false,
         modelId: repDecision.modelId,
         modelSource: repDecision.source,
         modelRationale: repDecision.rationale,
-        ownershipEpoch: 1,
-        events: [
-          {
-            seq: 1,
-            kind: 'STATE',
-            title: 'Reporter Reconciling Evidence',
-            summary: 'Preparing verified report for user publication',
-            timestamp: this.clock.now(),
-          },
-        ],
-      };
-      list.push(repSess);
+        reasonTitle: 'Reporter Reconciling Evidence',
+        reasonSummary: `Preparing verified report in ${langPolicy.reportLanguageLabel} (${langPolicy.resolvedReportLanguage})`,
+      });
+      const repId = repSess.sessionId;
 
-      const reportDocRef = `.agent-idea/docs/reports/${repId}.md`;
+      const reportDocRef = `.agent-idea/docs/reports/${repId}-${seqNum}.md`;
       const repRes = await this.runLiveRoleSession({
         projectId,
         sessionId: repId,
         role: 'reporter',
         maxRounds: 6,
         workingContext: `Reviewer verdict: ${JSON.stringify(revRes.reviewVerdict ?? { verdict: 'PASS', summary: revRes.replyText })}\nExecutor HANDOFF: ${handoffDocRef}`,
-        latestTurn: `Reconcile the evidence for:\n${checklistSummary}\n\nSteps:\n1) Inspect artifacts.lookup / documents.read.\n2) Write a concise report document to "${reportDocRef}" via documents.write.\n3) Call report.submit with kind="FINAL" (or "INTERMEDIATE" if not PASS), verdict="${revRes.reviewVerdict?.verdict ?? 'PASS'}", checklistIds=${JSON.stringify(openChecklists.map((c) => c.id))}, and summary.\n4) Write your final user-facing response in Korean summarizing what was built and verified.`,
+        latestTurn: `Reconcile the evidence for:\n${checklistSummary}\n\nSteps:\n1) Inspect artifacts.lookup / documents.read.\n2) Write a concise report document to "${reportDocRef}" via documents.write (in English for canonical artifact caching).\n3) Call report.submit with kind="FINAL" (or "INTERMEDIATE" if not PASS), verdict="${revRes.reviewVerdict?.verdict ?? 'PASS'}", checklistIds=${JSON.stringify(openChecklists.map((c) => c.id))}, and summary.\n4) Write your final user-facing response in ${langPolicy.reportLanguageLabel} (${langPolicy.resolvedReportLanguage}) summarizing what was built and verified.`,
       });
-      repSess.state = 'CLOSED';
-      repSess.archived = true;
-      repSess.archivedAt = this.clock.now();
+      repSess.state = 'IDLE';
       this.recordSessionEvent(projectId, repId, {
         kind: 'STATE',
-        title: 'Report Published & Archived',
-        summary: repRes.reportSubmitted?.summary ?? 'Report published to chat',
+        title: 'Report Published (Kept Warm)',
+        summary: `${repRes.reportSubmitted?.summary ?? 'Report published to chat'} · lang=${langPolicy.resolvedReportLanguage}`,
       });
 
       const history = this.projectMessages.get(projectId) ?? [];
@@ -2694,65 +2878,149 @@ export class BackendIpcHandler {
       },
     });
 
-    // Automatically spawn scoped Executor, Reviewer, and Reporter sessions, then archive upon completion
+    // Reuse warm role sessions across turns to maximize prompt-cache & context reuse
+    const langPolicy = this.resolveProjectLanguagePolicy(projectId);
+    const applyDetCacheStats = (sess: ManagedSessionRecord, baseInput: number) => {
+      const reused = (sess.reuseCount ?? 1) > 1;
+      const inputTok = baseInput + (sess.reuseCount ?? 1) * 180;
+      const cachedTok = reused ? Math.round(inputTok * 0.78) : Math.round(inputTok * 0.15);
+      sess.totalInputTokens = (sess.totalInputTokens ?? 0) + inputTok;
+      sess.totalCachedTokens = (sess.totalCachedTokens ?? 0) + cachedTok;
+      sess.totalOutputTokens = (sess.totalOutputTokens ?? 0) + 140;
+      sess.lastInputTokens = inputTok;
+      sess.cacheHitRatePct =
+        sess.totalInputTokens > 0
+          ? Math.round((sess.totalCachedTokens / sess.totalInputTokens) * 100)
+          : 0;
+      if (!sess.promptCacheKey) {
+        sess.promptCacheKey = `${sess.role}:det-${projectId.slice(0, 12)}`;
+      }
+    };
+
+    const convSess = this.acquireReusableRoleSession({
+      projectId,
+      role: 'conversation',
+      modelId: selectModelFromCatalog(this.catalogCache, {
+        role: 'conversation',
+        riskTier: 'STANDARD',
+        explicitOverride: projOverride?.roleModels.conversation ?? this.roleModels.get('conversation'),
+      }).modelId,
+      modelSource: 'coordinator-auto',
+      modelRationale: 'Front Desk warm intake session',
+      reasonTitle: 'Intake Parsed',
+      reasonSummary: `Turn received for ${chkId} (thinkInEnglish=${langPolicy.thinkInEnglish})`,
+    });
+    applyDetCacheStats(convSess, 1400);
+    convSess.state = 'IDLE';
+
+    const coordDecision = selectModelFromCatalog(this.catalogCache, {
+      role: 'coordinator',
+      riskTier: 'HIGH_ASSURANCE',
+      explicitOverride: projOverride?.roleModels.coordinator ?? this.roleModels.get('coordinator'),
+    });
+    const coordSess = this.acquireReusableRoleSession({
+      projectId,
+      role: 'coordinator',
+      modelId: coordDecision.modelId,
+      modelSource: coordDecision.source,
+      modelRationale: coordDecision.rationale,
+      reasonTitle: 'Coordinator Elaboration',
+      reasonSummary: `Elaborated ${chkId} in English`,
+    });
+    applyDetCacheStats(coordSess, 2400);
+    coordSess.state = 'IDLE';
+
     const execDecision = selectModelFromCatalog(this.catalogCache, {
       role: 'executor',
       riskTier: 'STANDARD',
       explicitOverride: projOverride?.roleModels.executor ?? this.roleModels.get('executor'),
     });
+    const execSess = this.acquireReusableRoleSession({
+      projectId,
+      role: 'executor',
+      slotKey: '1',
+      modelId: execDecision.modelId,
+      modelSource: execDecision.source,
+      modelRationale: execDecision.rationale,
+      reasonTitle: 'Assigned by Coordinator',
+      reasonSummary: `Milestone for ${chkId}`,
+    });
+    const execId = execSess.sessionId;
+    applyDetCacheStats(execSess, 3200);
+    execSess.state = 'IDLE';
+    this.recordSessionEvent(projectId, execId, {
+      kind: 'PROCEDURE',
+      title: 'Executed & Submitted HANDOFF',
+      summary: `Completed scoped work for ${chkId} · cache hit ${execSess.cacheHitRatePct}%`,
+    });
+
     const revDecision = selectModelFromCatalog(this.catalogCache, {
       role: 'reviewer',
       riskTier: 'HIGH_ASSURANCE',
       explicitOverride: projOverride?.roleModels.reviewer ?? this.roleModels.get('reviewer'),
     });
-    const now = this.clock.now();
-    const list = this.projectSessions.get(projectId) ?? [];
+    const revSess = this.acquireReusableRoleSession({
+      projectId,
+      role: 'reviewer',
+      modelId: revDecision.modelId,
+      modelSource: revDecision.source,
+      modelRationale: revDecision.rationale,
+      reasonTitle: 'Independent RESULT Review',
+      reasonSummary: `Verdict: PASS for ${chkId}`,
+    });
+    const revId = revSess.sessionId;
+    applyDetCacheStats(revSess, 2100);
+    revSess.state = 'IDLE';
+    this.recordSessionEvent(projectId, revId, {
+      kind: 'REVIEW',
+      title: 'Independent RESULT Review PASS',
+      summary: `Verdict: PASS for ${chkId} · cache hit ${revSess.cacheHitRatePct}%`,
+    });
 
-    const execId = `exec-${seqNum}`;
-    const revId = `rev-${seqNum}`;
-    list.push(
-      {
-        sessionId: execId,
-        projectId,
-        role: 'executor',
-        state: 'CLOSED',
-        archived: true,
-        archivedAt: now + 2,
-        modelId: execDecision.modelId,
-        modelSource: execDecision.source,
-        modelRationale: execDecision.rationale,
-        ownershipEpoch: 1,
-        events: [
-          { seq: 1, kind: 'STATE', title: 'Assigned by Coordinator', summary: `Milestone for ${chkId}`, timestamp: now },
-          { seq: 2, kind: 'PROCEDURE', title: 'Executed & Submitted HANDOFF', summary: 'Completed scoped work and submitted HANDOFF', timestamp: now + 1 },
-          { seq: 3, kind: 'STATE', title: 'Session Archived', summary: 'Completed and automatically archived', timestamp: now + 2 },
-        ],
-      },
-      {
-        sessionId: revId,
-        projectId,
-        role: 'reviewer',
-        state: 'CLOSED',
-        archived: true,
-        archivedAt: now + 3,
-        modelId: revDecision.modelId,
-        modelSource: revDecision.source,
-        modelRationale: revDecision.rationale,
-        ownershipEpoch: 1,
-        events: [
-          { seq: 1, kind: 'REVIEW', title: 'Independent RESULT Review', summary: `Verdict: PASS for ${chkId}`, timestamp: now + 2 },
-          { seq: 2, kind: 'STATE', title: 'Session Archived', summary: 'Review complete; automatically archived', timestamp: now + 3 },
-        ],
-      },
+    const repDecision = selectModelFromCatalog(this.catalogCache, {
+      role: 'reporter',
+      riskTier: 'STANDARD',
+      explicitOverride: projOverride?.roleModels.reporter ?? this.roleModels.get('reporter'),
+    });
+    const repSess = this.acquireReusableRoleSession({
+      projectId,
+      role: 'reporter',
+      modelId: repDecision.modelId,
+      modelSource: repDecision.source,
+      modelRationale: repDecision.rationale,
+      reasonTitle: 'Report Published',
+      reasonSummary: `Reporting in ${langPolicy.reportLanguageLabel} (${langPolicy.resolvedReportLanguage})`,
+    });
+    applyDetCacheStats(repSess, 1600);
+    repSess.state = 'IDLE';
+
+    this.recordRoleMemoryLesson(
+      projectId,
+      'coordinator',
+      'project',
+      `Tracked requirement ${chkId}: ${text.slice(0, 120)}`,
+      [chkId],
     );
-    this.projectSessions.set(projectId, list);
+    this.recordRoleMemoryLesson(
+      projectId,
+      'executor',
+      'procedural',
+      `Completed ${chkId} in warm slot ${execId} (reuse #${execSess.reuseCount}, cache hit ${execSess.cacheHitRatePct}%)`,
+      [chkId, execId],
+    );
+
+    const replyText =
+      langPolicy.resolvedReportLanguage === 'ko'
+        ? `**${text.slice(0, 60)}** 작업을 완료했습니다.\n\n- 체크리스트 \`${chkId}\`를 \`${coordSess.sessionId}\`에서 영문 사고 정책으로 정리했습니다\n- 재사용 워커 \`${execId}\` (재사용 #${execSess.reuseCount}, 캐시 적중 ${execSess.cacheHitRatePct}%)에서 실행했습니다\n- 독립 검토 \`${revId}\`에서 \`PASS\` 판정을 받았습니다`
+        : `Completed **${text.slice(0, 60)}**.\n\n- Elaborated checklist \`${chkId}\` under \`${coordSess.sessionId}\` (Think in English)\n- Executed in warm session \`${execId}\` (reuse #${execSess.reuseCount}, cache hit ${execSess.cacheHitRatePct}%)\n- Independent \`RESULT\` review passed in \`${revId}\``;
 
     return {
-      replyText: `Completed **${text.slice(0, 60)}**.\n\n- Elaborated checklist \`${chkId}\` under \`coord-${projectId}\`\n- Executed scoped work in \`${execId}\` and archived session\n- Independent \`RESULT\` review passed in \`${revId}\` and archived session`,
+      replyText,
       steps: [
-        { label: `Intake parsed (${chkId})`, role: 'conversation', sessionId: `conv-${projectId}`, status: 'done' },
+        { label: `Intake parsed (${chkId})`, role: 'conversation', sessionId: convSess.sessionId, status: 'done' },
         { label: `Executed & HANDOFF`, role: 'executor', sessionId: execId, status: 'done' },
         { label: `Independent Review PASS`, role: 'reviewer', sessionId: revId, status: 'done' },
+        { label: `Reported (${langPolicy.resolvedReportLanguage})`, role: 'reporter', sessionId: repSess.sessionId, status: 'done' },
       ],
     };
   }
@@ -2848,12 +3116,15 @@ export class BackendIpcHandler {
     const builtinFeatures = resolveEffectiveBuiltinFeatures(this.appEnabledFeatures, ov.enabledFeatures);
     const effectiveFeatures: Record<string, boolean> = {};
     for (const bf of builtinFeatures) effectiveFeatures[bf.id] = bf.enabled;
+    const langPolicy = this.resolveProjectLanguagePolicy(projectId);
     return {
       projectId,
       appDefaults: {
         defaultModel: this.selectedModel,
         sessionCompactThresholdTokens: this.sessionCompactThresholdTokens,
         executionMode: this.appExecutionMode,
+        reportLanguage: this.appReportLanguage,
+        thinkInEnglish: this.appThinkInEnglish,
         sandboxBackend: this.appSandboxBackend,
         sandboxConfig: this.appSandboxConfig,
         emulatorConfig: this.appEmulatorConfig,
@@ -2866,6 +3137,9 @@ export class BackendIpcHandler {
         sessionCompactThresholdTokens:
           ov.sessionCompactThresholdTokens ?? this.sessionCompactThresholdTokens,
         executionMode: ov.executionMode ?? this.appExecutionMode,
+        reportLanguage: langPolicy.resolvedReportLanguage,
+        reportLanguageSetting: langPolicy.reportLanguageSetting,
+        thinkInEnglish: langPolicy.thinkInEnglish,
         sandboxBackend: ov.sandboxConfig?.backend ?? ov.sandboxBackend ?? this.appSandboxBackend,
         sandboxConfig: {
           ...this.appSandboxConfig,

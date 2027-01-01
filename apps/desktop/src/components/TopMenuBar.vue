@@ -54,11 +54,15 @@ const { t } = useI18n();
       <span :class="['pill', store.currentProject.executionMode === 'TRUSTED_HOST_EXECUTION' ? 'pill-danger' : 'pill-muted']">
         {{ store.currentProject.executionMode }}
       </span>
+      <span class="pill pill-info">
+        {{ t('menubar.langPolicyBadge', { think: store.effectiveThinkInEnglish ? t('menubar.thinkEn') : t('menubar.thinkLocal'), lang: store.effectiveReportLanguage.toUpperCase() }) }}
+      </span>
     </div>
     <div class="header-actions">
       <button class="tab-btn" @click="store.openMdiTab('chat', t('tabs.chat'))">{{ t('menubar.addChat') }}</button>
       <button class="tab-btn" @click="store.openMdiTab('watch', t('tabs.watch'))">{{ t('menubar.addWatch') }}</button>
       <button class="tab-btn" @click="store.openMdiTab('pipeline', t('tabs.pipeline'))">{{ t('menubar.addPipeline') }}</button>
+      <button class="tab-btn" @click="store.openMdiTab('memory', t('tabs.memory'))">{{ t('menubar.addMemory') }}</button>
       <button class="tab-btn" @click="store.openMdiTab('observer', t('tabs.observer'))">{{ t('menubar.addObserver') }}</button>
       <button class="tab-btn" @click="store.openMdiTab('capabilities', t('tabs.capabilities')); store.refreshCapabilities()">{{ t('menubar.addCapabilities') }}</button>
       <button class="tab-btn" @click="store.globalSettingsVisible = false; store.projectSettingsVisible = true">{{ t('menubar.settings') }}</button>

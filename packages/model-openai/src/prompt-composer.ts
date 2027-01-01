@@ -307,7 +307,7 @@ export interface ComposedPrompt {
   /** Cache-friendly deterministic prefix: Constitution -> Role Contract -> Project Conventions -> stable Pinned Docs */
   instructions: string;
   /** Dynamic suffix data: StatusProjection / AssignmentBrief / WorkingContext / LatestTurn (supports multimodal) */
-  suffixMessages: Array<{ role: 'developer' | 'user'; content: string | InputContentPart[] }>;
+  suffixMessages: Array<{ role: 'developer' | 'user' | 'assistant'; content: string | InputContentPart[] }>;
   tools: ToolDefinition[];
   manifest: PromptManifest;
 }
@@ -387,6 +387,38 @@ export interface ComposePromptInput {
     strengths: string[];
     tradeoffs: string[];
   }>;
+  /** Default true: internal reasoning, plans, code, tools, and handoffs stay in canonical English for prompt-cache efficiency. */
+  thinkInEnglish?: boolean;
+  /** Target language for user-facing replies and published reports (defaults to 'en'). */
+  reportLanguage?: string;
+  /** Warm rolling session history appended before volatile status blocks to maximize prefix cache hits. */
+  priorMessages?: Array<{ role: 'user' | 'assistant'; content: string }>;
+}
+
+const REPORT_LANGUAGE_LABELS: Record<string, string> = {
+  en: 'English',
+  ko: 'Korean',
+  ja: 'Japanese',
+  zh: 'Chinese',
+};
+
+function buildLanguagePolicySection(
+  role: Role,
+  thinkInEnglish: boolean,
+  reportLanguage: string,
+): string {
+  const code = (reportLanguage || 'en').toLowerCase();
+  const label = REPORT_LANGUAGE_LABELS[code] ?? code;
+  if (thinkInEnglish) {
+    if (role === 'conversation' || role === 'reporter') {
+      return `## Pipeline Language Policy\nThink, reason, decompose checklists, invoke tools, and author internal artifacts/references in canonical English for precision and prompt-cache efficiency. Write all user-facing replies and published reports in ${label} (${code}).`;
+    }
+    return `## Pipeline Language Policy\nThink in English: perform all reasoning, planning, code, comments, tool arguments, HANDOFF documents, review verdicts, and inter-session messages in canonical English. (Only the Front Desk and Reporter translate user-facing reports into ${label} (${code}) according to project settings.)`;
+  }
+  if (role === 'conversation' || role === 'reporter') {
+    return `## Pipeline Language Policy\nCommunicate and report in ${label} (${code}), while keeping JSON keys, tool names, and code identifiers canonical.`;
+  }
+  return `## Pipeline Language Policy\nPreferred project language is ${label} (${code}). Keep JSON schemas, tool names, and code identifiers canonical.`;
 }
 
 export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
@@ -426,10 +458,13 @@ export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
     }
   }
 
-  // Stable prefix: Constitution -> Role Contract -> Project Conventions -> stable Pinned Docs
+  // Stable prefix: Constitution -> Role Contract -> Language Policy -> Project Conventions -> stable Pinned Docs -> static catalogs
+  const thinkInEnglish = input.thinkInEnglish !== false;
+  const reportLanguage = (input.reportLanguage || 'en').toLowerCase();
   const prefixParts: string[] = [
     COMMON_CONSTITUTION,
     contract.text,
+    buildLanguagePolicySection(input.role, thinkInEnglish, reportLanguage),
   ];
 
   if (input.projectConventions) {
@@ -441,6 +476,43 @@ export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
       prefixParts.push(`## Pinned Document [${doc.ref}]\n${doc.content}`);
     }
   }
+  if (input.effectiveDefaults) {
+    prefixParts.push(`## PROJECT_EFFECTIVE_DEFAULTS\n${JSON.stringify(input.effectiveDefaults)}`);
+  }
+  if (input.coordinatorModelGuide && input.coordinatorModelGuide.length > 0) {
+    const sortedGuide = [...input.coordinatorModelGuide].sort((a, b) => a.id.localeCompare(b.id));
+    prefixParts.push(
+      `## MODEL_CATALOG_DECISION_GUIDE (pros/cons for per-session model assignment)\n${JSON.stringify(sortedGuide)}`,
+    );
+  }
+  if (input.availableBuiltinFeatures) {
+    const sortedBuiltins = [...input.availableBuiltinFeatures]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((f) => ({
+        id: f.id,
+        toolName: `builtin.${f.featureKey}`,
+        name: f.name,
+        effects: f.effects,
+        description: f.description,
+      }));
+    prefixParts.push(
+      `## BUILTIN_CAPABILITIES_CATALOG (allowed features for this session)\n${JSON.stringify(sortedBuiltins)}`,
+    );
+  }
+  if (input.availableSkills && input.availableSkills.length > 0) {
+    const sortedSkills = [...input.availableSkills]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        description: s.description,
+        skillMdPath: s.skillMdPath,
+        revision: s.revision,
+      }));
+    prefixParts.push(
+      `## SKILLS_CATALOG_READONLY (accessible read-only via filesystem / skills.read)\n${JSON.stringify(sortedSkills)}`,
+    );
+  }
 
   tools.sort((a, b) => a.name.localeCompare(b.name));
 
@@ -451,7 +523,17 @@ export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
     .digest('hex');
   const promptCacheKey = `${input.role}:${stablePrefixHash.slice(0, 32)}`;
 
-  const suffixMessages: Array<{ role: 'developer' | 'user'; content: string | InputContentPart[] }> = [];
+  const suffixMessages: Array<{ role: 'developer' | 'user' | 'assistant'; content: string | InputContentPart[] }> = [];
+
+  // Rolling warm conversation turns come first so growing prefix stays cache-friendly across reused session turns
+  if (input.priorMessages && input.priorMessages.length > 0) {
+    for (const pm of input.priorMessages) {
+      suffixMessages.push({
+        role: pm.role,
+        content: pm.content,
+      });
+    }
+  }
 
   if (input.statusProjection) {
     suffixMessages.push({
@@ -471,50 +553,6 @@ export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
     suffixMessages.push({
       role: 'developer',
       content: `WORKING_CONTEXT:\n${input.workingContext}`,
-    });
-  }
-
-  if (input.effectiveDefaults) {
-    suffixMessages.push({
-      role: 'developer',
-      content: `PROJECT_EFFECTIVE_DEFAULTS:\n${JSON.stringify(input.effectiveDefaults)}`,
-    });
-  }
-
-  if (input.coordinatorModelGuide && input.coordinatorModelGuide.length > 0) {
-    suffixMessages.push({
-      role: 'developer',
-      content: `MODEL_CATALOG_DECISION_GUIDE (pros/cons for per-session model assignment):\n${JSON.stringify(input.coordinatorModelGuide)}`,
-    });
-  }
-
-  if (input.availableBuiltinFeatures) {
-    suffixMessages.push({
-      role: 'developer',
-      content: `BUILTIN_CAPABILITIES_CATALOG (allowed features for this session):\n${JSON.stringify(
-        input.availableBuiltinFeatures.map((f) => ({
-          id: f.id,
-          toolName: `builtin.${f.featureKey}`,
-          name: f.name,
-          effects: f.effects,
-          description: f.description,
-        })),
-      )}`,
-    });
-  }
-
-  if (input.availableSkills && input.availableSkills.length > 0) {
-    suffixMessages.push({
-      role: 'developer',
-      content: `SKILLS_CATALOG_READONLY (accessible read-only via filesystem / skills.read):\n${JSON.stringify(
-        input.availableSkills.map((s) => ({
-          id: s.id,
-          name: s.name,
-          description: s.description,
-          skillMdPath: s.skillMdPath,
-          revision: s.revision,
-        })),
-      )}`,
     });
   }
 

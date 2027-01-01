@@ -167,6 +167,36 @@ async function saveApiKey() {
           </section>
 
           <section class="settings-card">
+            <h4>{{ t('settings.pipelineLangTitle') }}</h4>
+            <p class="muted-text" style="margin-bottom: 8px;">
+              {{ t('settings.pipelineLangDesc') }}
+            </p>
+            <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px;">
+              <input
+                type="checkbox"
+                :checked="store.appThinkInEnglish"
+                @change="store.setAppLanguagePolicy({ thinkInEnglish: ($event.target as HTMLInputElement).checked }).then(() => flashSaved(t('settings.savedLangPolicy')))"
+              />
+              <span>{{ t('settings.thinkInEnglishLabel') }}</span>
+            </label>
+            <label style="font-size: 12px;">
+              {{ t('settings.reportLangLabel') }}
+              <select
+                :value="store.appReportLanguage"
+                @change="store.setAppLanguagePolicy({ reportLanguage: ($event.target as HTMLSelectElement).value as any }).then(() => flashSaved(t('settings.savedLangPolicy')))"
+                class="select-light"
+                style="margin-left: 8px; width: 240px;"
+              >
+                <option value="auto">{{ t('settings.reportLangAuto') }}</option>
+                <option value="en">English (en)</option>
+                <option value="ko">한국어 (ko)</option>
+                <option value="ja">日本語 (ja)</option>
+                <option value="zh">中文 (zh)</option>
+              </select>
+            </label>
+          </section>
+
+          <section class="settings-card">
             <h4>{{ t('settings.openAiTitle') }}</h4>
             <form @submit.prevent="saveApiKey" class="settings-form">
               <label>
@@ -661,6 +691,38 @@ async function saveApiKey() {
       <!-- PROJECT-WIDE SETTINGS (INHERITS APPLICATION-WIDE & OVERRIDES) -->
       <template v-else-if="store.currentProject">
         <div v-if="activeSection === 'general'">
+          <section class="settings-card">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <h4 style="margin: 0;">{{ t('settings.projPipelineLangTitle') }}</h4>
+              <span :class="['pill', store.currentProject.settingsOverride.reportLanguage || store.currentProject.settingsOverride.thinkInEnglish !== undefined ? 'pill-info' : 'pill-muted']">
+                {{ store.effectiveThinkInEnglish ? 'EN Think' : 'Local Think' }} · {{ store.effectiveReportLanguage.toUpperCase() }}
+              </span>
+            </div>
+            <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 8px;">
+              <select
+                :value="store.currentProject.settingsOverride.thinkInEnglish === undefined ? '' : String(store.currentProject.settingsOverride.thinkInEnglish)"
+                @change="store.setProjectLanguagePolicyOverride({ thinkInEnglish: ($event.target as HTMLSelectElement).value === '' ? null : ($event.target as HTMLSelectElement).value === 'true' }).then(() => flashSaved(t('settings.savedLangPolicy')))"
+                class="select-light"
+              >
+                <option value="">Inherit Think-in-English ({{ store.appThinkInEnglish ? 'ON' : 'OFF' }})</option>
+                <option value="true">Override: Think in English (ON)</option>
+                <option value="false">Override: Think in Local Language (OFF)</option>
+              </select>
+              <select
+                :value="store.currentProject.settingsOverride.reportLanguage ?? ''"
+                @change="store.setProjectLanguagePolicyOverride({ reportLanguage: (($event.target as HTMLSelectElement).value || null) as any }).then(() => flashSaved(t('settings.savedLangPolicy')))"
+                class="select-light"
+              >
+                <option value="">Inherit Report Language ({{ store.appReportLanguage }})</option>
+                <option value="auto">{{ t('settings.reportLangAuto') }}</option>
+                <option value="en">Override: English (en)</option>
+                <option value="ko">Override: 한국어 (ko)</option>
+                <option value="ja">Override: 日本語 (ja)</option>
+                <option value="zh">Override: 中文 (zh)</option>
+              </select>
+            </div>
+          </section>
+
           <section class="settings-card">
             <div style="display: flex; justify-content: space-between; align-items: center;">
               <h4 style="margin: 0;">Execution Mode</h4>

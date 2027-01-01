@@ -34,6 +34,11 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
               storageKind: store.storageKind,
               selectedModel: store.selectedModel,
               locale: store.locale,
+              appReportLanguage: store.appReportLanguage,
+              appThinkInEnglish: store.appThinkInEnglish,
+              effectiveReportLanguage: store.effectiveReportLanguage,
+              effectiveThinkInEnglish: store.effectiveThinkInEnglish,
+              memorySummaryCounts: store.memorySummary.countsByKind ?? {},
               lastPushSeq: store.lastPushSeq,
               livePushConnected: store.livePushConnected,
               lastPushReason: store.lastPushReason,
@@ -125,6 +130,27 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
           reply({ ok: true, locale: store.locale });
           return;
         }
+        case 'SET_LANGUAGE_POLICY': {
+          if (p.scope === 'project') {
+            await store.setProjectLanguagePolicyOverride({
+              reportLanguage: p.reportLanguage as 'auto' | 'en' | 'ko' | 'ja' | 'zh' | null | undefined,
+              thinkInEnglish: p.thinkInEnglish as boolean | null | undefined,
+            });
+          } else {
+            await store.setAppLanguagePolicy({
+              reportLanguage: p.reportLanguage as 'auto' | 'en' | 'ko' | 'ja' | 'zh' | undefined,
+              thinkInEnglish: p.thinkInEnglish as boolean | undefined,
+            });
+          }
+          reply({
+            ok: true,
+            appReportLanguage: store.appReportLanguage,
+            appThinkInEnglish: store.appThinkInEnglish,
+            effectiveReportLanguage: store.effectiveReportLanguage,
+            effectiveThinkInEnglish: store.effectiveThinkInEnglish,
+          });
+          return;
+        }
         case 'REFRESH_CATALOG': {
           await store.refreshModelCatalog(true);
           reply({ ok: true, catalogFromLiveApi: store.catalogFromLiveApi, count: store.modelCatalog.length });
@@ -136,7 +162,7 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
           return;
         }
         case 'OPEN_TAB': {
-          store.openMdiTab(p.kind as 'chat' | 'observer' | 'pipeline' | 'watch' | 'capabilities' | 'settings' | 'inspector', String(p.title ?? 'Tab'));
+          store.openMdiTab(p.kind as 'chat' | 'observer' | 'pipeline' | 'watch' | 'memory' | 'capabilities' | 'settings' | 'inspector', String(p.title ?? 'Tab'));
           reply({ ok: true });
           return;
         }

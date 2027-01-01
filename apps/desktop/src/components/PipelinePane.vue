@@ -234,7 +234,17 @@ watch(
     <section class="docs-section">
       <div class="panel-title" style="display: flex; justify-content: space-between; align-items: center;">
         <span>{{ t('pipeline.memoryTitle', { epoch: store.memorySummary.validityEpoch }) }}</span>
-        <span class="pill pill-info">{{ t('pipeline.memoryCounts', { lessons: store.memorySummary.entries.length, signals: store.memorySummary.recentSignals.length }) }}</span>
+        <div style="display: flex; gap: 6px; align-items: center;">
+          <span class="pill pill-info">{{ t('pipeline.memoryCounts', { lessons: store.memorySummary.entries.length, signals: store.memorySummary.recentSignals.length }) }}</span>
+          <button class="btn-secondary btn-xs" @click="store.openMdiTab('memory', t('tabs.memory'))">
+            {{ t('memory.openExplorerBtn') }}
+          </button>
+        </div>
+      </div>
+      <div v-if="store.memorySummary.countsByKind && Object.keys(store.memorySummary.countsByKind).length > 0" style="display: flex; flex-wrap: wrap; gap: 6px;">
+        <span v-for="(cnt, kind) in store.memorySummary.countsByKind" :key="kind" class="pill pill-muted" style="font-size: 10px;">
+          {{ kind }}: {{ cnt }}
+        </span>
       </div>
       <div v-if="Object.keys(store.memorySummary.heads).length > 0" class="muted-text" style="font-size: 11px; display: flex; flex-wrap: wrap; gap: 8px;">
         <span v-for="(head, agentId) in store.memorySummary.heads" :key="agentId">

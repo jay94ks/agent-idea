@@ -162,7 +162,7 @@ describe('M1D Project Onboarding Acceptance (IMPLEMENTATION.md §11.1)', () => {
       'coordinator',
     ]);
 
-    // 9. CHAT_SEND automatically spawns and archives executor & reviewer sessions
+    // 9. CHAT_SEND automatically spawns executor & reviewer sessions and keeps them warm (IDLE) for prompt-cache reuse
     const chatRes = await ipc.handle({
       id: '11',
       type: 'CHAT_SEND',
@@ -170,9 +170,9 @@ describe('M1D Project Onboarding Acceptance (IMPLEMENTATION.md §11.1)', () => {
       text: 'Implement healthcheck endpoint',
     });
     expect(chatRes.ok).toBe(true);
-    const sessionsAfter = (chatRes.data as { sessions: Array<{ role: string; archived: boolean }> }).sessions;
-    expect(sessionsAfter.some((s) => s.role === 'executor' && s.archived)).toBe(true);
-    expect(sessionsAfter.some((s) => s.role === 'reviewer' && s.archived)).toBe(true);
+    const sessionsAfter = (chatRes.data as { sessions: Array<{ role: string; state: string; archived: boolean }> }).sessions;
+    expect(sessionsAfter.some((s) => s.role === 'executor' && s.state === 'IDLE' && !s.archived)).toBe(true);
+    expect(sessionsAfter.some((s) => s.role === 'reviewer' && s.state === 'IDLE' && !s.archived)).toBe(true);
 
     ipc.shutdown();
   });
