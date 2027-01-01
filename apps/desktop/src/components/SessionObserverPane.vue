@@ -1,0 +1,168 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import { type SessionEventKind, useRuntimeStore } from '../stores/runtime';
+
+const props = defineProps<{ sessionId?: string }>();
+const store = useRuntimeStore();
+
+const observerKindFilter = ref<'ALL' | SessionEventKind>('ALL');
+const observerArchiveFilter = ref<'ALL' | 'ACTIVE' | 'ARCHIVED'>('ALL');
+const observerSearch = ref('');
+const expandedEventSeqs = ref<Record<number, boolean>>({});
+
+function getFilteredSessions() {
+  const proj = store.currentProject;
+  if (!proj) return [];
+  return proj.sessions.filter((s) => {
+    if (observerArchiveFilter.value === 'ACTIVE') return !s.archived;
+    if (observerArchiveFilter.value === 'ARCHIVED') return s.archived;
+    return true;
+  });
+}
+
+function getSessionById() {
+  const proj = store.currentProject;
+  if (!proj) return null;
+  const targetId = props.sessionId ?? store.selectedObserverSessionId;
+  return proj.sessions.find((s) => s.sessionId === targetId) ?? null;
+}
+
+function getObserverEvents() {
+  const sess = getSessionById();
+  if (!sess) return [];
+  const q = observerSearch.value.trim().toLowerCase();
+  return sess.events.filter((ev) => {
+    if (observerKindFilter.value !== 'ALL' && ev.kind !== observerKindFilter.value) return false;
+    if (q) {
+      return (
+        ev.title.toLowerCase().includes(q) ||
+        ev.summary.toLowerCase().includes(q) ||
+        JSON.stringify(ev.detail ?? '').toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+}
+</script>
+
+<template>
+  <div v-if="store.currentProject" class="observer-layout">
+    <div v-if="!props.sessionId" class="observer-list-pane">
+      <div class="observer-toolbar">
+        <strong>Sessions ({{ store.currentProject.sessions.length }})</strong>
+        <select v-model="observerArchiveFilter" class="select-light" style="font-size: 12px; padding: 4px 6px;">
+          <option value="ALL">All (Active + Archived)</option>
+          <option value="ACTIVE">Active Only</option>
+          <option value="ARCHIVED">Archived Only</option>
+        </select>
+      </div>
+      <div class="session-cards">
+        <div
+          v-for="s in getFilteredSessions()"
+          :key="s.sessionId"
+          :class="['session-card', { active: store.selectedObserverSessionId === s.sessionId }]"
+          @click="store.selectedObserverSessionId = s.sessionId"
+        >
+          <div class="session-card-top">
+            <strong>{{ s.sessionId }}</strong>
+            <span :class="['pill', s.archived ? 'pill-muted' : 'pill-info']">
+              {{ s.role }}{{ s.archived ? ' · archived' : '' }}
+            </span>
+          </div>
+          <div class="session-card-sub">
+            {{ s.modelId }} · {{ s.events.length }} steps · {{ s.state }}
+          </div>
+          <button
+            type="button"
+            class="btn-xs"
+            style="margin-top: 6px;"
+            @click.stop="store.openMdiTab('observer', `Obs: ${s.sessionId}`, { sessionId: s.sessionId })"
+          >
+            Open in Tab
+          </button>
+        </div>
+        <div v-if="getFilteredSessions().length === 0" class="empty-hint">
+          Sessions are created automatically by the Coordinator when work is requested, and archived upon completion.
+        </div>
+      </div>
+    </div>
+
+    <div class="observer-detail-pane">
+      <template v-if="getSessionById()">
+        <div class="observer-detail-header">
+          <div>
+            <h3 style="margin: 0;">
+              {{ getSessionById()!.sessionId }}
+              <span class="pill pill-info">{{ getSessionById()!.role }}</span>
+              <span class="pill pill-muted">{{ getSessionById()!.modelSource }}</span>
+            </h3>
+            <div class="muted-text" style="margin-top: 4px;">
+              {{ getSessionById()!.modelRationale }}
+            </div>
+          </div>
+          <div class="observer-controls">
+            <select
+              :value="getSessionById()!.modelId"
+              @change="store.setSessionModel(getSessionById()!.sessionId, ($event.target as HTMLSelectElement).value)"
+              class="select-light"
+            >
+              <option v-for="m in store.modelCatalog" :key="m.id" :value="m.id">
+                {{ m.id }} ({{ m.tierHint }})
+              </option>
+            </select>
+            <button class="btn-secondary btn-xs" @click="store.discussInMainChat(getSessionById()!.sessionId)">
+              Discuss in main chat
+            </button>
+          </div>
+        </div>
+
+        <div class="observer-filter-bar">
+          <select v-model="observerKindFilter" class="select-light">
+            <option value="ALL">All Steps</option>
+            <option value="PROCEDURE">Procedures</option>
+            <option value="MESSAGE">Messages</option>
+            <option value="TOOL">Tools</option>
+            <option value="ARTIFACT">Artifacts</option>
+            <option value="REVIEW">Reviews</option>
+            <option value="STATE">State</option>
+          </select>
+          <input v-model="observerSearch" type="text" placeholder="Filter session steps..." class="input-light" style="flex: 1;" />
+        </div>
+
+        <div class="timeline-feed">
+          <div v-for="ev in getObserverEvents()" :key="ev.seq" class="timeline-item">
+            <div class="timeline-item-head" @click="expandedEventSeqs[ev.seq] = !expandedEventSeqs[ev.seq]">
+              <span class="pill pill-muted">#{{ ev.seq }} {{ ev.kind }}</span>
+              <strong>{{ ev.title }}</strong>
+              <span class="muted-text" style="margin-left: auto;">{{ expandedEventSeqs[ev.seq] ? '▾' : '▸' }}</span>
+            </div>
+            <div class="timeline-summary">{{ ev.summary }}</div>
+            <pre v-if="expandedEventSeqs[ev.seq] && ev.detail" class="json-pre">{{ JSON.stringify(ev.detail, null, 2) }}</pre>
+          </div>
+        </div>
+      </template>
+      <div v-else class="empty-hint" style="padding: 24px;">
+        Select or open a session to inspect all of its observable procedures and steps.
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.observer-layout { flex: 1; display: flex; min-width: 0; }
+.observer-list-pane { width: 255px; border-right: 1px solid var(--border); background: var(--surface); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.observer-toolbar { display: flex; flex-direction: column; gap: 6px; }
+.session-cards { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.session-card { text-align: left; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; cursor: pointer; }
+.session-card.active { border-color: var(--accent); background: var(--accent-soft); }
+.session-card-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+.session-card-sub { font-size: 11px; color: var(--ink-muted); margin-top: 4px; }
+.observer-detail-pane { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-y: auto; }
+.observer-detail-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; background: var(--surface); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); }
+.observer-controls { display: flex; gap: 8px; align-items: center; }
+.observer-filter-bar { display: flex; gap: 8px; }
+.timeline-feed { display: flex; flex-direction: column; gap: 8px; }
+.timeline-item { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.timeline-item-head { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
+.timeline-summary { font-size: 13px; color: var(--ink-muted); margin-top: 6px; }
+</style>

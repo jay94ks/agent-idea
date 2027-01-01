@@ -553,3 +553,28 @@ Use current official documentation for the exact dependency versions selected. C
 - Electron IPC: https://www.electronjs.org/docs/latest/tutorial/ipc
 
 The design choices (TypeScript, SQLite, local supervised backend, worktrees, configurable defaults and packaging strategy) are prototype recommendations, not mandated characteristics of the original concept or claims about the implementation of Codex.
+
+---
+
+## 17. Implemented Additions & Refinements
+
+Beyond the baseline specification in §§1–16, the current implementation includes the following verified additions:
+
+- **Application-Wide & Project-Wide Inherited Settings (`apps/backend`, `apps/desktop`):**
+  - Persisted global defaults and per-project overrides (`settings.json` and `projects.json` under the runtime data directory) covering models, execution modes (`RESTRICTED` / `TRUSTED_HOST_EXECUTION`), sandbox configuration, emulator profiles/images, built-in features, and skills.
+  - Categorized Settings modal dialog (`General & API`, `Role Models`, `Sandbox`, `Emulator & Images`, `Built-in Features`, `Skills`) with live workspace preservation and VS Code-style per-project MDI tabs and split panes.
+- **Live OpenAI Model Catalog, Tool Loop & Credential Persistence:**
+  - Dynamic catalog fetching via `GET_MODEL_CATALOG` without restricting models to a fixed allowlist, plus per-role and per-session model selection.
+  - Tool-name encoding (`^[a-zA-Z0-9_-]+$`) and multi-turn live tool execution loop in `apps/backend/src/live-tool-runner.ts`.
+  - Encrypted API key storage using OS `safeStorage` when available, with an automatic machine-bound AES-256-GCM fallback (`0600` file permissions) on Linux/WSL2 hosts without a desktop keyring.
+- **Per-Project Isolated System Sandboxes & Virtual Environment (`packages/workspace`):**
+  - Multi-backend sandbox runner supporting Docker, containerd (`nerdctl`), Bubblewrap (`bwrap`), Linux namespaces (`unshare` + `prlimit`), Windows AppContainer + Job Object (`packages/workspace/native/win-appcontainer-sandbox.c`), Sandboxie-Plus, Windows Sandbox (`.wsb`), WSL/chroot, macOS Seatbelt, and QEMU MicroVMs.
+  - Virtual `agent` user (`HOME=/home/agent`), canonical `/workspace` mount, sandbox-local `sudo` shim (namespace-scoped root only), container network tuning (`none`, `allowlist`, `bridge`, `host`, custom DNS), and read-only skill filesystem mounts (`/skills/...` and `ToolGateway.readSkillFile`).
+- **Firmware & OS Development Emulator (`packages/workspace/src/qemu-emulator.ts`):**
+  - Cross-architecture QEMU/KVM/Hypervisor runner (`x86_64`, `riscv64`, `arm`, `aarch64`) with per-architecture default profiles and a persisted global/project image registry.
+- **Separated Built-in Features & Default Workflow Skills (`packages/capabilities`, `fixtures/skills`):**
+  - Built-in runtime primitives (`image_generation`, `web_search`, `code_interpreter`, `file_search`, `apply_patch`, `workspace_exec`, `qemu_emulator`) paired with read-only default workflow skills (`imagegen`, `web-research`, `patch-and-verify`, `qemu-firmware-emulator`, `api-contract-testing`), plus App-Wide and Project-Wide skill installation, creation, editing, and removal.
+- **Desktop UI Stack & Multimodal Attachments (`apps/desktop`):**
+  - Built with **Vite + Vue 3 + Pinia + Electron** (replacing Quasar CLI scaffolding) using modular components (`SidebarProjects.vue`, `TopMenuBar.vue`, `ChatPane.vue`, `SessionObserverPane.vue`, `CapabilitiesPane.vue`, `SettingsPane.vue`, `InspectorDrawer.vue`, `ModalsOverlay.vue`) and extracted `types/runtime.ts`.
+  - Supports multimodal attachments (`input_image` and `input_file` in `ChatPane.vue` → `CHAT_SEND` → `composeRolePrompt`) gated by `policyAllowedForOpenAI`.
+

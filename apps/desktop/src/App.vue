@@ -1,0 +1,134 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import CapabilitiesPane from './components/CapabilitiesPane.vue';
+import ChatPane from './components/ChatPane.vue';
+import InspectorDrawer from './components/InspectorDrawer.vue';
+import ModalsOverlay from './components/ModalsOverlay.vue';
+import SessionObserverPane from './components/SessionObserverPane.vue';
+import SettingsPane from './components/SettingsPane.vue';
+import SidebarProjects from './components/SidebarProjects.vue';
+import TopMenuBar from './components/TopMenuBar.vue';
+import { type MdiTab, type MdiTabGroup, useRuntimeStore } from './stores/runtime';
+import { attachUiControlBridge } from './utils/ui-control';
+
+const store = useRuntimeStore();
+const draggedTab = ref<{ fromGroupId: string; tabId: string } | null>(null);
+
+onMounted(() => {
+  attachUiControlBridge(store);
+  void store.hydrateFromBackend();
+});
+
+function getActiveTab(group: MdiTabGroup): MdiTab | undefined {
+  return group.tabs.find((t) => t.id === group.activeTabId) ?? group.tabs[0];
+}
+
+function onTabDragStart(fromGroupId: string, tabId: string) {
+  draggedTab.value = { fromGroupId, tabId };
+}
+
+function onTabDropOnGroup(toGroupId: string) {
+  if (!draggedTab.value) return;
+  store.moveMdiTab(draggedTab.value.fromGroupId, draggedTab.value.tabId, toGroupId);
+  draggedTab.value = null;
+}
+</script>
+
+<template>
+  <div :class="['orch-shell', { dark: store.darkMode }]">
+    <SidebarProjects />
+
+    <div class="orch-main">
+      <TopMenuBar />
+
+      <div class="orch-body">
+        <!-- Empty Project Gate -->
+        <main v-if="!store.currentProject" class="empty-workspace">
+          <div class="empty-card">
+            <h3>Open a Project Folder to Begin</h3>
+            <p class="muted-text">
+              Select an empty folder for a new project, or an existing folder/repository for automatic Front-Desk baseline import.
+            </p>
+            <div style="display: flex; gap: 8px; justify-content: center; margin-top: 16px;">
+              <button class="btn-primary" @click="store.openProjectDialogVisible = true">+ Open Project Folder</button>
+              <button class="btn-secondary" @click="store.globalSettingsVisible = true">Configure API Key</button>
+            </div>
+          </div>
+        </main>
+
+        <!-- VS Code-style Per-Project MDI Split Groups -->
+        <div v-else class="mdi-container">
+          <div
+            v-for="group in store.currentProject.mdiGroups"
+            :key="group.groupId"
+            :class="['mdi-group', { focused: group.groupId === store.currentProject.activeGroupId }]"
+            @dragover.prevent
+            @drop="onTabDropOnGroup(group.groupId)"
+          >
+            <div class="mdi-tab-bar">
+              <div class="mdi-tabs">
+                <div
+                  v-for="tab in group.tabs"
+                  :key="tab.id"
+                  draggable="true"
+                  @dragstart="onTabDragStart(group.groupId, tab.id)"
+                  @click="store.activateMdiTab(group.groupId, tab.id)"
+                  :class="['mdi-tab', { active: tab.id === group.activeTabId }]"
+                >
+                  <span>{{ tab.title }}</span>
+                  <button
+                    v-if="tab.closable"
+                    type="button"
+                    class="mdi-tab-close"
+                    @click.stop="store.closeMdiTab(group.groupId, tab.id)"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+              <button
+                v-if="getActiveTab(group)"
+                type="button"
+                class="btn-xs"
+                title="Split active tab right"
+                @click="store.splitMdiTabRight(group.groupId, getActiveTab(group)!.id)"
+              >
+                ◫ Split
+              </button>
+            </div>
+
+            <div class="mdi-pane-content">
+              <ChatPane v-if="getActiveTab(group)?.kind === 'chat'" />
+              <SessionObserverPane
+                v-else-if="getActiveTab(group)?.kind === 'observer'"
+                :session-id="getActiveTab(group)?.sessionId"
+              />
+              <CapabilitiesPane v-else-if="getActiveTab(group)?.kind === 'capabilities'" />
+              <SettingsPane v-else-if="getActiveTab(group)?.kind === 'settings'" scope="project" />
+            </div>
+          </div>
+        </div>
+
+        <InspectorDrawer v-if="store.inspectorOpen && store.currentProject" />
+      </div>
+    </div>
+
+    <ModalsOverlay />
+  </div>
+</template>
+
+<style scoped>
+.orch-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.orch-body { flex: 1; display: flex; min-height: 0; }
+.empty-workspace { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; overflow-y: auto; }
+.empty-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 32px; max-width: 480px; text-align: center; box-shadow: 0 4px 20px -6px rgba(26, 26, 22, 0.06); }
+.mdi-container { flex: 1; display: flex; min-width: 0; min-height: 0; gap: 1px; background: var(--border); }
+.mdi-group { flex: 1; display: flex; flex-direction: column; min-width: 280px; background: var(--paper); }
+.mdi-group.focused { box-shadow: inset 0 2px 0 var(--accent); }
+.mdi-tab-bar { display: flex; justify-content: space-between; align-items: center; background: var(--surface-alt); padding: 0 8px 0 0; border-bottom: 1px solid var(--border); }
+.mdi-tabs { display: flex; overflow-x: auto; }
+.mdi-tab { display: flex; align-items: center; gap: 6px; padding: 8px 13px; font-size: 12px; color: var(--ink-muted); cursor: pointer; background: var(--surface-alt); border-right: 1px solid var(--border); user-select: none; }
+.mdi-tab.active { background: var(--surface); color: var(--ink); font-weight: 600; border-top: 2px solid var(--accent); }
+.mdi-tab-close { border: none; background: none; cursor: pointer; font-size: 14px; color: var(--ink-subtle); padding: 0 2px; }
+.mdi-pane-content { flex: 1; display: flex; min-height: 0; min-width: 0; }
+</style>

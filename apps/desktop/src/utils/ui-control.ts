@@ -1,0 +1,151 @@
+import type { useRuntimeStore } from '../stores/runtime';
+
+interface UiControlBridge {
+  onUiControl?: (handler: (req: { requestId: string; action: string; payload?: Record<string, unknown> }) => void) => void;
+  sendUiControlResult?: (requestId: string, result: unknown) => void;
+}
+
+export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>): void {
+  const api = (window as unknown as { agentIdeaBridge?: UiControlBridge }).agentIdeaBridge;
+  if (!api?.onUiControl || !api.sendUiControlResult) return;
+
+  api.onUiControl(async (req) => {
+    const reply = (result: unknown) => api.sendUiControlResult!(req.requestId, result);
+    const p = req.payload ?? {};
+
+    try {
+      switch (req.action) {
+        case 'GET_STATE': {
+          const cur = store.currentProject;
+          reply({
+            ok: true,
+            data: {
+              apiKeyConfigured: store.apiKeyConfigured,
+              providerMode: store.providerMode,
+              storageKind: store.storageKind,
+              selectedModel: store.selectedModel,
+              catalogFromLiveApi: store.catalogFromLiveApi,
+              catalogCount: store.modelCatalog.length,
+              sampleModels: store.modelCatalog.slice(0, 10).map((m) => m.id),
+              appExecutionMode: store.appExecutionMode,
+              appSandboxBackend: store.appSandboxConfig.backend,
+              globalSettingsVisible: store.globalSettingsVisible,
+              projectSettingsVisible: store.projectSettingsVisible,
+              activeProjectId: store.activeProjectId,
+              projects: store.projectList.map((pr) => ({
+                projectId: pr.projectId,
+                name: pr.name,
+                folderPath: pr.folderPath,
+                sourceKind: pr.sourceKind,
+                executionMode: pr.executionMode,
+              })),
+              currentProject: cur
+                ? {
+                    projectId: cur.projectId,
+                    name: cur.name,
+                    folderPath: cur.folderPath,
+                    executionMode: cur.executionMode,
+                    stopped: cur.stopped,
+                    safetyEpoch: cur.safetyEpoch,
+                    messages: cur.messages,
+                    sessions: cur.sessions.map((s) => ({
+                      sessionId: s.sessionId,
+                      role: s.role,
+                      state: s.state,
+                      archived: s.archived,
+                      modelId: s.modelId,
+                      eventsCount: s.events.length,
+                      lastEvent: s.events[s.events.length - 1],
+                    })),
+                    checklists: cur.checklists,
+                    mdiGroups: cur.mdiGroups,
+                    settingsOverride: cur.settingsOverride,
+                  }
+                : null,
+              sandboxCapabilities: store.sandboxCapabilities,
+              emulatorCapabilities: store.emulatorCapabilities,
+            },
+          });
+          return;
+        }
+        case 'OPEN_PROJECT': {
+          await store.openProjectFolder(String(p.name ?? ''), String(p.folderPath ?? ''));
+          reply({ ok: !store.projectError, error: store.projectError || undefined, activeProjectId: store.activeProjectId });
+          return;
+        }
+        case 'SELECT_PROJECT': {
+          await store.selectProject(String(p.projectId ?? ''));
+          reply({ ok: true, activeProjectId: store.activeProjectId });
+          return;
+        }
+        case 'SEND_CHAT': {
+          await store.sendPrompt(String(p.text ?? ''));
+          const msgs = store.currentProject?.messages ?? [];
+          reply({ ok: true, lastMessage: msgs[msgs.length - 1] ?? null, totalMessages: msgs.length });
+          return;
+        }
+        case 'OPEN_SETTINGS': {
+          if (p.scope === 'project') {
+            store.globalSettingsVisible = false;
+            store.projectSettingsVisible = true;
+          } else {
+            store.projectSettingsVisible = false;
+            store.globalSettingsVisible = true;
+          }
+          reply({ ok: true });
+          return;
+        }
+        case 'CLOSE_SETTINGS': {
+          store.globalSettingsVisible = false;
+          store.projectSettingsVisible = false;
+          reply({ ok: true });
+          return;
+        }
+        case 'SET_APP_MODEL': {
+          await store.setAppDefaultModel(String(p.modelId ?? ''));
+          reply({ ok: true, selectedModel: store.selectedModel });
+          return;
+        }
+        case 'REFRESH_CATALOG': {
+          await store.refreshModelCatalog(true);
+          reply({ ok: true, catalogFromLiveApi: store.catalogFromLiveApi, count: store.modelCatalog.length });
+          return;
+        }
+        case 'SET_PROJECT_EXECUTION_MODE': {
+          await store.setProjectExecutionMode((p.mode as 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION' | null) ?? null);
+          reply({ ok: true, executionMode: store.currentProject?.executionMode });
+          return;
+        }
+        case 'OPEN_TAB': {
+          store.openMdiTab(p.kind as 'chat' | 'observer' | 'capabilities' | 'settings' | 'inspector', String(p.title ?? 'Tab'));
+          reply({ ok: true });
+          return;
+        }
+        case 'STOP': {
+          await store.triggerDirectStop();
+          reply({ ok: true, stopped: store.currentProject?.stopped, safetyEpoch: store.currentProject?.safetyEpoch });
+          return;
+        }
+        case 'RESUME': {
+          await store.triggerResume();
+          reply({ ok: true, stopped: store.currentProject?.stopped });
+          return;
+        }
+        case 'QUERY_DOM': {
+          const sel = String(p.selector ?? '');
+          const nodes = sel ? Array.from(document.querySelectorAll(sel)) : [];
+          reply({
+            ok: true,
+            count: nodes.length,
+            texts: nodes.slice(0, 10).map((n) => (n.textContent ?? '').trim()),
+          });
+          return;
+        }
+        default:
+          reply({ ok: false, error: `UNKNOWN_UI_ACTION:${req.action}` });
+      }
+    } catch (err) {
+      reply({ ok: false, error: err instanceof Error ? err.message : 'UI_CONTROL_ERROR' });
+    }
+  });
+}

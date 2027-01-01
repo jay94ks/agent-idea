@@ -1,0 +1,35 @@
+{
+  "name": "agent-idea",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Conversation-Driven, Revision-Aware Agent Orchestration (Design Revision 1.4)",
+  "type": "module",
+  "packageManager": "pnpm@10.6.5",
+  "scripts": {
+    "dev": "pnpm --filter @agent-idea/desktop dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:kernel": "vitest run packages/runtime packages/persistence packages/contracts",
+    "test:integration": "vitest run tests/integration/onboarding.test.ts",
+    "test:e2e": "vitest run tests/integration/demo-e2e.test.ts",
+    "demo": "vitest run tests/integration/demo-e2e.test.ts",
+    "test:live": "tsx tests/live/live-golden-suite.ts",
+    "build:win": "pnpm -r build && pnpm --filter @agent-idea/desktop build:win"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.8.0",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^20.17.19",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7",
+    "zod": "^3.24.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "esbuild"
+    ]
+  }
+}

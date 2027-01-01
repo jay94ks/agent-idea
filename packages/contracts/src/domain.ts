@@ -1,0 +1,143 @@
+import { z } from 'zod';
+
+export const RoleSchema = z.enum([
+  'conversation',
+  'coordinator',
+  'executor',
+  'reviewer',
+  'reporter',
+]);
+export type Role = z.infer<typeof RoleSchema>;
+
+export const ChecklistStateSchema = z.enum([
+  'NEW',
+  'DOC',
+  'PENDING',
+  'EXEC',
+  'VERIFY',
+  'DONE',
+  'ARCHIVED',
+  'REFORM',
+  'CANCELLED',
+]);
+export type ChecklistState = z.infer<typeof ChecklistStateSchema>;
+
+export const MilestoneStateSchema = z.enum([
+  'PLANNED',
+  'READY',
+  'ASSIGNED',
+  'RUNNING',
+  'HANDOFF',
+  'VERIFYING',
+  'SUCCEEDED',
+  'FAILED',
+  'BLOCKED',
+  'CANCELLED',
+  'SUPERSEDED',
+]);
+export type MilestoneState = z.infer<typeof MilestoneStateSchema>;
+
+export const SessionStateSchema = z.enum([
+  'IDLE',
+  'RUNNABLE',
+  'RUNNING',
+  'WAITING',
+  'STOPPING',
+  'FAILED',
+  'CLOSED',
+]);
+export type SessionState = z.infer<typeof SessionStateSchema>;
+
+export const EffectStateSchema = z.enum([
+  'PREPARED',
+  'DISPATCH_AUTHORIZED',
+  'DISPATCHED',
+  'SUCCEEDED',
+  'FAILED',
+  'CANCELLED_BEFORE_DISPATCH',
+  'CANCEL_REQUESTED',
+  'UNKNOWN',
+]);
+export type EffectState = z.infer<typeof EffectStateSchema>;
+
+export interface ChecklistRecord {
+  id: string;
+  subject: string;
+  reasonId: string;
+  generation: number;
+  state: ChecklistState;
+  activeDocumentRef?: string;
+}
+
+export interface MilestoneRecord {
+  id: string;
+  revision: number;
+  targetChecklistGenerations: Record<string, number>;
+  dependencyIds: string[];
+  state: MilestoneState;
+  assignedSessionId?: string;
+  ownerCoordinatorId: string;
+  ownershipEpoch: number;
+  workGroupId: string;
+}
+
+export interface ExecutionAttempt {
+  attemptId: string;
+  milestoneId: string;
+  milestoneRevision: number;
+  sessionId: string;
+  executionEpoch: number;
+  ownershipEpoch: number;
+  targetVector: Record<string, number>;
+  leaseExpiresAt: number;
+  status: 'ACTIVE' | 'CHECKPOINTED' | 'COMPLETED' | 'FENCED' | 'FAILED';
+}
+
+export interface OwnershipRecord {
+  scopeId: string;
+  coordinatorSessionId: string;
+  ownershipEpoch: number;
+}
+
+export interface FenceVector {
+  safetyEpoch: number;
+  ownershipEpoch: number;
+  executionEpoch: number;
+  targetVector: Record<string, number>;
+}
+
+export interface EffectRecord {
+  operationId: string;
+  projectId: string;
+  executionId: string;
+  targetHash: string;
+  argsHash: string;
+  safetyEpoch: number;
+  ownershipEpoch: number;
+  executionEpoch: number;
+  idempotencyKey?: string;
+  state: EffectState;
+  outcome?: unknown;
+  updatedAt: number;
+}
+
+export interface BudgetLimits {
+  applicationMaxTokens: number;
+  projectMaxTokens: number;
+  workGroupMaxTokens: number;
+  executionMaxTokens: number;
+  controlReservedTokens: number;
+}
+
+export interface BudgetReservation {
+  reservationId: string;
+  projectId: string;
+  workGroupId?: string;
+  executionId?: string;
+  lane: 'WORK' | 'CONTROL';
+  reservedTokens: number;
+  actualTokens?: number;
+  status: 'RESERVED' | 'SETTLED' | 'UNKNOWN';
+  createdAt: number;
+  settledAt?: number;
+}

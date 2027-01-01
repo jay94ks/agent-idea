@@ -1,0 +1,19 @@
+appId: dev.agentidea.desktop
+productName: AgentIdea
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - ../backend/dist/**/*
+  - package.json
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  signAndEditExecutable: false
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false

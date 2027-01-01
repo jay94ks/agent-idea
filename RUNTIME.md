@@ -237,3 +237,12 @@ Use deterministic fake clock/provider, real SQLite, real disposable Git fixtures
 - Integration fairness: park head for slow conflict resolution and separately for slow RESULT; publish independent ready entry, re-enter parked candidate, invalidate moved-base verdict, bound retry/aging, and preserve dependency ordering.
 
 - **Adversarial kernel cases (Phase 1, staged by implementation §14):** stop while Conversation is blocked; revoke just before/after gateway handoff; crash after effect authorization or commit before ACK; concurrent hierarchical reservations and unknown usage; mailbox full plus MCP permit cycle; sustained HEAD churn and bounded stabilization; conditional intent group atomicity; independent evidence including weakened tests; target baseline divergence; restricted disclosure through summaries/peer forwarding. Assert INV-01–12 within documented trust boundaries. Phase 2 adds handoff cursor races and memory derivation revocation. Use property-based interleavings and a small pure reference reducer for core invariants; retain minimal failing traces. No live production effect in tests.
+
+---
+
+## 8. Implemented Runtime & Sandbox Execution Boundaries
+
+- **Automatic Session Lifecycle & Archival:** Non-front-desk execution and review sessions are created automatically by Coordinator delegation and marked `CLOSED` / `archived: true` upon completion, remaining inspectable read-only in the Session Observer timeline.
+- **OS-Mediated Command & Emulator Isolation:** Under `TRUSTED_HOST_EXECUTION`, `ToolGateway.runCommand` / `runCommandWithTelemetry` and `runFirmwareInQemuSandbox` never invoke naked host shells; every execution runs through `runInSystemSandbox` with secret-stripped environments, per-project `HOME`/`TMPDIR` isolation, read-only skill mounts, and role-enforced read-only workspace mounts for `reviewer` and `reporter`.
+- **Single-Entry Folder Onboarding:** `PROJECT_OPEN_FOLDER` inspects the target directory read-only and automatically initializes a `NEW` project for empty folders or performs a non-destructive `LOCAL_GIT` / `LOCAL_FOLDER` import for non-empty folders.
+

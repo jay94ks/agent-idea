@@ -190,3 +190,11 @@ Evaluate live behavior when API use is authorized: same model/settings and compa
 - Verify role-asymmetric memory with attempts to inject social/preference or author-reputation data via patch, explicit retrieval, mislabeled records and replay; current task evidence and explicit report format remain available. Test rubric scoring independent of embedding model scale, fixed cooldown across reset/restart and passive decay only under eligible observation.
 
 - Phase 2 adversarial tests: revoke an entry after recall signal creation and before model dispatch; invalidate a summary, association and consolidated derivative; assert forbidden content is absent from rebuilt context and index while required audit evidence remains protected; exercise unknown lineage and provider-retention limits. Test misleading causal lessons, evidence refresh, and role-specific filters on derived data. Measure suppressed useful recall and exposure bias under different turn durations; do not assert causality from observational success alone.
+
+---
+
+## 10. Current Implementation Status
+
+- **Implemented Core Library (`packages/memory`):** `MemoryStore`, `RecallEngine`, `CompanionScheduler`, and `AblationHarness` are implemented and verified in `packages/memory/src/memory.test.ts` (versioned CAS HEAD commits, role-asymmetric allowlists for `reviewer`/`reporter`, two-stage rubric recall, transitive forgetting/quarantine, and utility adaptation).
+- **Pending Product Wiring:** Live wiring of `MemoryStore` and `RecallEngine` into `apps/backend` IPC (`BackendIpcHandler`) and read-only memory inspection/dismissal controls in `apps/desktop` (`InspectorDrawer.vue`) remain tracked as **M3.5** in [MILESTONES.md](MILESTONES.md).
+

@@ -1,0 +1,156 @@
+/* Novela.so/ko Design System — Warm Paper, Charcoal Ink & Emerald Accent */
+.orch-shell {
+  --paper: #f0f2ed;
+  --surface: #ffffff;
+  --surface-alt: #f7f8f5;
+  --border: #dde0da;
+  --border-strong: #c5c9c1;
+  --accent: #008265;
+  --accent-hover: #006e58;
+  --accent-soft: rgba(0, 130, 101, 0.09);
+  --ink: #1a1a16;
+  --ink-muted: #5c5f58;
+  --ink-subtle: #9a9890;
+  --danger: #b91c1c;
+  --danger-soft: #fee2e2;
+
+  display: flex;
+  height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'Pretendard', -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  letter-spacing: -0.01em;
+  word-break: keep-all;
+}
+
+.orch-shell ::selection {
+  background: #c9e3da;
+  color: var(--ink);
+}
+
+.orch-shell.dark {
+  --paper: #141513;
+  --surface: #1b1d1a;
+  --surface-alt: #222521;
+  --border: #2e322c;
+  --border-strong: #40453d;
+  --accent: #10a37f;
+  --accent-hover: #0d8c6d;
+  --accent-soft: rgba(16, 163, 127, 0.14);
+  --ink: #f0f2ed;
+  --ink-muted: #a6aaa0;
+  --ink-subtle: #74786e;
+  --danger: #f87171;
+  --danger-soft: rgba(185, 28, 28, 0.25);
+}
+
+.brand-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.input-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.input-light,
+.select-light {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.input-light:focus,
+.select-light:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 7px 13px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px -4px rgba(0, 130, 101, 0.35);
+}
+
+.btn-secondary {
+  background: var(--surface-alt);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn-ghost {
+  background: var(--surface-alt);
+  color: var(--ink-muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-ghost-dark {
+  background: transparent;
+  color: var(--ink-muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-stop {
+  background: #dc2626;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.btn-sm { padding: 6px 10px; font-size: 12px; }
+.btn-xs { padding: 3px 8px; font-size: 11px; font-weight: 500; border-radius: 5px; border: 1px solid var(--border); background: var(--surface); color: var(--ink-muted); cursor: pointer; }
+
+.pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+.pill-muted { background: var(--paper); color: var(--ink-muted); border: 1px solid var(--border); }
+.pill-info { background: var(--accent-soft); color: var(--accent); }
+.pill-live { background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(0, 130, 101, 0.3); }
+.pill-ok { background: var(--accent-soft); color: var(--accent); }
+.pill-danger { background: var(--danger-soft); color: var(--danger); }
+
+.muted-text { font-size: 12px; color: var(--ink-muted); }
+.empty-hint { font-size: 13px; color: var(--ink-muted); }
+.status-ok { font-size: 13px; color: var(--accent); margin-top: 8px; }
+.error-banner { background: var(--danger-soft); color: var(--danger); padding: 7px 9px; border-radius: 6px; font-size: 12px; }
+
+.json-pre {
+  background: #141513;
+  color: #e6eae2;
+  padding: 9px;
+  border-radius: 8px;
+  font-family: 'Geist Mono', 'Nanum Gothic Coding', monospace;
+  font-size: 11px;
+  overflow-x: auto;
+  margin-top: 8px;
+}

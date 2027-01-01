@@ -271,3 +271,12 @@ Your logical identity may persist across model calls, but your active context is
 - Canonical tool profile: vary path and assignment grants without changing schema serialization; verify denied stale/revoked or out-of-scope calls at the gateway and safe provider fallback.
 - Status projection: current progress and actual touched-file question answer without a Coordinator turn; stale projection is labeled, pending input is not reported as committed.
 - Reject malformed/mixed-role proposals, outdated vectors, unauthorized scope and fabricated review coverage; verify idempotent mixed-intent intake and pinned clarification.
+
+---
+
+## 11. Implemented Prompt Caching & Capability Composition
+
+- **Deterministic Prefix & `prompt_cache_key` Routing:** `composeRolePrompt` sorts tool definitions deterministically by name, hashes `[instructions + tools]` into `manifest.stablePrefixHash`, and emits `manifest.promptCacheKey` (`<role>:<stablePrefixHash>`), which `OpenAIResponsesProvider` passes as `prompt_cache_key` on OpenAI Responses API requests.
+- **Dynamic Suffix Capability & Skill Injection:** Allowed built-in features (`BUILTIN_CAPABILITIES_CATALOG`) and enabled read-only skill metadata (`SKILLS_CATALOG_READONLY` with `skillMdPath` and `revision`) are injected into `suffixMessages` so the stable prefix cache stays intact when project feature/skill policies change.
+- **Provider Tool-Name Sanitization:** `OpenAIResponsesProvider` transparently encodes internal dotted tool names (e.g., `capabilities.list`, `skills.read`, `builtin.image_generation`) to match `^[a-zA-Z0-9_-]+$` and decodes responses back to canonical internal names.
+
