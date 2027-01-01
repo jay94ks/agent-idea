@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n, type UiLocale } from '../i18n';
-import { useRuntimeStore } from '../stores/runtime';
+import { modelProvider, providerCommand, providerLabels, useRuntimeStore, type ApiProvider } from '../stores/runtime';
+import ModelOptions from './ModelOptions.vue';
+import ProjectContextSettings from './ProjectContextSettings.vue';
+import BuiltinFeaturesSettingsSection from './BuiltinFeaturesSettingsSection.vue';
 import MethodologiesSettingsSection from './MethodologiesSettingsSection.vue';
 
 defineProps<{ scope: 'app' | 'project' }>();
 const store = useRuntimeStore();
 const { t } = useI18n();
-const apiKeyInput = ref('');
+const providerIds = Object.keys(providerLabels) as ApiProvider[];
+const keyPlaceholders = { openai: 'sk-…', anthropic: 'sk-ant-…', xai: 'xai-…' };
 const settingsSavedNotice = ref('');
 const skillEditorOpen = ref(false);
 const skillForm = ref({ name: '', description: '', instructionsBody: '' });
@@ -122,10 +126,11 @@ function onExecutionModeSelect(mode: string) {
   }
 }
 
-async function saveApiKey() {
-  const raw = apiKeyInput.value;
-  apiKeyInput.value = '';
-  await store.saveOpenAiKey(raw, store.selectedModel);
+function saveApiKey(provider: ApiProvider, event: Event) {
+  const form = event.currentTarget as HTMLFormElement;
+  const key = String(new FormData(form).get('apiKey') || '').trim();
+  form.reset();
+  if (key) void providerCommand(provider, 'save', key);
 }
 </script>
 
@@ -199,39 +204,47 @@ async function saveApiKey() {
           </section>
 
           <section class="settings-card">
-            <h4>{{ t('settings.openAiTitle') }}</h4>
-            <form @submit.prevent="saveApiKey" class="settings-form">
-              <label>
-                {{ t('settings.appDefaultModel') }} ({{ store.catalogFromLiveApi ? 'Live OpenAI API' : 'Fallback' }}):
-                <div class="input-row" style="margin-top: 4px;">
-                  <select
-                    :value="store.selectedModel"
-                    @change="store.setAppDefaultModel(($event.target as HTMLSelectElement).value).then(() => flashSaved(t('settings.savedDefaultModel')))"
-                    class="select-light"
-                    style="flex: 1;"
-                  >
-                    <option v-for="m in store.modelCatalog" :key="m.id" :value="m.id">
-                      {{ m.id }} [{{ m.tierHint }}{{ m.contextWindowTokens ? ` · ${Math.round(m.contextWindowTokens / 1000)}k` : '' }} · {{ m.modalities.join('/') }}]
-                    </option>
-                  </select>
-                  <button type="button" class="btn-secondary btn-xs" @click="store.refreshModelCatalog(true)">{{ t('settings.refreshCatalog') }}</button>
-                </div>
-              </label>
-              <label>
-                OPENAI_API_KEY:
-                <input v-model="apiKeyInput" type="password" autocomplete="off" placeholder="sk-..." class="input-light" style="width: 100%; margin-top: 4px;" />
-              </label>
+            <h4>{{ t('settings.providersTitle') }}</h4>
+            <p class="muted-text">{{ t('settings.providerGuide') }}</p>
+            <form v-for="provider in providerIds" :key="provider" :data-provider="provider"
+              class="settings-form provider-form" @submit.prevent="saveApiKey(provider, $event)">
               <div class="input-row">
-                <button type="submit" class="btn-primary btn-sm">{{ t('settings.saveKey') }}</button>
-                <button type="button" class="btn-secondary btn-sm" :disabled="!store.apiKeyConfigured" @click="store.testOpenAiConnection()">
+                <label :for="'key-' + provider"><strong>{{ providerLabels[provider] }} API</strong></label>
+                <span :class="['pill', store.providers[provider] ? 'pill-ok' : 'pill-muted']">
+                  {{ t(store.providers[provider] ? 'settings.keyConfigured' : 'settings.keyMissing') }}
+                </span>
+              </div>
+              <input :id="'key-' + provider" name="apiKey" type="password" autocomplete="off" spellcheck="false"
+                :placeholder="keyPlaceholders[provider]" class="input-light" required />
+              <div class="input-row">
+                <button type="submit" class="btn-primary btn-sm" :disabled="!!store.providerBusy">
+                  {{ t('settings.saveKey') }}
+                </button>
+                <button type="button" class="btn-secondary btn-sm" data-action="test"
+                  :disabled="!!store.providerBusy || !store.providers[provider]" @click="providerCommand(provider, 'test')">
                   {{ t('settings.testConnection') }}
                 </button>
-                <button type="button" class="btn-ghost-dark btn-sm" :disabled="!store.apiKeyConfigured" @click="store.clearOpenAiKey()">
+                <button type="button" class="btn-ghost-dark btn-sm" data-action="clear"
+                  :disabled="!!store.providerBusy || !store.providers[provider]" @click="providerCommand(provider, 'clear')">
                   {{ t('settings.clearKey') }}
                 </button>
               </div>
+              <span v-if="store.providerBusy === provider || store.providerFeedback[provider]" role="status">
+                {{ t('settings.' + (store.providerBusy === provider ? 'providerBusy' : store.providerFeedback[provider])) }}
+              </span>
             </form>
-            <p v-if="store.connectionMessage" class="status-ok">{{ store.connectionMessage }}</p>
+            <p class="muted-text" data-testid="image-provider">{{ t('settings.imageProvider') }}</p>
+            <label for="default-model">{{ t('settings.appDefaultModel') }}</label>
+            <div class="input-row">
+              <select id="default-model" :value="store.selectedModel"
+                @change="store.setAppDefaultModel(($event.target as HTMLSelectElement).value).then(() => flashSaved(t('settings.savedDefaultModel')))"
+                class="select-light" style="flex: 1;">
+                <ModelOptions :selected="store.selectedModel" />
+              </select>
+              <button type="button" class="btn-secondary btn-xs" :disabled="!!store.providerBusy"
+                @click="store.refreshModelCatalog(true)">{{ t('settings.refreshCatalog') }}</button>
+            </div>
+            <span v-if="store.catalogFallback" role="status">{{ t('settings.catalogFallback') }}</span>
           </section>
 
           <section class="settings-card">
@@ -273,16 +286,15 @@ async function saveApiKey() {
           </p>
           <div class="role-grid">
             <template v-for="role in ['conversation', 'coordinator', 'executor', 'reviewer', 'reporter']" :key="role">
-              <strong style="text-transform: capitalize;">{{ role }}</strong>
+              <label :for="'role-model-' + role">{{ t('settings.role.' + role) }}</label>
               <select
+                :id="'role-model-' + role"
                 :value="store.roleModels[role]"
-                @change="store.setRoleModel(role, ($event.target as HTMLSelectElement).value).then(() => flashSaved(t('settings.savedRoleModel', { role })))"
+                @change="store.setRoleModel(role, ($event.target as HTMLSelectElement).value).then(() => flashSaved(t('settings.savedRoleModel', { role: t('settings.role.' + role) })))"
                 class="select-light"
               >
                 <option value="">{{ t('settings.coordinatorAuto') }}</option>
-                <option v-for="m in store.modelCatalog" :key="m.id" :value="m.id">
-                  {{ m.id }} ({{ m.tierHint }}{{ m.contextWindowTokens ? ` · ${Math.round(m.contextWindowTokens / 1000)}k` : '' }})
-                </option>
+                <ModelOptions :selected="store.roleModels[role]" />
               </select>
             </template>
           </div>
@@ -295,7 +307,7 @@ async function saveApiKey() {
                 style="border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 11px; background: var(--surface-alt);"
               >
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                  <strong>{{ m.id }}</strong>
+                  <strong style="overflow-wrap: anywhere;">{{ providerLabels[modelProvider(m.id, m)] }} · {{ m.id }}</strong>
                   <span class="pill pill-muted">{{ m.costTier ?? 'med' }} · {{ m.latencyTier ?? 'mod' }}</span>
                 </div>
                 <div v-if="m.strengths?.length" style="margin-top: 4px; color: var(--ink);">
@@ -613,34 +625,7 @@ async function saveApiKey() {
           </div>
         </section>
 
-        <section v-else-if="activeSection === 'features'" class="settings-card">
-          <h4>{{ t('settings.builtinFeaturesTitle') }}</h4>
-          <p class="muted-text" style="margin-bottom: 10px;">
-            Internal sessions can query available capabilities and invoke allowed features. Disallow any feature here to block it globally by default.
-          </p>
-          <div class="feature-list">
-            <div v-for="feat in store.builtinFeatures" :key="feat.id" class="feature-row">
-              <div class="feature-info">
-                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  <strong>{{ feat.name }}</strong>
-                  <span v-if="feat.category" class="pill pill-info">{{ feat.category }}</span>
-                  <span class="pill pill-muted">{{ feat.effects }}</span>
-                  <span v-if="feat.companionSkillId" class="pill pill-muted">→ {{ feat.companionSkillId }}</span>
-                </div>
-                <div class="muted-text" style="font-size: 11px;">{{ feat.description }}</div>
-              </div>
-              <select
-                :value="(store.appEnabledFeatures[feat.id] ?? feat.defaultEnabled) ? 'allow' : 'disallow'"
-                @change="store.setAppFeatureEnabled(feat.id, ($event.target as HTMLSelectElement).value === 'allow').then(() => flashSaved(`${feat.featureKey} updated`))"
-                class="select-light"
-                style="min-width: 110px;"
-              >
-                <option value="allow">Allowed</option>
-                <option value="disallow">Disallowed</option>
-              </select>
-            </div>
-          </div>
-        </section>
+        <BuiltinFeaturesSettingsSection v-else-if="activeSection === 'features'" scope="app" />
 
         <section v-else-if="activeSection === 'skills'" class="settings-card">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
@@ -699,6 +684,7 @@ async function saveApiKey() {
       <!-- PROJECT-WIDE SETTINGS (INHERITS APPLICATION-WIDE & OVERRIDES) -->
       <template v-else-if="store.currentProject">
         <div v-if="activeSection === 'general'">
+          <ProjectContextSettings :key="store.currentProject.projectId" :project-id="store.currentProject.projectId" />
           <section class="settings-card">
             <div style="display: flex; justify-content: space-between; align-items: center;">
               <h4 style="margin: 0;">{{ t('settings.projPipelineLangTitle') }}</h4>
@@ -752,21 +738,19 @@ async function saveApiKey() {
 
           <section class="settings-card">
             <div style="display: flex; justify-content: space-between; align-items: center;">
-              <h4 style="margin: 0;">Project Default Model</h4>
+              <h4 style="margin: 0;">{{ t('settings.projectModel') }}</h4>
               <span :class="['pill', store.currentProject.settingsOverride.defaultModel ? 'pill-info' : 'pill-muted']">
-                {{ store.currentProject.settingsOverride.defaultModel ? 'Overridden' : `Inherited (${store.selectedModel})` }}
+                {{ store.currentProject.settingsOverride.defaultModel ? t('settings.overridden') : t('settings.inheritModel', { model: store.selectedModel }) }}
               </span>
             </div>
             <select
               :value="store.currentProject.settingsOverride.defaultModel ?? ''"
-              @change="store.setProjectDefaultModelOverride(($event.target as HTMLSelectElement).value || null).then(() => flashSaved('Project default model saved'))"
+              @change="store.setProjectDefaultModelOverride(($event.target as HTMLSelectElement).value || null).then(() => flashSaved(t('settings.savedProjDefaultModel')))"
               class="select-light"
               style="width: 100%; margin-top: 8px;"
             >
-              <option value="">Inherit Application-Wide ({{ store.selectedModel }})</option>
-              <option v-for="m in store.modelCatalog" :key="m.id" :value="m.id">
-                Override: {{ m.id }} ({{ m.tierHint }}{{ m.contextWindowTokens ? ` · ${Math.round(m.contextWindowTokens / 1000)}k` : '' }})
-              </option>
+              <option value="">{{ t('settings.inheritModel', { model: store.selectedModel }) }}</option>
+              <ModelOptions :selected="store.currentProject.settingsOverride.defaultModel" />
             </select>
           </section>
 
@@ -817,16 +801,15 @@ async function saveApiKey() {
           <h4>{{ t('settings.projRoleModelsTitle') }}</h4>
           <div class="role-grid">
             <template v-for="role in ['conversation', 'coordinator', 'executor', 'reviewer', 'reporter']" :key="role">
-              <strong style="text-transform: capitalize;">{{ role }}</strong>
+              <label :for="'role-model-' + role">{{ t('settings.role.' + role) }}</label>
               <select
+                :id="'role-model-' + role"
                 :value="store.currentProject.settingsOverride.roleModels[role] ?? ''"
-                @change="store.setProjectRoleModelOverride(role, ($event.target as HTMLSelectElement).value || null).then(() => flashSaved(`Project ${role} model saved`))"
+                @change="store.setProjectRoleModelOverride(role, ($event.target as HTMLSelectElement).value || null).then(() => flashSaved(t('settings.savedProjRoleModel', { role: t('settings.role.' + role) })))"
                 class="select-light"
               >
-                <option value="">Inherit App-Wide ({{ store.roleModels[role] || 'Coordinator Auto' }})</option>
-                <option v-for="m in store.modelCatalog" :key="m.id" :value="m.id">
-                  Override: {{ m.id }} ({{ m.tierHint }})
-                </option>
+                <option value="">{{ t('settings.inheritModel', { model: store.roleModels[role] || t('settings.coordinatorAuto') }) }}</option>
+                <ModelOptions :selected="store.currentProject.settingsOverride.roleModels[role]" />
               </select>
             </template>
           </div>
@@ -834,9 +817,9 @@ async function saveApiKey() {
             <button
               type="button"
               class="btn-secondary btn-sm"
-              @click="store.reassignSessionDefaultModels(false).then(() => flashSaved('Active sessions reassigned to role defaults'))"
+              @click="store.reassignSessionDefaultModels(false).then(() => flashSaved(t('settings.savedReassigned')))"
             >
-              Reassign Active Sessions to Role Defaults
+              {{ t('settings.reassignSessionsBtn') }}
             </button>
           </div>
         </section>
@@ -1091,60 +1074,7 @@ async function saveApiKey() {
           </div>
         </section>
 
-        <section v-else-if="activeSection === 'features'" class="settings-card">
-          <h4>{{ t('settings.projFeaturesTitle') }}</h4>
-          <p class="muted-text" style="margin-bottom: 10px;">
-            Inherit Application-Wide Allow/Disallow policy or override per built-in feature for this project.
-          </p>
-          <div class="feature-list">
-            <div v-for="feat in store.builtinFeatures" :key="feat.id" class="feature-row">
-              <div class="feature-info">
-                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  <strong>{{ feat.name }}</strong>
-                  <span
-                    :class="[
-                      'pill',
-                      store.currentProject.settingsOverride.enabledFeatures?.[feat.id] !== undefined
-                        ? 'pill-info'
-                        : 'pill-muted',
-                    ]"
-                  >
-                    {{
-                      store.currentProject.settingsOverride.enabledFeatures?.[feat.id] !== undefined
-                        ? store.currentProject.settingsOverride.enabledFeatures[feat.id]
-                          ? 'Override: Allowed'
-                          : 'Override: Disallowed'
-                        : `Inherited (${(store.appEnabledFeatures[feat.id] ?? feat.defaultEnabled) ? 'Allowed' : 'Disallowed'})`
-                    }}
-                  </span>
-                </div>
-                <div class="muted-text" style="font-size: 11px;">{{ feat.description }}</div>
-              </div>
-              <select
-                :value="
-                  store.currentProject.settingsOverride.enabledFeatures?.[feat.id] === undefined
-                    ? ''
-                    : store.currentProject.settingsOverride.enabledFeatures[feat.id]
-                      ? 'allow'
-                      : 'disallow'
-                "
-                @change="
-                  ($event.target as HTMLSelectElement).value === ''
-                    ? store.setProjectFeatureOverride(feat.id, null)
-                    : store.setProjectFeatureOverride(feat.id, ($event.target as HTMLSelectElement).value === 'allow')
-                "
-                class="select-light"
-                style="min-width: 150px;"
-              >
-                <option value="">
-                  Inherit ({{ (store.appEnabledFeatures[feat.id] ?? feat.defaultEnabled) ? 'Allowed' : 'Disallowed' }})
-                </option>
-                <option value="allow">Override: Allow</option>
-                <option value="disallow">Override: Disallow</option>
-              </select>
-            </div>
-          </div>
-        </section>
+        <BuiltinFeaturesSettingsSection v-else-if="activeSection === 'features'" scope="project" />
 
         <section v-else-if="activeSection === 'skills'" class="settings-card">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
@@ -1223,7 +1153,11 @@ async function saveApiKey() {
 .settings-content { flex: 1; overflow-y: auto; padding: 18px 22px; min-width: 0; }
 .settings-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
 .settings-form { display: flex; flex-direction: column; gap: 10px; }
-.role-grid { display: grid; grid-template-columns: 140px 1fr; gap: 8px; align-items: center; }
+.role-grid { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 8px; align-items: center; }
+.provider-form { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.provider-form .input-row { flex-wrap: wrap; }
+.provider-form input, .settings-card select { min-width: 0; max-width: 100%; }
+.provider-form [role=status] { font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
 .feature-list { display: flex; flex-direction: column; gap: 10px; }
 .feature-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .feature-row:last-child { border-bottom: none; padding-bottom: 0; }

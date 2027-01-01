@@ -1,5 +1,8 @@
 import OpenAI from 'openai';
+import { modelProviderId } from './provider.js';
 import type { ModelEvent, ModelProvider, ModelTurnRequest, ToolCallItem } from './provider.js';
+
+const TOOL_ACTIVITY_INTERVAL_MS = 10_000;
 
 export interface OpenAIProviderOptions {
   apiKey: string;
@@ -13,6 +16,7 @@ export class OpenAIResponsesProvider implements ModelProvider {
   private readonly idleTimeoutMs: number;
 
   constructor(options: OpenAIProviderOptions) {
+    if (/^(?:xai-|sk-ant-)/i.test(options.apiKey.trim())) throw new Error('OPENAI_API_KEY_NOT_CONFIGURED');
     this.idleTimeoutMs = options.idleTimeoutMs ?? 180_000;
     this.client = new OpenAI({
       apiKey: options.apiKey,
@@ -21,6 +25,10 @@ export class OpenAIResponsesProvider implements ModelProvider {
   }
 
   async *runTurn(request: ModelTurnRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
+    if (modelProviderId(request.model) !== 'openai') {
+      yield { type:'error', code:'INVALID_OPENAI_MODEL', message:'Model requires a different provider', retryable:false };
+      return;
+    }
     const idle = new AbortController();
     const timer = setTimeout(() => idle.abort(), this.idleTimeoutMs);
     timer.unref();
@@ -71,7 +79,7 @@ export class OpenAIResponsesProvider implements ModelProvider {
           metadata: request.metadata,
           stream: true,
         },
-        { signal: AbortSignal.any([signal, idle.signal]) },
+        { signal: AbortSignal.any([signal, idle.signal]), ...(request.disableRetries ? { maxRetries: 0 } : {}) },
       );
 
       let outputText = '';
@@ -79,6 +87,7 @@ export class OpenAIResponsesProvider implements ModelProvider {
       const pendingCalls = new Map<string, { callId: string; name: string }>();
       let responseId = '';
       let completed = false;
+      let nextToolActivityAt: number | undefined;
 
       for await (const ev of stream as AsyncIterable<Record<string, unknown>>) {
         timer.refresh();
@@ -100,6 +109,15 @@ export class OpenAIResponsesProvider implements ModelProvider {
             const info = { callId: resolvedCallId, name: item.name };
             if (item.id) pendingCalls.set(item.id, info);
             if (item.call_id) pendingCalls.set(item.call_id, info);
+          }
+        } else if (type === 'response.function_call_arguments.delta') {
+          // Sample actual input activity. Keep partial arguments out of the event stream.
+          if (typeof ev.delta !== 'string' || !ev.delta.length) continue;
+          const now = performance.now();
+          nextToolActivityAt ??= now + TOOL_ACTIVITY_INTERVAL_MS;
+          if (now >= nextToolActivityAt) {
+            nextToolActivityAt = now + TOOL_ACTIVITY_INTERVAL_MS;
+            yield { type: 'tool_argument_activity' };
           }
         } else if (type === 'response.function_call_arguments.done') {
           const itemId = (ev.item_id as string) ?? '';

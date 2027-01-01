@@ -21,6 +21,16 @@ export declare class BackendSupervisor {
     }): Promise<unknown>;
     stop(): void;
 }
+type ProviderRequest = {
+    id: string;
+    type: string;
+    apiKey?: string;
+    [k: string]: unknown;
+};
+export declare function createProviderKeyBridge(userDataDir: string, safeStorage: Pick<typeof import('electron').safeStorage, 'isEncryptionAvailable' | 'encryptString' | 'decryptString'>, request: (req: ProviderRequest) => Promise<unknown>): {
+    hydrate: () => Promise<void>;
+    command: (req: ProviderRequest) => Promise<unknown>;
+};
 export declare function bootstrapElectronMain(): Promise<void>;
 export {};
 //# sourceMappingURL=main.d.ts.map

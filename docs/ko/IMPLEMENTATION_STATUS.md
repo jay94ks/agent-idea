@@ -2,6 +2,201 @@
 
 [English](../IMPLEMENTATION_STATUS.md) · [남은 마일스톤](MILESTONES.md) · [README](README.md)
 
+## 현재 상태 · 2027-01-02
+
+| 범위 | 확인한 결과 | 검증 한계 |
+| --- | --- | --- |
+| 런타임과 백엔드 | WSL에서 빌드, 타입 검사와 결정론적 검사 215건 통과 | 실서비스 모델 호출과 Windows 패키징은 별도입니다. |
+| 데스크톱 | 프로젝트 문맥·Explorer·질문 카드는 각각 언어·테마·폭 조합 8건, 가독성은 화면 9종과 관찰자 폭 3종 통과 | 빌드한 화면에 모의 브리지를 연결한 브라우저 검사입니다. |
+| 제공업체 | Fusion은 OpenAI와 Anthropic 혼합, Fighter는 Claude로 진행했습니다. xAI 음성 생성 2건에 성공했습니다. | xAI 대화·이미지·영상 실호출은 하지 않았습니다. 배치 처리는 [연구](BATCH_MODE.md) 단계입니다. |
+| 게임 예제 | Miner 최초 Vulkan 감사는 실패했습니다. 별도 C++ 재제출본과 Fighter, Fusion은 아래에 대상 환경 검증 결과를 기록했습니다. | 내부 판정과 특정 실행본의 실제 동작, 재미를 따로 평가합니다. |
+| 프로젝트 기능 | 질문 카드에 작업 차단 조건을 연결하고, 참조 폴더를 읽기 전용으로 열며, 안전한 시점에 지침을 갱신합니다. Quick Explorer는 제안을 담당합니다. | 유료 지침 검토, 심층 탐구와 단일 모델 대조 실험은 미실행 또는 제안 단계입니다. |
+
+## M4.34–M4.36 — 기본 내장 작업 절차 · 2027-01-02
+
+[카탈로그 사용법](GETTING_STARTED.md#새-내장-스킬과-방법론-사용하기)에 15쌍을 추가해 현재 스킬 24개, 방법론 28개입니다. WSL과 Windows 사이의 전달, 과학적·공학적 추론, 알고리즘, FSM과 HFSM, 세 과학 분야, 음악과 효과음, 캐릭터 모델링, 일러스트, 시안 선정, 3D 월드에 각각 사례와 미실행 상태의 JSON 예제를 넣었습니다. 사용한 자료는 각 방법론에 연결하고 예시에는 외부 원본 에셋을 포함하지 않았습니다. 생화학은 기초 개념과 무해한 자료 해석으로 제한했습니다.
+
+- **환경 간 확인.** 이름에 한글과 공백이 들어가는 임시 UTF-8 파일을 Windows에서 Ubuntu WSL 내부 임시 폴더로 옮긴 뒤 다시 복사했습니다. `wslpath -u`와 `wslpath -w`로 같은 원본 경로를 확인했습니다. `Get-FileHash -Algorithm SHA256`와 `sha256sum`으로 복사 전후 해시가 일치했고 반환된 사본만 바꾸자 불일치가 감지됐습니다. 별도로 승인된 호스트 도구를 사용했습니다. 스킬을 읽어도 실행 권한은 늘어나지 않습니다.
+- **카탈로그.** [읽기 전용 도구 검사](../../tests/integration/methodologies.test.ts)에서 15쌍 모두 읽기, JSON 연결, 비활성화 시 접근 차단을 확인했습니다. 스캐너가 전체 방법론 목록과 링크도 확인합니다. [결정론적 예제 검사 8건](../../tests/integration/domain-cases.test.ts)으로 수치 예측, 관찰 누락, 이벤트 식별, 반례, 전달 무결성, 상태 전이, 기하, 시안 선정과 변경 영향 범위를 확인했습니다. 모델의 추론 능력, 에셋 품질, 실제 청취 결과를 보증하지 않습니다.
+- **실행 결과.** WSL 내부 사본에서 `corepack pnpm -r build`, `corepack pnpm -r typecheck`, `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`을 통과했습니다. Vitest 결과는 **38개 파일, 215건 통과**, 23.66초입니다. 신규 패키지 검사에는 유료 모델 호출을 사용하지 않았습니다.
+
+## M4.33 — 압축 시 편집 기록 보존 · 2027-01-02
+
+Fusion 인계서의 오류를 계기로 [회귀 검사 두 건](../../tests/integration/executor-assignment.test.ts)을 추가했습니다. 모의 제공자를 사용하고 두 파일을 실제 패치해 피드백 순서, 자동 압축, 마지막 인계, 세션 재사용, 위험한 경로, 기록 상한과 누락 건수를 검사했습니다. 현재 배정의 변경 기록을 요약과 따로 보존합니다. [D-4.33](../DECISIONS.md#d-433--preserve-write-receipts-through-executor-compaction)에 상한을 정했습니다. 모델이 모든 기록을 정확히 해석한다는 보장은 없습니다. 진행하던 Fusion 프로세스에는 수정 전 코드가 사용됐습니다.
+
+WSL 내부 사본에서 `corepack pnpm -r build`, `corepack pnpm -r typecheck`, `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`을 실행했습니다. HUD 검사표와 새 회귀 사례를 포함해 37개 파일의 207건을 통과했습니다. 과거 과제를 유료로 재실행하지 않았습니다.
+
+## M4.32 — 배치 처리 타당성 · 2027-01-02
+
+[저속 모드 연구](BATCH_MODE.md)에 세 업체의 조건, 실시간 모델과 예산 처리 경계, 도입 검증 계획을 정리했습니다. 첫 후보는 버전을 고정한 Fusion 사례의 독립 평가입니다. 유료 배치 호출, 요금 실측, 전송 구현과 실시간 스케줄링 변경은 하지 않았습니다.
+
+## 융합 실험의 출발점 · 2027-01-02
+
+프로젝트 작성자가 ChatGPT와 대화하다가 떠올린 아이디어입니다. 작성자가 지목한 이 실험의 **‘범인’은 ChatGPT**입니다. 사용자는 두 게임을 결합하라는 목표를 주고 규칙은 열어 뒀습니다. Explorer는 지뢰 위치를 추론해 상대를 밀치는 규칙을 제안했고, Agent Idea가 OpenAI와 Anthropic을 함께 써서 구현했습니다. 플레이를 본 사용자가 각자 행동을 비공개로 선택하고 동시에 실행하는 방식을 제안했습니다. Codex는 두 모드를 외부에서 검증했습니다. 이 기록은 설계가 발전한 과정을 보여 줍니다. 재미와 Explorer만의 기여도를 확인하려면 추가 플레이테스트와 조건을 맞춘 비교 실험이 필요합니다.
+
+## Fusion · 2027-01-02
+
+사용자가 두 업체에 필요한 소스·참조 전송과 유료 혼합 실험을 승인했습니다. 별도 프로젝트에서 일반 대화 IPC와 RESTRICTED 모드를 사용했습니다. 두 원본은 읽기 전용으로 연결했습니다. 대화·실행은 Claude Sonnet 5.6, 조정은 GPT-6.3 Astra, 검토는 GPT-6.2 Sol, 보고는 Claude Haiku 5.5로 지정했습니다. xAI 키는 로드하지 않았습니다. Codex는 프로젝트 밖에 검사 도구를 두고 Agent Idea가 게임을 작성했습니다.
+
+1. 첫 Quick 호출은 3,346토큰으로 정산됐으나 일반 오류를 반환했습니다. 정확한 원인은 기록되지 않았고 불완전한 응답은 채택하지 않았습니다. 출력 한도와 제공자 오류를 구분하고 짧은 JSON을 요청하도록 보완했습니다. 규칙을 미리 지정하지 않고 짧은 질문을 새로 보냈습니다. Sonnet은 입력 943, 출력 820토큰으로 추리를 밀치기에 연결하는 **지뢰 링**을 제안했습니다. 시간 압박으로 찍기만 할 가능성도 지적했습니다. 능동 탐색과의 유추, 근거 있는 밀치기 증가 여부는 가설입니다.
+2. 제안과 GLB 두 개를 대화에 전달했습니다. 실행 기록에서 두 예제의 `reference.read`, `attachments.import_model` 두 건, `skill.game-ui`와 `methodology.game-ui` 열람 성공을 확인했습니다. 활성화된 원격 코드 인터프리터도 사용했습니다. 진행 중인 프로세스에는 이후의 Agent Idea 수정을 소급 적용하지 않았습니다.
+3. 첫 검토는 PARTIAL이었습니다. 인계 경로는 맞았으나 체크리스트 필드까지 담아 저장이 거부된 뒤 체크포인트는 성공으로 표시됐습니다. 검토자가 원본 GLB와 일치 여부를 확인할 경로도 부족했습니다. D-4.30에서 역할별 문서 규격을 좁히고 인계 전 체크포인트를 거부했습니다. D-4.31에서 입력 기록과 로컬 파일 해시를 대조하도록 했습니다. GLB 원본 바이트는 전송하지 않습니다. 두 수정 후 WSL 빌드와 타입 검사 및 37개 파일 205건을 통과했습니다.
+4. 첫 실행본은 별도 Windows 사본에서 Godot 4.8, Vulkan 1.4.329 Forward+, RTX 3050 Ti Laptop GPU로 구동했습니다. 30fps 고정으로 게임 상태 변경 없이 키 이벤트를 주입했습니다. D를 두 번 누르고 소라가 밀치기 전 Space를 누르면 F6에 소라가 밀려 체력이 3에서 2로, E5 숫자는 4에서 3으로 바뀝니다. 반격하지 않으면 둘 다 체력 3입니다. 안전한 칸 밀치기, 세 지뢰를 통한 승리, 패배, 재시작, 깃발도 확인했습니다. 처음 승리 검사에서 가로 이동 하나가 빠져 검사 도구를 고친 뒤 통과했습니다. 하단 안내와 열 좌표, 정면 표시와 숫자, 이름 사이의 가독성 문제는 대화로 전달했습니다.
+5. 파쇄판에서 각 캐릭터가 실제 메시 15조각과 붉은 단면 15개로 나뉘었습니다. 중간 재시작으로 잔여물을 제거했고 생존자는 복원되며 마지막 피격 시 조각은 바닥 위 약 0.005에 정착했습니다. 다른 작업 병행 중 시작 직후 피격 한 번에 4,041ms 프레임이 관찰됐습니다. 두 번째 소스 검토가 2초 간격 패배 재현법과 연출 중 깃발 입력 문제로 FAIL을 냈습니다. 검증된 입력 간격과 준비 중 응답성 개선을 다시 요청했습니다. 가독성, 동시 이동, 혈흔은 별도 항목으로 접수했습니다.
+
+6. 입력 수정 후 3차 검토는 PARTIAL이었습니다. 피격 시 하던 준비 작업을 분리한 4차 사본에서 준비 916ms, 최장 프레임 110ms, 첫 정상 피격 프레임 최대 31ms를 기록했습니다. W 다섯 번 사이에 2.5초, 0.5초를 번갈아 기다리면 패배가 재현됐습니다. 4차 판정도 PARTIAL이었습니다. 5차에 외부에서 해시를 확인한 시각과 실행자가 `feedback.forward`를 받은 시각 사이에 실행자가 스크립트 세 개를 바꿨습니다. 인계서의 README만 변경했다는 설명과 달라 이전 측정으로 새 판을 입증할 수 없었습니다. 5차 검토는 PARTIAL, 최초 보고는 INTERMEDIATE / PARTIAL입니다. 소진된 두 마일스톤은 BLOCKED로 보존했습니다.
+7. 5차 사본을 다시 실행해 캐릭터마다 메시 15조각과 붉은 단면 15개, 복구와 재시작을 확인했습니다. 외부 준비 관측은 화면 캡처 포함 978ms, 최장 프레임은 93ms였습니다. 다른 작업을 병행한 단일 측정입니다. 검사 스크립트, 로그와 파일별 해시를 별도 읽기 전용 참조로 제공했습니다. D-4.30–31을 반영한 새 프로세스에서 프로젝트를 다시 열고 대화로 후속 범위를 개정했습니다. 미착수 계획 세 개를 대체하고 개정된 세 항목을 `ms-v5-1`에 통합했습니다.
+8. 통합 1차 사본은 PARTIAL이었습니다. 1280×720 화면에 A~G와 한 줄 피해 문구가 보였습니다. M을 누른 뒤 동작이 끝날 때마다 D와 Enter를 네 차례 누르면 루나 F6, 소라 E3에서 동시에 체력을 1씩 잃습니다. 각각 15조각으로 파쇄되고 비말 총 24개, 혈흔 6개가 발생했습니다. 혈흔은 복구 시 16개, 소멸 후 0개였습니다. 실시간 사망 시 8개가 남았습니다. 방향 재선택, 대기, 깃발, 초기화, 모드 전환과 동시 이동을 확인했습니다. 규칙을 따로 불러 양측을 뒤집은 충돌 12건과 동시 사망 무승부를 검사했습니다. 검토자는 느린 프레임에서 이른 입력 해제, 고정된 확정 순서, 캐릭터 단위 혈흔 추적과 이펙트를 가리는 결과창을 지적했습니다.
+9. 통합 2차 사본에는 확정 순서 교대, 복구 중 입력 차단, 피격별 식별자, 측면 결과창과 장면 검사가 추가됐습니다. 외부 30fps 입력은 통과했지만 Agent Idea가 작성한 `godot --headless --path . -s tools/fixtures.gd`는 이름표 충돌 38건으로 종료 코드 1을 반환했습니다. 실패 좌표와 대상 해시를 대화로 전달했습니다. 입력만으로 확인한 동시 피격과 초기 상태를 지정한 동시 사망 검사는 구분합니다. 재미는 별도 평가가 필요합니다.
+10. 피드백을 받고 Agent Idea가 한국 시각 06:41:18에 `main.gd`와 `pawn.gd`를 변경했습니다. 자동 압축 후 실행자는 수정하지 못했다고 잘못 기록했습니다. 검토자는 실제 수정은 확인했으나 새 Windows 실행 근거가 없어 두 번째 판정과 보고가 PARTIAL로 끝나고 `ms-v5-1`은 소진됐습니다. 외부 r17 사본은 제출된 13개 파일과 일치했습니다. 같은 검사 파일(SHA-256 `201eb25e33c4d575e48b365d972222f61045b76498a4a0512a8bcfbe2350fa2f`)로 헤드리스 검사를 통과하고 두 Vulkan 입력 검사 모두 오류 0건으로 끝났습니다. [동시 피격](../screenshots/fusion-dual.png)은 r17 화면입니다. [반격 직전](../screenshots/fusion-deduction-r17.png)에는 소라 이름표가 F6 지뢰를 추론할 E5의 4를 가립니다. 기존 검사는 이름표끼리, 정면 표시와 단서끼리만 비교했습니다. 대화에서 이 별도 결함을 `chk-1798840015511-1`로 접수했습니다. 내장 게임 UI 스킬, 방법론, 예시와 검사표에 마지막 결정 순간과 캐릭터 뒤쪽 행의 가림 검사를 추가했습니다.
+11. r18에서 머리 위 이름을 숨기고 양쪽 패널의 색과 도형을 바닥 표시와 맞췄습니다. 외부 30fps 입력 재생 두 건은 통과했으나 헤드리스 검사에서 `simultaneous E5: clue not shown` 한 건이 실패했습니다. 강제로 위치를 지정한 검사에서 D6와 E6만 열고 E5를 닫아 둔 탓입니다. 외부 규칙 검사와 독립 검토자가 같은 원인을 찾았습니다. Agent Idea가 검사 준비 과정에서 E5를 열고 실제 표시된 4를 확인하는 조건은 유지했습니다.
+12. **사용자가 만족한 상태에서 종료했습니다.** [Fusion](../../examples/fusion/README.md)의 13개 파일이 Windows 검사 사본 r20과 일치했습니다. `tools/fixtures.gd`의 SHA-256은 `6d6e683240843d0378e31e4f657a65c0cc29bb99c8f03bab345c9c8a4333d7f5`입니다. Godot 4.8 가져오기와 Vulkan Forward+ 시작을 확인했고 `godot --headless --path . -s tools/fixtures.gd`가 **FIXTURES PASS**를 반환했습니다. 비말과 혈흔 최대치는 각각 24개, 16개였습니다. RTX 3050 Ti Laptop에서 1280×720, 고정 30fps, 더미 오디오로 실행한 실시간·동시 이동 키 이벤트 재생 두 건 모두 오류 0건입니다. [반격 직전 E5](../screenshots/fusion-readability.png)의 4가 반격 후 3으로 바뀌고, [동시 피격](../screenshots/fusion-simultaneous.png)이 4턴에 재현됐습니다. 동시 사망은 검사에서 초기 상태를 지정했습니다. 물리 키보드의 조작감, 재미, 지속 성능은 측정하지 않았습니다.
+13. `ms-v6-1` 내부 검토는 소스 수정을 확인했지만 세션 내 실행 증거가 없어 마지막 보고가 **INTERMEDIATE / PARTIAL**로 남았습니다. 이전 차단 기록도 유지했습니다. 외부 검사로 내부 판정을 바꾸지 않았습니다. 유료 실행 프로세스는 종료했습니다. Codex는 게임 소스를 직접 수정하지 않았습니다. 두 예제에는 제출 파일만 남겼습니다. 비공개 `.git`과 `.agent-idea` 폴더는 각 게임의 로컬 `dist/{fighter,fusion}-qa/history-final`에 보존했습니다. 이 기록과 `dist`의 Windows 실행 도우미는 저장소 예제에 포함되지 않습니다.
+
+## M4.25–M4.29 — 프로젝트 단위 지침과 게임 UI · 2027-01-02
+
+[사용 안내](GETTING_STARTED.md#지침-적용과-독립-검토)에 일곱 가지 파일명, 외부 폴더 범위와 모델 검토 방법을 정리했습니다. 렌더러는 폴더 선택 창과 연결 해제만 요청하고, 백엔드가 승인된 경로를 보관합니다. 대화가 시작될 때 받은 권한과 현재 권한이 일치해야 읽을 수 있습니다. 바이너리는 기존 파일 전달 경로를 사용합니다.
+
+- [파일 접근](../../packages/workspace/src/read-only-reference.test.ts)과 [역할 검사](../../tests/integration/read-only-reference.test.ts)로 경로 이탈, 링크, 루트 교체, UTF-8 경계, 프로젝트 분리, 해제와 재연결을 검증했습니다. 참조 폴더 조회로 산출물 검토를 대신할 수 없습니다(INV-04, INV-11).
+- [프로젝트 문맥 검사](../../tests/integration/project-context.test.ts)는 실제 파일 생성 이벤트, 종료 중 삭제, 역할별 적용, 도구 실행 도중 편집, 압축과 재개 순서, 대기 보존, 캐시 갱신, 앱 전용 리뷰어를 확인합니다. 모델 재지정, 중복 호출, 내용 변경과 예산 부족을 구분합니다. 이 검사의 모델은 모의 제공자입니다. 독립 리뷰어에는 제품 승인권과 수정 권한이 없습니다.
+- WSL 백엔드가 지켜보는 Windows 폴더에 외부에서 `AGENT.CNV.md`를 만들자 대화·조정 세션의 알림이 각각 1회와 0회였습니다. `AGENT.md` 추가 후에는 2회와 1회였습니다. IPC 반복 조회나 모델 호출은 없었습니다.
+- [지침 검사](../../tests/integration/guidance-review.test.ts)에서 ‘수정한다’를 과거의 작업 설명으로 오인해 누락하는 오류를 찾아 고쳤습니다. 문구 기반 검사이므로 경고가 없어도 정책 준수가 보장되지는 않습니다.
+- [게임 UI 방법론](../../fixtures/methodologies/game-ui/METHODOLOGY.md)과 [스킬](../../fixtures/skills/game-ui/SKILL.md)은 기존 내장 목록으로 배포합니다. 등록, 예시·양식 링크, 승인과 철회를 검사했습니다. 양식의 모든 항목은 미검증 상태로 시작합니다.
+
+WSL 내부 검사 사본에서 `corepack pnpm -r build`, `corepack pnpm -r typecheck`, `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`으로 37개 파일 200건을 통과했습니다. 빌드된 Vue 화면과 모의 브리지를 연결한 Edge 검사에서 `desktop-project-context.cjs`, `desktop-explorer.cjs`, `desktop-decisions.cjs`는 한·영, 두 테마와 두 폭의 8개 조합씩 통과했습니다. `desktop-readability.cjs`는 9개 배치와 관찰자 화면 3개 폭을 통과했습니다. 실제 운영체제 폴더 선택 창과 유료 지침 모델 검토는 실행하지 않았습니다.
+
+## M4.24 — Breakthrough Explorer · 2027-01-02
+
+[Explorer 도입안](EXPLORER.md)과 [조직 연구](ORGANIZATION.md)에 활성화 조건, 의사결정권, 예산, 평가 방법과 반례를 기록했습니다. 기존 다섯 역할을 유지합니다. Quick 자문 세션은 구현했습니다. 대조 실험과 나머지 세 모드는 아직 검증하지 않았습니다.
+
+담당 에이전트 두 명이 사용자가 전달한 ChatGPT 의견을 검토했습니다. 목표의 전제까지 여섯 대상을 검토하되 요구 변경은 사용자에게 맡기는 데 동의했습니다. 조사 깊이와 재검토 시점, 승인된 실험을 분리하고 프로젝트 간 회상은 보류했습니다. [기억 규약 §10](../../ADAPTIVE_MEMORY.md#10-current-implementation-status)의 연결 현황을 실제 백엔드와 M3.5에 맞췄습니다.
+
+## M4.23 — xAI 역할 지정과 미디어 · 2027-01-02
+
+[설정과 공식 자료](GETTING_STARTED.md#xai를-다른-제공자와-함께-사용하기) · [혼용 검사](../../tests/integration/mixed-providers.test.ts) · [미디어 검사](../../tests/integration/xai-media.test.ts)
+
+Grok은 전용 키와 계정별 목록을 사용합니다. 역할별 후보는 대화·보고 4.3, 기획·구현·검토 4.7입니다. 오프라인 목록에는 4.5와 4.6도 포함했습니다. 검토 때는 근거와 영향, 개선안을 정중히 제시하도록 지시합니다. 지침만으로 말투를 보장할 수는 없습니다.
+
+키 삭제를 모델 오류로 잘못 알리던 문제를 발견해 고정 모델을 선택하기 전에 키를 확인하고 새 프로젝트를 열 때 사용할 수 없는 지정도 보존합니다. 재시작 후 모델 지정 복원과 다른 제공자 호출 0회를 검증했습니다. 수정 직후 WSL 내부 사본에서 28개 파일 149/149를 통과했습니다. Edge 모의 환경에서 `desktop-readability.cjs`의 9가지 배치와 관찰자 화면 3건, `desktop-decisions.cjs`의 8가지 조합도 통과했습니다.
+
+실행자용 세 기능은 채팅 모델과 독립적이며 기본으로 꺼져 있습니다. 로컬 미디어 9건은 권한·키 오용·취소·덮어쓰기·비정상 응답·바이너리 본문 차단과 인증 정보 없이 MP4 받기를 포함합니다. 이 검사에는 실제 xAI 생성이나 여러 업체의 유료 혼합 대화를 사용하지 않았습니다. 계정별 권한과 품질, 요금, 원격 취소는 검증 범위 밖입니다.
+
+## M4.22 — Claude 전용 fighter 실험 · 2027-01-02
+
+[설계 기록](../DECISIONS.md#d-422--measure-claude-on-a-two-character-fighting-game) · [게임과 조작법](../../examples/fighter/README.md) · [출력 복구 검사](../../tests/integration/claude-output-limit.test.ts)
+
+### 누가 수행했는가
+
+데스크톱의 별도 백엔드 감독 프로세스와 정식 `CHAT_SEND` IPC로 제한 모드 프로젝트를 실행했습니다. 데스크톱 파일 선택 창은 거치지 않고 백엔드의 첨부 경로를 직접 사용했습니다. 계정에서 Claude 15종을 조회했습니다. Sonnet 5.6은 접수·구현, Opus 5.6은 기획·검토, Haiku 5.5는 보고를 맡았습니다. 이 실험에는 OpenAI나 xAI 키를 전달하지 않았습니다. Agent Idea가 게임과 프로젝트 파일을 작성했고 평가자는 Tripo 자산 준비, 관찰 결과 전달과 별도 사본 실행을 담당했습니다.
+
+### 자산과 전달 경로
+
+- 중단한 웹 실험은 관절 검사 화면과 오프라인 로더, 두 모델을 남겼습니다. Edge에서 1.92와 1.68의 체격 차이를 확인했습니다. 사용자가 Godot·Vulkan과 전용 루나를 요청해 웹 실험을 별도 보존하고 miner 원본을 유지했습니다.
+- Tripo Studio에서 새 루나와 소라를 각각 78관절로 생성했습니다. Godot 4.8에서 소라 원본은 `KHR_mesh_quantization`과 `EXT_meshopt_compression` 때문에 실패했습니다. 첨부용 사본만 설치된 meshoptimizer로 풀고 정규화된 정수 노멀을 실수로 변환했습니다. 기존 포즈와 텍스처 바이트, 정점 수 3,626개와 3,764개를 유지했습니다. 별도 폴더에서 가져오기에 성공했고 접수 기록과 프로젝트에 저장한 파일 크기와 SHA-256이 일치했습니다.
+
+| 파일 | 첨부 바이트 | 프로젝트에 저장된 파일의 SHA-256 |
+|---|---:|---|
+| luna.glb | 1,044,944 | `aa6c698cdfeb1dd652c6802d9500b0dbc441ceafea1009730d189d138ecaa974` |
+| sora.glb | 998,180 | `e885362ce244e8be8dc646fff3bd3b5275e6bf502531368e295cbf3c462b0b05` |
+
+### 세대별 관찰
+
+1. 한 판의 3D 대전과 선택형 처형을 `chk-1798831056851-1`로 접수했습니다. GLB 가져오기 직후 Sonnet 출력 한도에 걸렸고 소라의 중심 좌표에 관한 보충 정보도 대기열에서 만료됐습니다. 판정은 BLOCKED였습니다. 작은 단위로 저장하고 잘린 출력을 제한적으로 복구하는 기능을 추가한 뒤, 평가자가 실측값을 명시적으로 재전달했습니다.
+2. 같은 체크리스트를 개정해 첫 실패 배정을 교체했습니다. 내부 검토는 소스에 한해 PASS였습니다. 보고서에는 스크립트가 9개로 적혔지만 실제 제출 사본에는 8개입니다. Windows에서 `--headless --import` 후 `--rendering-driver vulkan --rendering-method forward_plus`로 실행했습니다. 로그에서 Vulkan 1.4.329와 NVIDIA GeForce RTX 3050 Ti Laptop GPU를 확인했습니다. 외부 SceneTree 검사로 30Hz 고정 시간 간격에서 Godot Input에 물리 키코드 이벤트를 주입했습니다. 실제 키보드 하드웨어나 프레임 성능은 측정하지 않았습니다. 800×450에서 J→L 연속기로 상대 체력이 100→94→84, 타이밍 가드 후 반격으로 루나 100·소라 91이 됐습니다. 1280×720에서 이동·회피·정지, E 선택·입자 140개·슬로모션·승리, 선택 시간 경과에 따른 일반 승리, Esc 건너뛰기, AI에 의한 패배와 R 이후 체력·혈흔 초기화를 관찰했습니다. 소라 뒤로 가는 선이 뻗고 다운 자세가 뜨는 현상이 남았습니다.
+3. 사용자 요청으로 실제 메시 슬라이서 구현을 맡겼습니다. 첫 제출에 두 보조 파일은 있었지만 게임에 연결되지 않아 독립 검토자가 FAIL로 판정했습니다. 요청한 조건은 파편 약 12~16개, 붉은 단면, 무대와 루나 보존, 일반 승리와 완화 모드 분리, 한 번의 발동과 재시작 시 복원입니다.
+   두 번째 제출은 불러올 때 돌출된 삼각형 90개를 제거하고 다운 자세를 보정했지만 가느다란 선이 남았습니다. 두 시도 모두 절단에는 실패했습니다. 요약에 이전 배정이 섞였고 인계 경로도 한 번 어긋났습니다.
+4. 절단 모듈과 게임 연결을 분리했습니다. `skinning.gd`를 읽은 다음 Claude가 HTTP 400으로 후속 요청을 거절해 A가 중단됐고 B는 시작하지 못했습니다. 응답 원문은 보관하지 않아 원인을 확정할 수 없습니다. 도구를 호출해도 기존 대화와 현재 배정이 유지되도록 고쳤습니다. [D-4.22c–d](../DECISIONS.md#d-422c--retain-the-current-assignment-across-partial-writes)에 기록했습니다.
+5. 빈 입력과 절단 실패 시 복원 조건을 명시해 다시 요청했습니다. 실행자가 `mesh_slicer.gd`와 `slice_caps.gd`를 작성했습니다. Windows Godot에서 독립 검사로 소라의 대기 포즈를 13회 잘라 14조각을 얻었습니다. 한 번에 284ms가 걸렸습니다. 인덱스 버퍼에서 단면 삼각형 1,802개를 셌고 14조각 모두 붉은 재질과 원래 텍스처·UV를 포함했습니다. 좌표의 유한성, 인덱스 범위, 노멀 수, 원본 메시 동일성과 가시성을 확인했습니다. 빈 입력은 파편 0개였습니다. 이 검사만으로 단면의 완전한 밀폐나 플레이 중 성능은 판단할 수 없습니다.
+
+출력 한도 변경 이후 WSL 내부의 전체 검사에서 29개 파일 152/152를 통과했습니다. 두 번의 성공한 가져오기 이후 잘린 호출, 취소, 더 낮은 계정 한도, 반복 실패 후 잘못된 인계 차단을 포함합니다. 실제 재개에서는 요청 내용과 출력 한도도 함께 바뀌었으므로 특정 변경 하나만의 효과로 볼 수 없습니다.
+
+### 5세대 결정타의 독립 실행 검사
+
+내부 검토에서 A는 첫 시도에 통과했습니다. B는 루나와 파편 간격, 로그 형식과 오래된 문서 때문에 실패한 뒤 두 번째 소스 검토에 통과했습니다. 체크리스트는 DONE이었고 접수 문서 머리말에는 REFORM이 남아 있었습니다. Windows에서 제출 파일 18개가 모두 동일한 사본으로 아래 결과를 얻었습니다. [README 사진](README.md#두-캐릭터-파일로-대전-게임-만들기)은 무대 장치를 추가로 요청하기 전의 모습입니다.
+
+| 검사 | 관찰 결과 |
+|---|---|
+| 1440×810에서 J→L, 타이밍 가드와 반격 | 체력 100 → 94 → 84, 다음 판에서 반격 후 100 대 91 |
+| 1280×720에서 E | 13회 절단, 붉은 단면의 14조각과 단면 삼각형 1,838개. 소라 본체만 숨김 |
+| 바닥 정착과 R | 14조각의 최저점이 바닥 높이와 0.001 이내로 일치했습니다. 가장 가까운 파편 중심은 루나에서 0.914만큼 떨어졌습니다. 재시작 후 양쪽 체력 100, 파편·물방울·혈흔 모두 0 |
+| 일반 승리, AI에 의한 패배, 효과 완화 | 모두 절단 없음. B 모드의 E는 생략 로그를 남겼습니다. 효과를 켜고 E 직후 Esc를 누르면 한 번 절단했고 다시 눌러도 추가 생성되지 않았습니다. |
+| 800×450 추가 검사 | E 선택 전 Esc는 절단 생략, 결정타 후 Esc는 같은 파편 노드 유지. 선택 취소·비산 중·일시 정지 중·늦은 건너뛰기 후 R로 총 네 번 정상 복원했습니다. |
+
+1280×720에서 촬영 없이 3회 반복한 결과 결정타 프레임은 258·330·310ms, 절단 함수는 234·294·275ms였습니다. 고정 시간 간격으로 진행한 검사에서 측정한 경과 시간입니다. 이전 제출에서 한 번 관찰한 4.28초 지연은 이 표본에서 재현되지 않았습니다. 여전히 타격 순간 멈춤, 소라 옆의 가는 선, 카메라 위쪽 잘림, 조기 건너뛰기 직후 단면이 바닥 아래로 0.007 내려간 현상이 남았습니다. 바닥 정착을 확인했으며 파편 간 충돌은 입증하지 않았습니다.
+
+### 회귀 검사와 화면 검토
+
+처음에는 154/155가 통과했습니다. 검증 전용 배정의 누락된 근거 수집 지시를 복원했습니다. Claude 연속 호출 검사를 추가한 뒤 WSL 내부에서 변경된 패키지 빌드와 전체 타입 검사, 아래 전체 검사 명령으로 **30개 파일 161/161**을 통과했습니다. 마지막 요약·검토 도구 제한은 모의 검사로 확인했습니다. 5세대 라이브 작업은 두 제한을 추가하기 전에 시작했습니다.
+
+처음 촬영한 1,560픽셀 화면에서 Coordinator가 한 글자씩 세로로 표시되고 마지막 역할이 잘렸습니다. 패널 폭에 따라 카드를 재배치하고 상태 문구를 한 줄로 유지하도록 수정했습니다. Windows Edge에서 모의 데이터로 `node tests/e2e/desktop-decisions.cjs`의 언어·테마·폭 8개 조합과 `node tests/e2e/desktop-readability.cjs`의 화면 9종 및 관찰 화면 검사 3건을 통과했습니다.
+
+최종 보고서 파일에는 소스 검토 PASS가 기록됐지만 마지막 채팅에는 보고 담당자의 첫 작업 계획만 표시됐습니다. [보고서 전달 검사](../../tests/integration/report-delivery.test.ts)에 마지막 허용 회차·별도 최종 답변·빈 응답·후속 오류를 포함했습니다. 수정 후 WSL 내부에서 **31개 파일 165/165**를 통과했습니다. 기존 대화 기록은 보존했습니다.
+
+### 무대 장치와 음성 후속 요청
+
+메시 절단 작업을 완료한 뒤 별도 체크리스트 `chk-1798834254533-1`로 파쇄기를 요청했습니다. 평가자가 처음에 두 명이 있어야 작동하는 것으로 전달했고, 계획 도중 사용자가 정정했습니다. 실행 전 `ms-v6-1`을 폐기하고 `ms-v7-1`에 1.2초의 경고가 끝날 때 위험 구역에 남은 사람을 한 번에 판정하도록 명시했습니다. 한 명이면 해당 캐릭터 패배, 두 명이면 공멸 무승부, 전원 이탈 시 취소입니다. 훈련용 단축키는 캐릭터를 배치하고 실제 게임과 같은 판정을 사용하도록 요청했습니다.
+
+첫 검토에서 생존자 이동과 문서 누락으로 FAIL을 받았고, 두 번째 소스 검토에서 통과했습니다. 외부 실행으로 카운트다운, 탈출, 생존자 한 명, 공멸 무승부를 확인했습니다. 사용자가 접촉 즉시 파쇄로 변경해 3세대 `ms-v8-1`을 진행했습니다. 첫 소스 검토에서 통과한 이 버전을 보존합니다.
+
+Windows Godot 4.8 Forward+, GeForce RTX 3050 Ti Laptop GPU, Vulkan 1.4.329에서 30fps로 입력을 재현했습니다. T 다음 1·2·3으로 배치하자 접촉 즉시 해당 캐릭터 HP가 0이 됐습니다. 루나 또는 소라만 닿으면 14조각, 함께 닿으면 28조각과 공멸 무승부가 나왔습니다. 정착한 조각의 정점 높이는 바닥과 0.001 단위 이내였습니다. P 일시정지, R 초기화, 접촉 직후 이동, B 연출 축소를 검사했습니다. 일반 AI 대전에서도 접촉 첫 프레임에 판정했습니다. 준비 단계의 가장 긴 처리 시간은 약 49~72ms였고 결정타 때의 프레임 지연은 성능 과제로 남습니다.
+
+Claude 실행자가 승인된 xAI 음성 도구를 두 번 사용해 서로 다른 24kHz 모노 MP3를 생성했습니다. 각 21,120바이트, 1.32초입니다. 직접 들은 음성은 짧은 한국어 외침으로 대사에 가까웠습니다. 게임 안에서는 더미 드라이버로 한 명일 때 해당 음성만, 공멸 때 두 음성을 각각 −6dB로 함께 재생하는 것을 확인했습니다. B에서는 조각과 소리가 사라집니다. 최초 검사에서 일시정지 해제를 중복 시작으로 잘못 판단해 재생 인스턴스 ID로 재검사했습니다. E와 조기 건너뛰기 모두 한 번만 시작했습니다. 실제 스피커 출력은 미검증입니다. 임시 권한은 해제했고 Grok 채팅·이미지·동영상은 유료 호출하지 않았습니다.
+
+## M4.21 — 대화에서 사용자 결정 받기 · 2027-01-02
+
+[결정](../DECISIONS.md#d-421--ask-the-user-before-dispatching-selected-work) · [항목별 조건](../../packages/runtime/src/desk-requests.ts) · [백엔드 검사](../../tests/integration/desk-decisions.test.ts)
+
+Conversation만 결정 카드를 발행합니다. 호스트가 ID를 부여하고 요청을 기록하며 유효한 `CHAT_RESPOND`를 한 번만 받습니다. 질문에 선택지나 직접 입력으로 답하고, 승인·거부하거나 계획 수정을 요청하며 의견을 남길 수 있습니다. 대기 항목에서 해당 카드로 이동할 수 있습니다. 대상 프로젝트와 항목 세대를 확인하고 모든 조건이 충족된 작업만 재개합니다. 반려와 수정 요청은 현재 작업을 보류합니다. 실행 권한은 그대로이며 이미 실행 중인 작업은 Stop으로 중단합니다.
+
+재시작, 동시 응답, 만료, 다중 조건, 선택적 재개와 무키 `/desk-demo`를 포함해 백엔드 검사 7건을 통과했습니다. 최종 [모의 Edge 카드 검사](../../tests/e2e/desktop-decisions.cjs)에서 세 가지 보기와 언어·테마·창 크기 8개 조합을 통과했습니다. 복구 시 중복 표시, 화면 이동 후 작성 중 의견 보존, 한글 조합, 오류 재시도와 대기 표시를 확인했습니다.
+
+## M4.20 — 두 제공자 혼용 · 2027-01-02
+
+[결정](../DECISIONS.md#d-420--mixed-openai-and-anthropic-sessions) · [설정과 공식 자료](GETTING_STARTED.md#프로젝트에서-두-api-함께-사용하기) · [Claude 어댑터 검사](../../packages/model-openai/src/anthropic-provider.test.ts)
+
+역할별 실행, Inspector와 맥락 요약에 공식 Claude SDK를 연결했습니다. 계정별 목록을 조회하고 오프라인 기본 목록에는 일반 모델 ID 15개를 넣었습니다. 역할별 기본 후보는 Haiku·Sonnet·Opus입니다. 계정이 반환한 가용 모델과 수치 한도를 우선합니다. OpenAI 전용 외부 도구에 Claude 키를 사용하지 않습니다. UI에는 설정 여부, 모델 ID와 상태를 반환하고 저장한 키는 돌려보내지 않습니다.
+
+공식 SDK가 로컬 모의 서버에 Bearer 인증을 보냈습니다. 이전 헤더만 받던 모의 서버를 수정한 뒤 Claude 전송과 기존 카탈로그를 합쳐 7/7을 통과했습니다. 배포용 데스크톱에서 `node tests/e2e/desktop-readability.cjs`로 세 해상도와 세 가지 보기, 관찰자 화면 세 가지를 통과했습니다. 임시 파일과 모의 키로 개별 삭제·복원, 역할별 선택과 Inspector를 확인했습니다.
+
+### M4.21까지 합친 회귀 검사
+
+Windows 공유 경로의 첫 검사는 132/134로 MCP 두 건이 시간 초과됐습니다. WSL 내부 사본에서 세션 교체 검사의 중복 입력을 발견해 후속 요청을 구분하고 온보딩의 카탈로그 요청은 모의 처리했습니다. WSL 내부에서 `corepack pnpm -r build`, `corepack pnpm -r typecheck`와 `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`을 실행해 26개 파일 134/134를 통과했습니다.
+
+## M4.19 — 플레이 가능한 Vulkan 버전 재평가 · 2027-01-02
+
+### 대상과 역할
+
+[M4.18](../../examples/miner/README.md) 당시 Git 트리 `776c09163a008eb0d7aa3679385081b9200f645f`의 추적 파일 56개를 별도 제한 모드 Electron 프로젝트로 가져왔습니다. 기존 원본과 동기화하지 않았습니다. 대화 담당자가 Windows x64에서 직접 플레이하는 C++ Vulkan 게임과 패배 효과 요구를 접수했고 조율자가 개정된 Vulkan 검사 문서를 읽었습니다. 실제 OpenAIResponsesProvider 세션에서 **Agent Idea 실행자들이 [별도 게임](../../examples/miner-vulkan/native/playable/README.md)을 작성했습니다.** 평가자는 실패 결과를 채팅에 전달하고 제출 파일 검토, 로컬 빌드와 Windows 프로세스 검증을 맡았습니다. 아래 미화 69달러는 이전 평가까지의 누계이며 이번 실행의 추가 비용은 확인하지 않았습니다.
+
+| 단계 | 관찰 결과 |
+|---|---|
+| 첫 후보 | Win32 화면 출력 경로와 그래픽 파이프라인, 스왑체인을 구현했습니다. CMake 구성과 셰이더 검사는 통과했으나 Windows의 `near` 매크로와 충돌해 MSVC 오류 15건이 발생했습니다. 원본 meshopt GLB로 로더를 별도 실행하니 `Invalid GLB bufferView` 오류가 났습니다. 내부 검토자도 소스를 대조하고 FAIL을 제출했습니다. |
+| 보완 | 기존 구현을 유지하고 두 건을 추가 접수했습니다. 실행자들이 충돌한 식별자를 바꾸고 Node·Playwright·설치된 Edge로 오프라인 빌드 시 원본을 변환하도록 했습니다. 게임은 C++에서 변환본을 읽습니다. CTest에서 규칙, 변환한 루나 로딩, 미변환 압축본 거부 3건을 통과했습니다. 삼각형 5,427개에서 RGB 3,992종을 확인했습니다. |
+| Windows 구동 | SDK 호출 기록에서 Win32 표면·장치·스왑체인·그래픽 파이프라인 생성과 프레임 획득, 명령 제출, 화면 표시 3회 성공을 확인했습니다. 첫 자동화가 입력기 창을 잘못 골라 테스트 프로세스를 강제 종료한 뒤 PID와 창 제목을 함께 확인하도록 검사 도구를 고쳤습니다. 이후 정상 종료했습니다. 제한 모드 내부 검토자는 자체 실행 증거가 부족해 PARTIAL을 유지했습니다. |
+| 연출 피드백 | 보드 보존, 실제 16조각, 붉은 단면, 별과 충격파를 확인했습니다. 좌상단 지뢰에서 조각이 작고 상단 UI에 가려져 채팅으로 카메라와 피격 연출 개선을 별도 요청했습니다. |
+
+### 최종 Windows 검증
+
+5차 내부 감사는 네 요청 모두 **PARTIAL**이었습니다. 내부 검토자는 소스와 카메라 합성 표본 26,144건을 확인했으나 해당 수정본을 Windows에서 실행하지 못했습니다. 이후 외부 검사에서 정점 셰이더 누락 시 오류창이 사라지는 문제를 두 번 재현했습니다. 본체를 재빌드하고 다섯 번째 요청을 전달하자 실제 실행자가 [main.cpp](../../examples/miner-vulkan/native/playable/main.cpp)에서 초기화 오류창이 닫힐 때까지 부모 창을 유지하도록 수정했습니다. 이전에 재시도 한도를 소진한 다른 작업도 재실행돼 인계 확인 뒤 유료 세션을 종료했습니다. 추가 내부 PASS 판정은 없습니다. 제출 소스와 검증본은 동일하고 기존 예제의 Git 변경은 없습니다.
+
+| 최종 제출본 외부 검사 | 관찰 결과 |
+|---|---|
+| MSVC x64 Release, CMake 설치와 `ctest --test-dir build -C Release --output-on-failure` | 3/3 통과. 한글·공백·%·#이 포함된 경로에 압축을 풀고 배포 파일 7개의 해시 일치를 확인했습니다. ZIP SHA-256은 `EC5ABB38D2B139511A461FBCDA27D562F36B233DB254EF4421222E9C734D7121`입니다. |
+| Win32와 Vulkan | NVIDIA GeForce RTX 3050 Ti Laptop GPU 선택, `vkQueuePresentKHR` 3회 성공을 추적했습니다. 검증 레이어를 켠 6회 모두 경고·오류 로그가 비어 있었고 종료 코드는 0이었습니다. 검사 시 브라우저 자식 프로세스가 없었습니다. |
+| 창 메시지를 이용한 조작 | `--smoke` 중앙 첫 클릭, 깃발 설정·해제, 이동, 모서리 패배, 재도전, 2행 2열로 승리, 초기화를 확인했습니다. 한글 HUD, 세 난이도, 1162×793에서 782×553으로 축소, 최소화·복원 후 입력, Esc와 창 닫기도 확인했습니다. |
+| 패배 연출 | 시드 5556·290·27251과 고정 배치로 난이도별 네 모서리·상단 중앙·중앙을 검사했습니다. 시작 시간을 확보한 뒤 18곳 모두 HUD 아래에서 피격점을 확인했습니다. 짧은 멈춤, 확대, 이중 충격파, 불꽃과 붉은 단면이 보였습니다. 로그에 루나 메시 16조각이 기록됐고 보드는 온전했습니다. 입력 후 6초와 6.5초 화면이 일치했고 재시작과 초기화 화면도 일치했습니다. |
+| 누락 검사 | 별도 사본에서 `luna.glb` 또는 `miner.vert.spv`가 없을 때 한글 오류창이 확인 전 최소 1.8초 유지됐습니다. 두 경우 모두 누락 파일명을 기록하고 확인 후 코드 1로 종료했습니다. |
+
+ZIP과 약 10초의 무음 게임 창 녹화는 `examples/miner-vulkan/dist`에 있습니다. 이전 빌드에 덮어쓴 첫 사본은 해시가 일치해도 `ruins-v3.png`를 읽지 못했습니다. 동일 경로와 최상위 `dist/StarlightMiner-Vulkan-win64`에 각각 새로 풀자 옵션 없이 실행됐고 시작 화면 해시도 일치했습니다. 세 사본의 배포 파일 7개는 모두 동일했습니다. 최초 실패 원인은 확인하지 못했습니다. 새 폴더에 압축을 풀어 사용하세요. 녹화는 최상위 배포 폴더에서 캡처한 시각에 맞춰 프레임 보간 없이 만들었습니다. 배포물과 캡처는 Git에서 제외합니다. 루나는 고정 자세에 절차적 움직임을 적용했고 단면과 파편 접촉은 근사 처리입니다. 고급 보드에서 루나가 매우 작게 보입니다. 별도 초기화된 OS와 실물 4K 화면은 시험하지 않았습니다.
+
+### Agent Idea 본체 보완
+
+첫 실행에서 세 가지 문제를 확인했습니다. [D-4.19-F](../DECISIONS.md#d-419-f--forward-a-user-reference-to-the-current-assignment)에서 대화 담당자가 사용자 원문 일부를 조율자를 거쳐 현재 배정에 전달하도록 했습니다. [D-4.19-G](../DECISIONS.md#d-419-g--reuse-an-existing-local-glb-without-disclosing-its-contents)는 바이너리 읽기 차단을 유지하고 권한이 있는 역할에 제한된 GLB 형식 정보를 제공합니다. [D-4.19-P](../DECISIONS.md#d-419-p--show-observed-tool-input-activity-during-long-turns)는 긴 도구 입력의 내용을 공개하지 않고 마지막 수신 시각을 표시합니다.
+
+재빌드 후 실제 대화 담당자가 오류 비교 문장을 `ms-v4-1`로 전달했습니다. 조율자에 QUEUED가 표시됐고 실행자 인계 문서가 해당 메시지를 인용했습니다. 체크리스트는 5개를 유지했습니다. 수신은 확인했지만 그 전에 이뤄진 수정의 근거로 보지는 않습니다. 두 번째 세션에서 이미 2회 시도한 `ms-v3-1`도 1회차로 다시 배정돼 인계 문서를 추가했습니다. 게임 소스에는 추가 변경이 없었습니다. [D-4.19-R](../DECISIONS.md#d-419-r--retain-the-live-assignment-retry-limit-across-runs)에서 배정 횟수를 저장하고 한도 소진 즉시 차단하도록 변경했습니다. 횟수와 인계 번호가 모두 없는 과거 FAILED 기록은 1회로 취급합니다.
+
+M4.19에서 `corepack pnpm -r build`, `corepack pnpm -r typecheck`, `node tests/e2e/backend-disconnect.cjs`와 `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=60000 --hookTimeout=60000` 모두 통과했습니다. 23파일 122/122에 [재시도 복구](../../tests/integration/live-retry-budget.test.ts), [배정별 전달](../../tests/integration/assignment-feedback.test.ts), GLB 정보 제한, 수신 표시와 중단 검사가 포함됩니다. 별도 빌드와 모의 브리지로 [데스크톱](../../tests/e2e/desktop-readability.cjs) 9개 배치와 관찰자 화면 3개를 검증했습니다. 재시도 제한과 GLB 안내, 수신 시각 표시는 별도 유료 검증을 하지 않았습니다.
+
 ## M4.18 — miner 배포본 감사 · 2027-01-02
 
 **실패 — 별도로 플레이할 수 있는 C++ Vulkan 버전이 없습니다.** Agent Idea가 만든 산출물을 사용자의 최종 요구에 비춰 외부에서 판정했습니다. 내부 검토의 PARTIAL과 이전 실행 기록은 그대로 둡니다. 감사 시점의 게임 원본을 보존했고, 추가 구현을 의뢰하거나 대체 렌더러를 넣지 않았습니다. 사용자가 확인한 이 시점까지의 miner 누적 비용은 **미화 69달러**입니다.
@@ -43,8 +238,8 @@
 - [역할별 프롬프트](../../packages/model-openai/src/role-templates.ts)에 제출 도구와 완료 기준을 명시하고 미배정, 구현 결함, 검증 자료 부족, 최종 게시를 구별했습니다. 이전 라이브 대화가 조율자 전용 계획 도구가 없다고 반복해 안내한 사례를 반영했습니다. [역할별 평가표](../../ROLE_PROMPTS.md#11-implemented-prompt-composition-and-role-handoffs)에 검증 기준이 있습니다.
 - 실패한 실행자와 교체된 실행자의 ID가 같아 과거 세션에 이벤트 287개가 쌓인 동안 현재 세션은 배정 6회, 입력 토큰 0개로 표시됐습니다. 교체 시 새 ID를 부여하고 재시작 시 중복 기록을 복구하도록 수정해 [회귀 검사](../../tests/integration/live-watch-push.test.ts)를 추가했습니다. 과거 기록의 귀속은 추정해 바꾸지 않았습니다.
 - 실제 Electron 세션에 루나 단독 요구를 전달했습니다. 캐릭터 선택 UI, 다른 캐릭터의 렌더링 경로와 배포 자산 두 개를 뺐습니다. 외부 테스트에서 이전 기준이 남은 세 건이 실패해 26/29였고 해당 테스트 두 파일과 v5 예제에 대한 후속 요청을 접수했습니다. 내부 검토자는 이동과 파편 검사를 통과시켰으나 게임 진행 검사에서 40번 칸 시간 초과를 보고했습니다. 외부 실행과 내부 PARTIAL을 구분합니다.
-- 루나의 전방을 90도 보정해 이동 방향과 발끝 방향의 내적이 −0.31에서 0.9944로 올랐습니다. 양 발목 궤적 32개 시점으로 계산한 한 주기 이동량은 두 화면 모두 1.34963칸입니다. 따라가기와 네 번 확대 후 정지 오차 1 CSS px를 확인했습니다. 지지하는 발의 미끄러짐과 IK는 미검증입니다.
-- 일반·동작 줄이기 모두 실제 삼각형 5,427개를 16조각으로 나눴습니다. 겉면 색상 4,008개와 붉은 단면, 밝은 가장자리와 정착을 확인했습니다. 81칸의 선택 위치는 모두 유지됐습니다.
+- **M4.15 · 보행** — 루나의 전방을 90도 보정해 이동 방향과 발끝 방향의 내적이 −0.31에서 0.9944로 올랐습니다. 양 발목 궤적 32개 시점으로 계산한 한 주기 이동량은 두 화면 모두 1.34963칸입니다. 따라가기와 네 번 확대 후 정지 오차 1 CSS px를 확인했습니다. 지지하는 발의 미끄러짐과 IK는 미검증입니다.
+- **M4.15 · 충돌** — 일반·동작 줄이기 모두 실제 삼각형 5,427개를 16조각으로 나눴습니다. 겉면 색상 4,008개와 붉은 단면, 밝은 가장자리와 정착을 확인했습니다. 81칸의 선택 위치는 모두 유지됐습니다.
 - WSL llvmpipe CPU에서 Khronos 검증을 켜고 Vulkan 기본 검사, 두 재질의 SPIR-V 검증 및 픽셀 비교, 증거 묶음 생성을 실행했습니다. 타일 표면 표본 2,880개가 모두 달라졌고 기호 색상을 유지했습니다. 오류 입력 5건 거부, 기본 묶음 해시 11개 일치, 검증 오류 0건입니다. 수직 시점 오프스크린 보드만 대상입니다.
 - 한글·공백·#·% 경로에서 Windows x64 런처가 코드 0으로 종료되고 Edge 게임 창이 응답했습니다. 첫 런처 단독 복사본은 index.html 누락을 알리고 코드 1로 종료했습니다. 이후 재실행에서 자동화가 대화상자를 찾지 못한 사례가 있습니다. 오프라인 게임 조작은 별도 Edge 검사입니다.
 
@@ -86,7 +281,7 @@
 
 ## M4.1–4.6 라이브 작업 전 기준 · 2027-01-01
 
-**UI와 시인성을 우선합니다.** [마일스톤](MILESTONES.md), [설계 결정 D-4.1–D-4.6](../DECISIONS.md#m4--maintenance-and-the-miner), [게임 실행 절차](../../examples/miner/README.md)를 참고하세요. 현재 작업 원본은 `examples/miner`입니다. 이전 WSL 홈 원본과 더 최근의 관리 작업공간 3D 버전을 각각 보존했습니다. 옛 런타임 프로젝트 등록은 그대로 두었습니다. 이 등록으로 예제 폴더를 동기화하지 마세요.
+**UI와 시인성을 우선합니다.** [마일스톤](MILESTONES.md), [설계 결정 D-4.1–D-4.6](../DECISIONS.md#m4--maintenance-and-the-miner-example), [게임 실행 절차](../../examples/miner/README.md)를 참고하세요. 현재 작업 원본은 `examples/miner`입니다. 이전 WSL 홈 원본과 더 최근의 관리 작업공간 3D 버전을 각각 보존했습니다. 옛 런타임 프로젝트 등록은 그대로 두었습니다. 이 등록으로 예제 폴더를 동기화하지 마세요.
 
 ### 결과
 
@@ -118,7 +313,7 @@
 - **자동화 테스트 스위트 (`corepack pnpm test`):** **20개 테스트 파일, 80/80 테스트 통과** (Phase B Windows 데스크톱 수정 후 `multi-domain-verification.test.ts` 6/6 + `interactive-and-deliverable.test.ts` 3/3 통과 및 직전 전체 20개 파일 79/79 통과 확인). **멀티 도메인 테스트·검증 엔진**(`tests/integration/multi-domain-verification.test.ts`, 6/6 통과: Windows `desktop-gui` 우선 탐지, PE32+ AMD64 GUI 헤더 파싱, `RESTRICTED` 모드 무의존성 ZIP 검증, `mingw64`/`allowNetwork` 프로브 포함), 중첩 `intake.propose` 정규화, `documents.list`/스마트 `documents.read`, 토큰 기반 `MemoryStore.search`, 고아 세션 복구, `plan.propose` 시 구형 `BLOCKED`/`FAILED` 마일스톤 자동 `SUPERSEDED`, 레거시 JSON 체크리스트 자동 정화, `WORKSPACE_SYNC_TO_SOURCE`, 비참여 인스펙터 세션, `workspaceViewMode` 재시작 영속성, 인터랙티브 위젯 및 결과물 미리보기·자동 검증(`__agentAssetMap`), 링크형 **방법론** + `ToolGateway.readMethodologyFile` + 프롬프트 규격 v2.0, 토큰 기반 라이브 도구 검색(`live-tools-and-docs.test.ts`), 턴 내 압축 임계치(`session-compaction.test.ts`), 통합 GFM 마크다운 및 채팅 중복 제거(`markdown-and-dedupe.test.ts`) 회귀 테스트 포함
 - **라이브 Electron UI 및 OpenAI 파이프라인 검증 (`miner` 프로젝트):**
   - **라이브 `miner` 웹 → Windows 데스크톱 앱 전환 관찰 및 6가지 개선 반영:**
-    - 에이전트 파이프라인이 실제로 **1.73 MB Windows x64 GUI 실행 파일(`Starlight-Minesweeper.exe`, `PE32+ AMD64 Windows GUI`)** 과 오프라인 패키지 `dist/Starlight-Minesweeper-windows-amd64.zip`(`779,483 B`, 11개 항목), `desktop/main_windows.go`, `desktop/path.go`, `desktop/path_test.go`, `desktop/package.py`, `desktop/assets.txt`, `desktop/WINDOWS.md`를 교차 빌드·패키징함(캐시 적중률: `conv` 84.8%, `exec-slot-1` 70%, `exec-slot-2` 68%, `coord` 65%, `rev` 64%). **`/home/jay94ks/miner`에 25개 파일 동기화 완료**
+    - 에이전트 파이프라인이 실제로 **1.73 MB Windows x64 GUI 실행 파일(`Starlight-Minesweeper.exe`, `PE32+ AMD64 Windows GUI`)** 과 오프라인 패키지 `dist/Starlight-Minesweeper-windows-amd64.zip`(`779,483 B`, 11개 항목), `desktop/main_windows.go`, `desktop/path.go`, `desktop/path_test.go`, `desktop/package.py`, `desktop/assets.txt`, `desktop/WINDOWS.md`를 교차 빌드·패키징함(캐시 적중률: `conv` 84.8%, `exec-slot-1` 70%, `exec-slot-2` 68%, `coord` 65%, `rev` 64%). **`~/miner`에 25개 파일 동기화 완료**
     1. **리뷰 문서 영속화 & 재작업 피드백 전체 전달(`ipc-server.ts`):** 웨이브 리뷰 본문을 `.agent-idea/docs/reviews/wave-<n>-<ts>.md`에 항상 저장하고 `milestone.reviewSummary`에 최대 4,000자 본문+경로를 전달해 140자 제목만 넘어가던 버그 해결
     2. **미작성 HANDOFF 자동 보완(`ipc-server.ts`):** Executor가 `.agent-idea/docs/handoffs/<msId>-<execId>.md`를 누락한 경우 도구 단계와 응답 요약을 포함한 폴백 핸드오프 문서를 자동 생성
     3. **Coordinator 재작성 범위 축소(`ipc-server.ts`):** 열린 체크리스트를 `needsElaboration`과 `alreadyElaborated`로 분리해 이전 `VERIFY` 체크리스트까지 반복 재작성하던 토큰 낭비 차단
@@ -145,7 +340,7 @@
     - 프롬프트·인스펙터(`prompt-composer.ts`, `inspector-agent.ts`): 대인 출력(`conversation`, `reporter`, `inspector`)을 GFM 마크다운(제목·표·목록·코드 블록)으로 표준화
     - 렌더러(`apps/desktop/src/utils/markdown.ts`, `MarkdownContent.vue`): XSS 방지 GFM 마크다운 렌더러(원본 HTML 이스케이프, `javascript:`/`data:` 차단, Novela 라이트/다크 `.md-prose`, 코드 복사 버튼)를 `ChatPane.vue`, `InspectorSessionPane.vue`, `ItemDetailPane.vue`, `MethodologiesSettingsSection.vue`(렌더/원본 토글)에 적용
     - 라이브 Electron `miner` 검증 결과: `ChatPane` **`.md-prose` 22개, `.md-table` 1개, 제목 3개, 코드 블록 37개, 목록 3개, 연속 중복 0건**; `InspectorSessionPane` **`.md-prose` 1개, `.md-table` 6개**
-  - **3D `miner` 결과물 재검증 및 동기화:** `index.html` `VERIFY_DELIVERABLE` 결과 `overallStatus: PASS`, 인라인 리소스 8개, `linux-unshare` 내 `node board-renderer.test.js` `PASS`, Chromium DOM 검사(`canvasCount: 2`, `visibleElements: 33`, 콘솔/페이지 오류 0건, `<img>` 포함 어설션 3/3 `PASS`, 600ms). `.agent-idea/docs/previews/preview-1798804805264.png` 육안 확인으로 좌측 패널 `explorer-luna.svg`와 우측 3D 보드·루나 스프라이트 정상 렌더링 확인 및 **`/home/jay94ks/miner`에 15개 파일 동기화 완료**
+  - **3D `miner` 결과물 재검증 및 동기화:** `index.html` `VERIFY_DELIVERABLE` 결과 `overallStatus: PASS`, 인라인 리소스 8개, `linux-unshare` 내 `node board-renderer.test.js` `PASS`, Chromium DOM 검사(`canvasCount: 2`, `visibleElements: 33`, 콘솔/페이지 오류 0건, `<img>` 포함 어설션 3/3 `PASS`, 600ms). `.agent-idea/docs/previews/preview-1798804805264.png` 육안 확인으로 좌측 패널 `explorer-luna.svg`와 우측 3D 보드·루나 스프라이트 정상 렌더링 확인 및 **`~/miner`에 15개 파일 동기화 완료**
   - 시스템 프롬프트 규격 v2.0 (`packages/model-openai/src/prompt-spec.ts`): 역할 프롬프트 및 인스펙터 진단 프롬프트를 결정적 번호 섹션(`[01]`–`[08]`)으로 표준화하고 `[04] TOOLING_AND_ACCESS_RULES` 명시 및 `METHODOLOGIES_CATALOG_READONLY` 경량 인덱스화(본문/파일 비인라인, `ToolGateway.readMethodologyFile` 및 샌드박스 `readOnlyMounts` 기반 읽기 전용 접근) 완료
   - 문제 해결 방법론(`MethodologyManager`, `MethodologiesSettingsSection.vue`): **내장 9종**(전체 깨진 링크 0건) 탑재 및 라이브 검증 완료 (`problem-framing-and-decomposition`, `hypothesis-driven-debugging`, `software-engineering-delivery`, `game-development-production`, `3d-renderer-architecture`, `photorealistic-graphics-pbr`, `rendering-techniques-and-optimization`, `stylized-and-visual-expression-techniques`, `image-generation-composition-and-expression`). Electron 실행 시 `import.meta.url` 기준으로 `fixtures/`를 찾도록 수정하고 9종 로드, 링크 파일 읽기(`D_GGX`, `palette60_30_10`, `createFixedLoop`), 앱→프로젝트 상속/재정의(`overridesApp: true`, `policySource: 'project-override'`) 동작 확인
   - 대화·보고서 내 인터랙티브 위젯(`InteractiveWidgetCard.vue`, `ui.render_widget`, ```` ```agent-ui``` ```` / ```` ```interactive-html``` ```` 블록): `html`, `actions`, `metrics`(정렬·필터 테이블), `deliverable-preview` 4종 지원 (`sandbox="allow-scripts"` 전용, `allow-same-origin` 차단)

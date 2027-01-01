@@ -8,7 +8,7 @@ defineEmits<{ toggleSidebar: [] }>();
 const store = useRuntimeStore();
 const { t } = useI18n();
 const viewModes = ['simple', 'advanced', 'deep'] as const;
-const tabs = ['chat', 'watch', 'pipeline', 'memory', 'observer', 'inspector', 'capabilities'] as const;
+const tabs = ['chat', 'watch', 'pipeline', 'memory', 'observer', 'inspector', 'capabilities', 'explorer'] as const;
 const picker = ref<HTMLElement>();
 
 function openTab(kind: typeof tabs[number]) {
@@ -61,7 +61,7 @@ function openTab(kind: typeof tabs[number]) {
     <template v-if="store.workspaceViewMode === 'deep'">
       <button class="tab-btn add-tab" popovertarget="tab-picker">＋ {{ t('menubar.addTab') }} ▾</button>
       <div id="tab-picker" ref="picker" popover="auto">
-        <button v-for="kind in tabs" :key="kind" class="tab-btn" @click="openTab(kind)">{{ t(`tabs.${kind}`) }}</button>
+        <button v-for="kind in tabs" :key="kind" :data-tab-kind="kind" class="tab-btn" @click="openTab(kind)">{{ t(`tabs.${kind}`) }}</button>
       </div>
     </template>
     <button v-if="store.workspaceViewMode !== 'simple'" class="tab-btn" @click="store.openDeliverablePreview()">

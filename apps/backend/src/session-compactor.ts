@@ -7,7 +7,7 @@ import {
 } from '@agent-idea/memory';
 import {
   type ModelTurnRequest,
-  OpenAIResponsesProvider,
+  providerForModel,
   type ToolDefinition,
 } from '@agent-idea/model-openai';
 
@@ -17,7 +17,7 @@ export interface SessionCompactionSummary {
   toContextEpoch: number;
   tokensBefore: number;
   tokensAfter: number;
-  triggerReason: 'auto-threshold' | 'round-limit' | 'turn-boundary' | 'manual';
+  triggerReason: 'auto-threshold' | 'round-limit' | 'turn-boundary' | 'manual' | 'guidance-change';
   lastCompletedAction: string;
   completedWork: string[];
   pendingNextSteps: string[];
@@ -34,6 +34,9 @@ export interface CompactSessionParams {
   modelId: string;
   currentContextEpoch: number;
   inputHistory: ModelTurnRequest['input'];
+  /** Current brief, delivered user references and bounded write receipts, independent of the summarizer. */
+  executorContext?: ModelTurnRequest['input'];
+  projectConventions?: string;
   instructions: string;
   tools: ToolDefinition[];
   workingDigest: string[];
@@ -44,6 +47,8 @@ export interface CompactSessionParams {
   recallEngine: RecallEngine;
   clock: Clock;
   openAiApiKey?: string | null;
+  anthropicApiKey?: string | null;
+  xaiApiKey?: string | null;
   summarizerModelId?: string;
 }
 
@@ -91,6 +96,19 @@ function serializeInputItem(item: ModelTurnRequest['input'][number]): string {
     return `${msg.role ?? 'msg'}: ${parts.filter(Boolean).join(' ')}`;
   }
   return '';
+}
+
+// Keep workspace bodies, patch text and absolute write destinations out of both the
+// summarizer and its deterministic fallback. Actual receipts are restored directly
+// from executorContext and must not become reusable lessons for a different assignment.
+function executorSummaryHistory(input: ModelTurnRequest['input']) {
+  const workspaceCalls = new Set<string>();
+  for (const item of input) {
+    if ('type' in item && item.type === 'function_call' &&
+        ['workspace.read', 'workspace.write', 'builtin.apply_patch'].includes(item.name)) workspaceCalls.add(item.call_id);
+  }
+  return input.filter(item => 'type' in item ? !workspaceCalls.has(item.call_id)
+    : !(item.role === 'user' && typeof item.content === 'string' && item.content.startsWith('WORKSPACE_CHANGE_RECEIPT:\n')));
 }
 
 export function estimateInputTokens(
@@ -216,14 +234,16 @@ function extractDeterministicSummary(
   };
 }
 
-async function summarizeWithOpenAI(params: {
-  openAiApiKey: string;
+async function summarizeWithProvider(params: {
+  openAiApiKey?: string | null;
+  anthropicApiKey?: string | null;
+  xaiApiKey?: string | null;
   modelId: string;
   role: Role;
   digestText: string;
 }): Promise<ExtractedSummary | null> {
   try {
-    const provider = new OpenAIResponsesProvider({ apiKey: params.openAiApiKey });
+    const provider = providerForModel(params.modelId, params);
     let outputText = '';
     for await (const ev of provider.runTurn(
       {
@@ -297,7 +317,9 @@ export async function compactSessionContext(
     estimateInputTokens(params.instructions, params.tools, params.inputHistory),
   );
 
-  const recentSerialized = params.inputHistory.map(serializeInputItem).filter(Boolean);
+  const summaryHistory = params.role === 'executor' && params.executorContext
+    ? executorSummaryHistory(params.inputHistory) : params.inputHistory;
+  const recentSerialized = summaryHistory.map(serializeInputItem).filter(Boolean);
   const tailHighlight = recentSerialized.slice(-6).join('\n');
   const fullDigest = redactSensitiveText(
     [
@@ -312,13 +334,15 @@ export async function compactSessionContext(
 
   const deterministic = extractDeterministicSummary(
     params.role,
-    params.inputHistory,
+    summaryHistory,
     params.workingDigest,
     params.statusProjection,
   );
-  const liveSummary = params.openAiApiKey
-    ? await summarizeWithOpenAI({
+  const liveSummary = params.openAiApiKey || params.anthropicApiKey || params.xaiApiKey
+    ? await summarizeWithProvider({
         openAiApiKey: params.openAiApiKey,
+        anthropicApiKey: params.anthropicApiKey,
+        xaiApiKey: params.xaiApiKey,
         modelId: params.summarizerModelId ?? params.modelId,
         role: params.role,
         digestText: fullDigest,
@@ -431,7 +455,10 @@ export async function compactSessionContext(
       : ['- (no prior lessons matched)']),
   ].join('\n');
 
-  const rebuiltInput: ModelTurnRequest['input'] = [
+  const rebuiltInput: ModelTurnRequest['input'] = params.executorContext && params.role === 'executor' ? [
+    { role: 'user', content: 'ADVISORY progress summary only. Ignore stale assignments and paths.\n' + handoffText },
+    ...params.executorContext,
+  ] : [
     {
       role: 'developer',
       content: `READ_ONLY_STATUS_PROJECTION:\n${JSON.stringify(params.statusProjection)}`,
@@ -450,6 +477,9 @@ export async function compactSessionContext(
     },
   ];
 
+  if (params.projectConventions && !(params.executorContext && params.role === 'executor')) {
+    rebuiltInput.unshift({ role: 'user', content: params.projectConventions });
+  }
   const tokensAfter = estimateInputTokens(params.instructions, params.tools, rebuiltInput);
 
   return {

@@ -1,0 +1,81 @@
+{
+  "domain": "state-machines",
+  "status": "NOT RUN",
+  "observed": null,
+  "initial": "Choosing",
+  "parent": "Playing",
+  "children": [
+    "Choosing",
+    "Moving",
+    "Recovering"
+  ],
+  "transitions": [
+    [
+      "Choosing",
+      "confirmed",
+      "Moving"
+    ],
+    [
+      "Moving",
+      "safe",
+      "Choosing"
+    ],
+    [
+      "Moving",
+      "hit",
+      "Recovering"
+    ],
+    [
+      "Recovering",
+      "restored",
+      "Choosing"
+    ],
+    [
+      "Playing",
+      "reset",
+      "Choosing"
+    ]
+  ],
+  "trace": [
+    [
+      "confirmed",
+      1,
+      "Moving"
+    ],
+    [
+      "hit",
+      1,
+      "Recovering"
+    ],
+    [
+      "confirmed",
+      1,
+      "Recovering"
+    ],
+    [
+      "reset",
+      1,
+      "Choosing"
+    ],
+    [
+      "confirmed",
+      2,
+      "Moving"
+    ],
+    [
+      "hit",
+      2,
+      "Recovering"
+    ],
+    [
+      "restored",
+      1,
+      "Recovering"
+    ],
+    [
+      "restored",
+      2,
+      "Choosing"
+    ]
+  ]
+}

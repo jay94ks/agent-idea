@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type {
   BudgetLimits,
   ChecklistRecord,
+  DeskRequest,
   Clock,
   ExecutionAttempt,
   LiveEvent,
@@ -14,6 +15,7 @@ import { EffectGateway, type EffectAdapter } from './effect-gateway.js';
 import type { CurrentAuthoritySnapshot } from './fences.js';
 import { MessageRouter } from './message-router.js';
 import { DagScheduler } from './scheduler.js';
+import { deskConditions, type DeskHold } from './desk-requests.js';
 import { ResourceWaitGraph } from './wait-graph.js';
 
 export interface ProjectDomainState {
@@ -23,6 +25,7 @@ export interface ProjectDomainState {
   stoppedScopes: string[];
   checklists: Record<string, ChecklistRecord>;
   milestones: Record<string, MilestoneRecord>;
+  deskRequests?: Record<string, DeskRequest>;
   ownershipEpochs: Record<string, number>;
   ownershipOwners: Record<string, string>;
   attempts: Record<string, ExecutionAttempt>;
@@ -108,6 +111,22 @@ export function reduceProjectEvent(
   const p = (event.payload ?? {}) as Record<string, unknown>;
 
   switch (event.kind) {
+    case 'DESK_REQUESTED': {
+      const request = p.request as DeskRequest;
+      if (!prev.deskRequests?.[request.id]) {
+        next.deskRequests = { ...prev.deskRequests, [request.id]: request };
+      }
+      break;
+    }
+    case 'DESK_RESPONDED': {
+      const request = prev.deskRequests?.[p.widgetId as string];
+      if (request && !request.response) {
+        next.deskRequests = { ...prev.deskRequests, [request.id]: {
+          ...request, response: p.response as DeskRequest['response'],
+        } };
+      }
+      break;
+    }
     case 'CHECKLIST_COMMITTED': {
       const c = p.checklist as ChecklistRecord;
       next.checklists[c.id] = { ...c };
@@ -240,12 +259,13 @@ export class ProjectRuntime {
     asOfSeq: number;
     asOfTime: number;
     pendingMutationsCount: number;
-    activeChecklists: Array<{ id: string; subject: string; generation: number; state: string }>;
-    activeMilestones: Array<{ id: string; state: string; assignedSessionId?: string }>;
+    activeChecklists: Array<DeskHold & { id: string; subject: string; generation: number; state: string }>;
+    activeMilestones: Array<DeskHold & { id: string; state: string; assignedSessionId?: string }>;
     activeBlockers: string[];
     touchedFilesSummary: string[];
     stale: boolean;
   } {
+    const holds = deskConditions(this.state);
     return {
       projectId: this.projectId,
       runtimeEpoch: this.state.runtimeEpoch,
@@ -253,18 +273,20 @@ export class ProjectRuntime {
       asOfTime: this.clock.now(),
       pendingMutationsCount: this.pendingMutations.size,
       activeChecklists: Object.values(this.state.checklists).map((c) => ({
+        ...holds.checklists.get(c.id),
         id: c.id,
         subject: c.subject,
         generation: c.generation,
         state: c.state,
       })),
       activeMilestones: Object.values(this.state.milestones).map((m) => ({
+        ...holds.milestones.get(m.id),
         id: m.id,
         state: m.state,
         assignedSessionId: m.assignedSessionId,
       })),
       activeBlockers: Object.values(this.state.milestones)
-        .filter((m) => m.state === 'BLOCKED')
+        .filter((m) => m.state === 'BLOCKED' || holds.milestones.has(m.id))
         .map((m) => m.id),
       touchedFilesSummary,
       stale: false,

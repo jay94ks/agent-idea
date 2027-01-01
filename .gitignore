@@ -10,3 +10,9 @@ apps/desktop/dist-electron/agent-glb.js
 *.db-shm
 .DS_Store
 coverage/
+examples/*/.agent-idea/
+examples/*/.godot/
+examples/fighter/**/*.uid
+examples/fighter/**/*.import
+examples/fusion/**/*.uid
+examples/fusion/**/*.import

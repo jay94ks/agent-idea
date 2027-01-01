@@ -1,0 +1,27 @@
+{
+  "domain": "scientific-reasoning",
+  "status": "NOT RUN",
+  "observed": null,
+  "unit": "paired run median, ms",
+  "order": [
+    "AB",
+    "BA",
+    "BA",
+    "AB"
+  ],
+  "baseline": [
+    16,
+    18,
+    17,
+    15
+  ],
+  "candidate": [
+    14,
+    17,
+    16,
+    16
+  ],
+  "requiredGain": 2,
+  "medianGain": 1,
+  "meetsTiming": false
+}

@@ -11,6 +11,12 @@ Write down the requested behavior and every target. For example, a separate play
 | A Windows EXE opens an HTML file in a browser | Web startup through a launcher | A separate C++ game using Vulkan |
 | A screenshot shows the player down in one piece | A visible discrepancy if fragments were required | Which binary, backend, asset and fallback were active |
 
+## Godot 4 project
+
+1. On an authorized host, use a fresh disposable copy of the delivered project without a generated `.godot/` cache. Record the candidate digest and Godot version. Run `godot --headless --path "<copy>" --import` with the matching [editor CLI](https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html). Inspect the exit status and import diagnostics for every required scene and GLB. Headless import leaves rendering and gameplay unverified.
+2. A Windows Godot 4.8 import of a Tripo GLB rejected `KHR_mesh_quantization` and `EXT_meshopt_compression`. Check the actual import log for this asset and version. Declared extensions alone cannot establish decoder support. On rejection, preserve the original and obtain a separately attached GLB with meshopt decoded and quantized attributes expanded. Record both attachment IDs and SHA-256 values. Recheck a clean copy with the assigned derivative, inspect materials, scale, rig and clips, and verify which model appears in play. Removing extension names cannot convert geometry.
+3. Launch the main scene in a window, for example `godot --path "<copy>" --rendering-method forward_plus --rendering-driver vulkan --verbose`. Use `mobile` for a Mobile target. Capture the actual [rendering method and driver](https://docs.godotengine.org/en/stable/tutorials/rendering/renderers.html), device name and any fallback from startup output. Forward+ and Mobile support other drivers too. Require observed Vulkan and a visible response to input. Record software rendering, Direct3D, Metal or Compatibility explicitly. Repeat through the documented launch path for any requested export.
+
 ## Offscreen check
 
 1. Record target OS, loader, headers, compiler, shader compiler, driver and validation-layer availability separately. Enumerate physical devices and queue families. Report the selected device, API version and device type. Identify software devices explicitly.

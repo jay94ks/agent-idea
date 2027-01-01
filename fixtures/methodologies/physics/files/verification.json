@@ -1,0 +1,20 @@
+{
+  "domain": "physics",
+  "status": "NOT RUN",
+  "observed": null,
+  "heightM": 10,
+  "velocityMps": 0,
+  "accelerationMps2": -10,
+  "seconds": 1,
+  "referenceM": 5,
+  "steps": [
+    {
+      "count": 10,
+      "heightM": 4.5
+    },
+    {
+      "count": 20,
+      "heightM": 4.75
+    }
+  ]
+}

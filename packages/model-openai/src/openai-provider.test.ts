@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OpenAIResponsesProvider, composeRolePrompt } from './index.js';
 
 describe('M1B OpenAIResponsesProvider & Prompt Composition', () => {
@@ -121,6 +121,46 @@ describe('M1B OpenAIResponsesProvider & Prompt Composition', () => {
     });
   });
 
+  it('samples real tool argument activity without publishing partial inputs or changing call completion', async () => {
+    const provider = new OpenAIResponsesProvider({ apiKey: 'test-local', baseURL });
+    const transport = (provider as unknown as { client: { responses: {
+      create(): AsyncIterable<unknown>;
+    } } }).client.responses;
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const create = vi.spyOn(transport, 'create').mockImplementation(async function* () {
+      yield { type: 'response.output_item.added', item: { type: 'function_call', call_id: 'call_1', name: 'workspace_read' } };
+      for (now = 0; now <= 20_000; now += 25) {
+        yield { type: 'response.function_call_arguments.delta', delta: 'private partial input' };
+      }
+      now = 90_000;
+      yield { type: 'response.function_call_arguments.delta', delta: '' };
+      yield { type: 'response.function_call_arguments.done', call_id: 'call_1', arguments: '{"path":"ok"}' };
+      yield { type: 'response.completed', response: { id: 'fixture' } };
+    });
+    try {
+      const events = [];
+      for await (const ev of provider.runTurn({
+        model: 'fixture', instructions: '', input: [],
+        tools: [{ type: 'function', name: 'workspace.read', description: '', parameters: {} }],
+      }, new AbortController().signal)) events.push({ now, ev });
+      expect(events.slice(0, 2)).toEqual([
+        { now: 10_000, ev: { type: 'tool_argument_activity' } },
+        { now: 20_000, ev: { type: 'tool_argument_activity' } },
+      ]);
+      expect(events.map(e => e.ev.type)).toEqual([
+        'tool_argument_activity', 'tool_argument_activity', 'tool_call_ready', 'completed',
+      ]);
+      expect(JSON.stringify(events)).not.toContain('private partial input');
+      expect(events.at(-1)?.ev).toMatchObject({
+        toolCalls: [{ callId: 'call_1', name: 'workspace.read', parsedArguments: { path: 'ok' } }],
+      });
+    } finally {
+      create.mockRestore();
+      clock.mockRestore();
+    }
+  });
+
   it('rejects EOF after tool arguments, caller cancellation and an idle provider', async () => {
     async function collect(provider: OpenAIResponsesProvider, signal: AbortSignal) {
       const events = [];
@@ -237,7 +277,14 @@ describe('M1B OpenAIResponsesProvider & Prompt Composition', () => {
       const names = p.tools.map(t=>t.name);
       expect(Object.values(receipts).filter(name=>names.includes(name))).toEqual([receipts[role]]);
       expect(p.instructions).toContain(receipts[role]);
-      expect(p.manifest.roleContractVersion).toBe('1.4.4');
+      expect(p.manifest.roleContractVersion).toBe(role === 'conversation' ? '1.4.6' : role === 'executor' ? '1.4.5' : '1.4.4');
+      expect(names.includes('feedback.forward')).toBe(role === 'conversation');
+      if (role === 'conversation') {
+        expect(names).not.toContain('sessions.send');
+        expect(p.instructions).toContain('feedback.forward');
+        expect(p.instructions).toContain('plan-review');
+        expect(p.tools.find(tool => tool.name === 'ui.render_widget')?.description).toContain('targets');
+      }
       if (role === 'reviewer') {
         expect(names).not.toContain('workspace.write');
         expect(names).not.toContain('documents.write');

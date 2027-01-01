@@ -10,6 +10,8 @@ recommendedRoles: [conversation, coordinator, executor, reviewer, reporter]
 
 Start with the player's camera and most frequent action. Decide how the character communicates direction, movement, readiness and failure when only a few dozen pixels tall. Keep a recognizable silhouette, face and costume accent. Check the back and side views seen during play. A portrait alone cannot demonstrate in-game legibility.
 
+Use methodology.character-modeling for registration, motion and surface evidence. Verify held-out landmarks, garment clearance and independent actors on a matched camera. Sample the pose after simulation and before framing the camera. For contact during streaming, use methodology.world-engine. For interruptions, trace parent and child handling with methodology.state-machines.
+
 ## Asset contract
 
 - Record the selected asset ID, hash, origin, scale, up/forward axes, pivot, texture color spaces, material groups, skin, inverse bind matrices and available clips. Handle missing clips explicitly. Verify the real asset and its offline copy. Transferring a file does not require the model provider to inspect its bytes.

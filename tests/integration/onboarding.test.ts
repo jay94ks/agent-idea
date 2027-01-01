@@ -2,13 +2,15 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as models from '@agent-idea/model-openai';
 import { BackendIpcHandler, OnboardingManager } from '../../apps/backend/src/index.js';
 
 describe('M1D Project Onboarding Acceptance (IMPLEMENTATION.md §11.1)', () => {
   const dirs: string[] = [];
 
   afterEach(() => {
+    vi.restoreAllMocks();
     for (const d of dirs.splice(0)) {
       rmSync(d, { recursive: true, force: true });
     }
@@ -67,6 +69,11 @@ describe('M1D Project Onboarding Acceptance (IMPLEMENTATION.md §11.1)', () => {
     expect(reopened.onboarding.ownershipEpoch).toBe(2);
 
     // 6. Backend IPC isolation: two projects have separate status projections
+    const network = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected network in onboarding'));
+    const catalog = vi.spyOn(models, 'fetchOpenAIModelCatalog').mockResolvedValue({
+      models: models.FALLBACK_MODELS,
+      fromLiveApi: false,
+    });
     const ipc = new BackendIpcHandler(makeDir('agent-idea-ipc-'));
     const iso1Dir = makeDir('agent-idea-iso1-');
     const iso2Dir = makeDir('agent-idea-iso2-');
@@ -118,6 +125,7 @@ describe('M1D Project Onboarding Acceptance (IMPLEMENTATION.md §11.1)', () => {
       model: 'gpt-4.1-mini',
     });
     expect(setRes.ok).toBe(true);
+    expect(catalog).toHaveBeenCalledWith('sk-test-secret-12345');
     expect(JSON.stringify(setRes)).not.toContain('sk-test-secret-12345');
     expect((setRes.data as { configured: boolean }).configured).toBe(true);
 
@@ -175,5 +183,6 @@ describe('M1D Project Onboarding Acceptance (IMPLEMENTATION.md §11.1)', () => {
     expect(sessionsAfter.some((s) => s.role === 'reviewer' && s.state === 'IDLE' && !s.archived)).toBe(true);
 
     ipc.shutdown();
+    expect(network).not.toHaveBeenCalled();
   });
 });

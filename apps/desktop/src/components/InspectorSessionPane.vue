@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelOptions from './ModelOptions.vue';
 import { onMounted, ref, watch } from 'vue';
 import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
@@ -59,7 +60,7 @@ function submitChat() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     submitChat();
   }
@@ -99,11 +100,11 @@ watch(
             {{ t('inspectorChat.subtitle') }}
           </div>
         </div>
-        <div style="display: flex; gap: 6px; align-items: center;">
-          <select v-model="store.inspectorSession.modelId" class="select-light" style="font-size: 12px;">
-            <option v-for="m in store.modelCatalog" :key="m.id" :value="m.id">
-              {{ m.id }}
-            </option>
+        <div class="inspector-model">
+          <select :value="store.currentProject.inspectorModelId || ''" :aria-label="t('detail.modelLabel')"
+            @change="store.currentProject.inspectorModelId = ($event.target as HTMLSelectElement).value" class="select-light">
+            <option value="">{{ t('inspectorChat.autoModel') }}{{ store.inspectorSession.meta.modelId ? ' · ' + store.inspectorSession.meta.modelId : '' }}</option>
+            <ModelOptions :selected="store.currentProject.inspectorModelId" />
           </select>
           <button class="btn-secondary btn-xs" @click="store.clearInspectorChat()">
             {{ t('inspectorChat.clearBtn') }}
@@ -276,6 +277,8 @@ watch(
 
 <style scoped>
 .inspector-chat-pane {
+  container-type: inline-size;
+  flex-wrap: wrap;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -291,6 +294,15 @@ watch(
   gap: 10px;
   min-width: 0;
   min-height: 0;
+  overflow-y: auto;
+}
+.inspector-model { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.inspector-model select { flex: 1 1 190px; min-width: 0; max-width: 100%; font-size: 13px; }
+.insp-composer textarea { min-width: 0; }
+@container (max-width: 710px) {
+  .inspector-chat-main { flex: 1 0 100%; height: 78%; }
+  .inspector-chat-rail { flex: 1 0 100%; height: 22%; }
+  .insp-stream { min-height: 80px; }
 }
 .insp-header {
   display: flex;

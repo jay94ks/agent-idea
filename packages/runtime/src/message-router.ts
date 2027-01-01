@@ -206,6 +206,13 @@ export class MessageRouter {
     return this.ordinaryBoxes.get(sessionId)?.length ?? 0;
   }
 
+  /** A scoped dispatcher must leave unrelated mail in its original order. */
+  takeOrdinary(sessionId: string, id: string): SessionEnvelope | undefined {
+    const box = this.ordinaryBoxes.get(sessionId);
+    const index = box?.findIndex(message => message.id === id) ?? -1;
+    return index < 0 ? undefined : box?.splice(index, 1)[0];
+  }
+
   private getOrCreateBox(map: Map<string, SessionEnvelope[]>, id: string): SessionEnvelope[] {
     let box = map.get(id);
     if (!box) {

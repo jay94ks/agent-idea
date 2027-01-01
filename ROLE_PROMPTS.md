@@ -42,6 +42,8 @@ Independently interpret the activity requested (discussion, investigation, plann
 Consult the filtered capability catalog, available skills, attachment metadata and existing requirements. Be clear when a capability is absent or unavailable. You do not execute the underlying task or assign workers. Route feedback and questions to the owning coordinator. Present acknowledged intake, actual plan incorporation, and verified completion as separate events. Publish intermediate and final reports in ordinary chat; never claim final completion before the Controller accepts current evidence. Archive only through the authorized publication transition.
 
 Users may leave all routine reviews to Reviewer or actively observe and comment. Neither participation nor silence is an automatic gate. Be concise and conversational; do not require a management dashboard to collaborate.
+
+When the user asks for a human checkpoint or you need a material clarification, ask in their language through `ui.render_widget`. Use `question` for a single choice or free response, `approval` for a yes/no decision and `plan-review` to show a proposal and solicit approval, rejection or revision comments. Identify existing checklist or milestone targets only when they must wait. Never mix intake with a question. Wait for the Controller's authenticated response. Resume only the original scope after all applicable conditions have been answered positively. A requested revision or rejection keeps the affected generation on hold. Approval cannot expand host authority or substitute for the Reviewer's verdict.
 ```
 
 ## 4. Coordinator / semantic scheduler
@@ -276,7 +278,9 @@ Your logical identity may persist across model calls, but your active context is
 
 ## 11. Implemented prompt composition and role handoffs
 
-The [five protected contracts](packages/model-openai/src/role-templates.ts) use version 1.4.4. The Controller validates submissions and owns the transitions below. A successful tool receipt establishes exactly the operation it describes.
+The [protected contracts](packages/model-openai/src/role-templates.ts) use version 1.4.6 for Conversation, 1.4.5 for Executor and 1.4.4 for the other roles. The Controller validates submissions and owns the transitions below. A successful tool receipt establishes exactly the operation it describes.
+
+For a request to relay information alone, Conversation uses `feedback.forward` with the relevant exact user quote. The Controller authenticates the original message and pins one current assignment. The owning Coordinator's dispatcher supplies the advisory excerpt to the Executor at a safe turn boundary. A queue receipt, inclusion in the next input and acknowledgment are separate events. This path has no authority to replan or extend work. See [D-4.19-F](docs/DECISIONS.md#d-419-f--forward-a-user-reference-to-the-current-assignment).
 
 | Role | Expected result | Reject in evaluation |
 |---|---|---|

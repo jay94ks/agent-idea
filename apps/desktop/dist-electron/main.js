@@ -1,6 +1,6 @@
 import { fork } from 'node:child_process';
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scryptSync } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { hostname, tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -316,21 +316,9 @@ export class BackendSupervisor {
         }
     }
 }
-// Electron main entry point when launched under Electron runtime
-export async function bootstrapElectronMain() {
-    const electron = await import('electron');
-    const { app, BrowserWindow, dialog, ipcMain, safeStorage } = electron;
-    if (process.platform === 'linux') {
-        app.commandLine.appendSwitch('enable-unsafe-swiftshader');
-        app.commandLine.appendSwitch('ignore-gpu-blocklist');
-    }
-    const here = dirname(fileURLToPath(import.meta.url));
-    const backendCli = join(here, '../../backend/dist/cli.js');
-    const userDataDir = app.getPath('userData');
-    mkdirSync(userDataDir, { recursive: true });
-    const secretFile = join(userDataDir, 'openai-key.enc');
-    const localSecretFile = join(userDataDir, 'openai-key.local.enc');
-    const supervisor = new BackendSupervisor(backendCli, join(userDataDir, 'runtime-data'));
+const providerKeys = ['openai', 'anthropic', 'xai'];
+// Only Electron main sees stored credentials. The renderer receives availability and storage status.
+export function createProviderKeyBridge(userDataDir, safeStorage, request) {
     const canEncrypt = () => safeStorage.isEncryptionAvailable();
     const deriveLocalKey = () => {
         const salt = `agent-idea:${hostname()}:${userInfo().username}:${userDataDir}`;
@@ -358,20 +346,94 @@ export async function bootstrapElectronMain() {
             return null;
         }
     };
-    const loadStoredKey = () => {
-        if (canEncrypt() && existsSync(secretFile)) {
+    function files(provider) {
+        return {
+            secure: join(userDataDir, `${provider}-key.enc`),
+            local: join(userDataDir, `${provider}-key.local.enc`),
+        };
+    }
+    function load(provider) {
+        const { secure, local } = files(provider);
+        if (canEncrypt() && existsSync(secure)) {
             try {
-                return safeStorage.decryptString(readFileSync(secretFile));
+                return safeStorage.decryptString(readFileSync(secure));
             }
             catch {
-                // Fall through to local encrypted fallback
+                // Existing local fallback may still be available after an OS keyring change.
             }
         }
-        if (existsSync(localSecretFile)) {
-            return decryptLocal(readFileSync(localSecretFile));
+        return existsSync(local) ? decryptLocal(readFileSync(local)) : null;
+    }
+    async function hydrate() {
+        for (const provider of providerKeys) {
+            try {
+                const apiKey = load(provider);
+                if (apiKey)
+                    await request({
+                        id: `hydrate-${provider}-${randomUUID()}`, type: `SET_${provider.toUpperCase()}_API_KEY`, apiKey,
+                    });
+            }
+            catch {
+                // An unavailable credential must not prevent startup or hide the other provider.
+                console.warn(`Failed to restore ${provider} credentials`);
+            }
         }
-        return null;
-    };
+    }
+    async function command(req) {
+        if (!req || typeof req.type !== 'string' || req.type === 'REFERENCE_ATTACH') {
+            return { id: req?.id, ok: false, error: 'REFERENCE_DENIED' };
+        }
+        const provider = providerKeys.find(p => req.type === `SET_${p.toUpperCase()}_API_KEY` || req.type === `CLEAR_${p.toUpperCase()}_API_KEY`);
+        if (!provider)
+            return request(req);
+        const { secure, local } = files(provider);
+        if (req.type.startsWith('CLEAR_')) {
+            const result = await request(req);
+            if (result.ok) {
+                rmSync(secure, { force: true });
+                rmSync(local, { force: true });
+            }
+            return result;
+        }
+        const apiKey = typeof req.apiKey === 'string' ? req.apiKey.trim() : '';
+        if (!apiKey)
+            return { id: req.id, ok: false, error: 'EMPTY_API_KEY' };
+        const secureStore = canEncrypt();
+        const dest = secureStore ? secure : local;
+        const tmp = `${dest}.${randomUUID()}.tmp`;
+        const encrypted = secureStore ? safeStorage.encryptString(apiKey) : encryptLocal(apiKey);
+        // Prepare a private sibling file. A rejected key leaves the previous credential intact.
+        writeFileSync(tmp, encrypted, { mode: 0o600, flag: 'wx' });
+        try {
+            const result = await request({ ...req, apiKey });
+            if (result.ok) {
+                renameSync(tmp, dest);
+                rmSync(secureStore ? local : secure, { force: true });
+                if (result.data)
+                    result.data.storageKind = secureStore ? 'safeStorage' : 'local-encrypted';
+            }
+            return result;
+        }
+        finally {
+            rmSync(tmp, { force: true });
+        }
+    }
+    return { hydrate, command };
+}
+// Electron main entry point when launched under Electron runtime
+export async function bootstrapElectronMain() {
+    const electron = await import('electron');
+    const { app, BrowserWindow, dialog, ipcMain, safeStorage } = electron;
+    if (process.platform === 'linux') {
+        app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+        app.commandLine.appendSwitch('ignore-gpu-blocklist');
+    }
+    const here = dirname(fileURLToPath(import.meta.url));
+    const backendCli = join(here, '../../backend/dist/cli.js');
+    const userDataDir = app.getPath('userData');
+    mkdirSync(userDataDir, { recursive: true });
+    const supervisor = new BackendSupervisor(backendCli, join(userDataDir, 'runtime-data'));
+    const keys = createProviderKeyBridge(userDataDir, safeStorage, req => supervisor.request(req));
     await app.whenReady();
     supervisor.setHostRpcHandler(async (method, payload) => {
         if (method === 'BROWSER_VERIFY_BUNDLE') {
@@ -380,15 +442,7 @@ export async function bootstrapElectronMain() {
         throw new Error(`UNKNOWN_HOST_RPC:${method}`);
     });
     supervisor.start();
-    // Hydrate backend from OS safeStorage on launch without exposing key to renderer
-    const storedKey = loadStoredKey();
-    if (storedKey) {
-        await supervisor.request({
-            id: `hydrate-${Date.now()}`,
-            type: 'SET_OPENAI_API_KEY',
-            apiKey: storedKey,
-        });
-    }
+    await keys.hydrate();
     const win = new BrowserWindow({
         width: 1280,
         height: 820,
@@ -416,34 +470,18 @@ export async function bootstrapElectronMain() {
         return res.filePaths[0];
     });
     ipcMain.handle('runtime:command', async (_event, req) => {
-        if (req.type === 'SET_OPENAI_API_KEY' && typeof req.apiKey === 'string') {
-            let storageKind = 'local-encrypted';
-            if (canEncrypt()) {
-                writeFileSync(secretFile, safeStorage.encryptString(req.apiKey));
-                storageKind = 'safeStorage';
-            }
-            else {
-                writeFileSync(localSecretFile, encryptLocal(req.apiKey));
-                try {
-                    chmodSync(localSecretFile, 0o600);
-                }
-                catch {
-                    // Optional on Windows
-                }
-            }
-            const res = (await supervisor.request(req));
-            if (res.ok && res.data) {
-                res.data.storageKind = storageKind;
-            }
-            return res;
+        if (req?.type !== 'REFERENCE_PICK')
+            return keys.command(req);
+        const { id, projectId, alias } = req;
+        if (typeof projectId !== 'string' || typeof alias !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/.test(alias)) {
+            return { id, ok: false, error: 'REFERENCE_DENIED' };
         }
-        if (req.type === 'CLEAR_OPENAI_API_KEY') {
-            if (existsSync(secretFile))
-                rmSync(secretFile, { force: true });
-            if (existsSync(localSecretFile))
-                rmSync(localSecretFile, { force: true });
-        }
-        return supervisor.request(req);
+        const result = await dialog.showOpenDialog(win, {
+            title: 'Read-only reference · ' + projectId + ' / ' + alias, properties: ['openDirectory'],
+        });
+        if (result.canceled || !result.filePaths[0])
+            return { id, ok: false, error: 'REFERENCE_CANCELLED' };
+        return supervisor.request({ id, type: 'REFERENCE_ATTACH', projectId, alias, path: result.filePaths[0] });
     });
     await win.loadFile(join(here, '../dist/index.html'));
     const unsubEvents = supervisor.onEvent((ev) => {

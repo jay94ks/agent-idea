@@ -1,0 +1,35 @@
+{
+  "domain": "character-modeling",
+  "status": "NOT RUN",
+  "observed": null,
+  "topology": "tri-v1",
+  "weights": [
+    0.2,
+    0.3,
+    0.5
+  ],
+  "verticesCm": [
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      2,
+      0,
+      0
+    ],
+    [
+      0,
+      2,
+      0.4
+    ]
+  ],
+  "expectedCm": [
+    0.6,
+    1,
+    0.2
+  ],
+  "changedTopology": "tri-v2",
+  "reuse": false
+}

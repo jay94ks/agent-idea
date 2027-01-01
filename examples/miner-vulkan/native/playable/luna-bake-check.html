@@ -1,0 +1,73 @@
+<!doctype html><meta charset="utf-8"><title>Luna bake regression</title>
+<pre id="out">Starting</pre>
+<script src="../../assets/agent-glb.js"></script>
+<script src="../../assets/luna.glb.js"></script>
+<script src="luna-bake.js"></script>
+<script>
+(async () => {
+  const out = document.getElementById('out');
+  try {
+    let rejected = false;
+    try { await bakeLuna(new ArrayBuffer(0)); }
+    catch (e) { rejected = e.message.includes('217500-byte'); }
+    if (!rejected) throw Error('Malformed source was not rejected');
+    // A file:// verifier can load the embedded sidecar but cannot fetch the
+    // independent raw GLB. Exercise the real decoder without claiming a bake.
+    if (location.protocol === 'file:') {
+      const { scene, animations, parser } = await AgentGLB.load('assets/luna.glb');
+      let vertices = 0, indices = 0, jpeg = 0, colors = 0;
+      scene.traverse(mesh => {
+        if (!mesh.isMesh) return;
+        const { position, normal } = mesh.geometry.attributes;
+        const index = mesh.geometry.index;
+        const map = mesh.material.map;
+        const uv = map && mesh.geometry.attributes[map.channel ? `uv${map.channel}` : 'uv'];
+        if (!position || normal?.count !== position.count || uv?.count !== position.count || !index || index.count % 3)
+          throw Error('Invalid decoded mesh attributes');
+        for (let i = 0; i < index.count; i++) {
+          const k = index.getX(i);
+          if (!Number.isInteger(k) || k < 0 || k >= position.count) throw Error('Decoded index out of range');
+        }
+        vertices += position.count;
+        indices += index.count;
+        const material = parser.associations.get(mesh.material)?.materials;
+        const texture = parser.associations.get(map)?.textures ??
+          parser.json.materials[material]?.pbrMetallicRoughness?.baseColorTexture?.index;
+        if (parser.json.images[parser.json.textures[texture]?.source]?.mimeType !== 'image/jpeg')
+          throw Error('Decoded base color is not an embedded JPEG');
+        jpeg++;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(map.image, 0, 0, 64, 64);
+        const data = ctx.getImageData(0, 0, 64, 64).data;
+        const rgb = new Set();
+        for (let i = 0; i < data.length; i += 4) rgb.add((data[i] << 16) | (data[i+1] << 8) | data[i+2]);
+        if (rgb.size <= 16) throw Error('Decoded JPEG lacks color variation');
+        colors = Math.max(colors, rgb.size);
+      });
+      if (vertices !== 4049 || indices !== 16281 || !jpeg || !animations?.some(a => a.duration > 0 && a.tracks.length))
+        throw Error(`Unexpected decoded sidecar: vertices=${vertices}, indices=${indices}, JPEG primitives=${jpeg}`);
+      out.textContent = `SIDECAR DECODE OK vertices=${vertices} indices=${indices} triangles=${indices / 3} JPEG RGB=${colors}; raw comparison and bake not run (file://)`;
+      return;
+    }
+    const url = new URL('../../assets/luna.glb', location.href);
+    const response = await fetch(url);
+    if (!response.ok) throw Error(`Source fetch HTTP ${response.status}`);
+    const source = await response.arrayBuffer();
+    // AgentGLB resolves the embedded alias in the sidecar.
+    const { bytes, ...stats } = await bakeLuna(source);
+    const data = new DataView(Uint8Array.from(bytes).buffer);
+    if (data.getUint32(0, true) !== 0x46546c67 || data.getUint32(8, true) !== bytes.length ||
+        stats.vertices !== 4049 || stats.indices !== 16281 || stats.triangles !== 5427 || !stats.jpegs)
+      throw Error('Unexpected generated GLB');
+    const altered = source.slice(0);
+    new Uint8Array(altered)[altered.byteLength - 1] ^= 1;
+    rejected = false;
+    try { await bakeLuna(altered); }
+    catch (e) { rejected = e.message.includes('sidecar BIN differs'); }
+    if (!rejected) throw Error('Same-length source mismatch was not rejected');
+    out.textContent = `PASS ${JSON.stringify(stats)}; malformed and mismatched source rejected`;
+  } catch (e) { out.textContent = `FAIL ${e.stack || e}`; }
+})();
+</script>

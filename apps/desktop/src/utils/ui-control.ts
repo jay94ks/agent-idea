@@ -30,6 +30,7 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
             ok: true,
             data: {
               apiKeyConfigured: store.apiKeyConfigured,
+              providers: { ...store.providers },
               providerMode: store.providerMode,
               storageKind: store.storageKind,
               selectedModel: store.selectedModel,

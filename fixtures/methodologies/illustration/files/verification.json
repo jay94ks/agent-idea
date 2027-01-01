@@ -1,0 +1,40 @@
+{
+  "domain": "illustration",
+  "status": "NOT RUN",
+  "observed": null,
+  "focal": [
+    0.43,
+    0.32,
+    0.6,
+    0.64
+  ],
+  "crops": [
+    {
+      "bounds": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "contains": true
+    },
+    {
+      "bounds": [
+        0.32,
+        0,
+        0.68,
+        1
+      ],
+      "contains": true
+    },
+    {
+      "bounds": [
+        0.52,
+        0,
+        0.92,
+        1
+      ],
+      "contains": false
+    }
+  ]
+}

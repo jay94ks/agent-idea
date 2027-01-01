@@ -1,0 +1,36 @@
+{
+  "domain": "chemistry",
+  "status": "NOT RUN",
+  "observed": null,
+  "basis": "mass_g",
+  "rows": [
+    {
+      "total": 200,
+      "parts": [
+        30,
+        50,
+        120
+      ],
+      "residual": 0,
+      "firstFraction": 0.15
+    },
+    {
+      "total": 200,
+      "parts": [
+        0.03,
+        50,
+        120
+      ],
+      "residual": 29.97
+    },
+    {
+      "total": 0,
+      "parts": [
+        0,
+        0,
+        0
+      ],
+      "valid": false
+    }
+  ]
+}

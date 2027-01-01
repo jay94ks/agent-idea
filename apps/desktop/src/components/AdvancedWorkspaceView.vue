@@ -5,6 +5,7 @@ import ActiveWatchPane from './ActiveWatchPane.vue';
 import CapabilitiesPane from './CapabilitiesPane.vue';
 import ChatPane from './ChatPane.vue';
 import DeliverablePreviewPane from './DeliverablePreviewPane.vue';
+import ExplorerPane from './ExplorerPane.vue';
 import InspectorSessionPane from './InspectorSessionPane.vue';
 import ItemDetailPane from './ItemDetailPane.vue';
 import MemoryPane from './MemoryPane.vue';
@@ -19,6 +20,7 @@ const deckTabs: Array<{ id: AdvancedDeckTab; labelKey: string }> = [
   { id: 'pipeline', labelKey: 'advanced.tabPipeline' },
   { id: 'memory', labelKey: 'advanced.tabMemory' },
   { id: 'inspector', labelKey: 'advanced.tabInspector' },
+  { id: 'explorer', labelKey: 'tabs.explorer' },
   { id: 'observer', labelKey: 'advanced.tabSessions' },
   { id: 'capabilities', labelKey: 'advanced.tabCapabilities' },
   { id: 'preview', labelKey: 'advanced.tabPreview' },
@@ -82,6 +84,8 @@ const deckTabs: Array<{ id: AdvancedDeckTab; labelKey: string }> = [
         <PipelinePane v-else-if="store.advancedDeckTab === 'pipeline'" />
         <MemoryPane v-else-if="store.advancedDeckTab === 'memory'" />
         <InspectorSessionPane v-else-if="store.advancedDeckTab === 'inspector'" />
+        <ExplorerPane v-else-if="store.advancedDeckTab === 'explorer'"
+          :key="store.currentProject.projectId" :project="store.currentProject" />
         <SessionObserverPane
           v-else-if="store.advancedDeckTab === 'observer'"
           :session-id="store.selectedObserverSessionId ?? undefined"

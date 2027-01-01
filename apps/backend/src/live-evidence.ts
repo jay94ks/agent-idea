@@ -1,5 +1,29 @@
 import type { ChecklistRecord, MilestoneRecord } from '@agent-idea/contracts';
+import type { ToolCallItem } from '@agent-idea/model-openai';
 import type { AttachmentManifest } from './chat-attachments.js';
+import { isXaiMediaTool } from './xai-media.js';
+
+export const LIVE_ATTEMPT_LIMIT = 2;
+
+export function liveAttempts(ms: MilestoneRecord): number {
+  if (ms.liveAttemptCount !== undefined) return ms.liveAttemptCount;
+  // Before D-4.19-R, the Controller only stored the number in the handoff path.
+  // During RUNNING the previous handoff, if present, belongs to an earlier attempt.
+  const previous = Number(ms.handoffRef?.match(/^\.agent-idea\/docs\/handoffs\/[^/]+-\d+-a(\d+)\.md$/)?.[1] ?? 0);
+  if (ms.state === 'RUNNING') return previous + 1;
+  return previous || (ms.state === 'VERIFYING' || ms.state === 'FAILED' ? 1 : 0);
+}
+
+export function exhaustedTargets(milestones: Record<string, MilestoneRecord>): Map<string, number> {
+  const targets = new Map<string, number>();
+  for (const ms of Object.values(milestones)) {
+    if ((ms.state !== 'FAILED' && ms.state !== 'BLOCKED') || liveAttempts(ms) < LIVE_ATTEMPT_LIMIT) continue;
+    for (const [id, generation] of Object.entries(ms.targetChecklistGenerations)) {
+      targets.set(id, Math.max(targets.get(id) ?? 0, generation));
+    }
+  }
+  return targets;
+}
 
 function matchesSource(old: ChecklistRecord | undefined, c: ChecklistRecord) {
   return old?.generation === c.generation && old.reasonId === c.reasonId;
@@ -40,13 +64,69 @@ export function currentTargets(ms: MilestoneRecord, byId: Record<string, Checkli
   });
 }
 
-export function executorReminder(round: number, limit: number, needsEdit = true): string | undefined {
+export interface ExecutorAssignment {
+  milestoneId: string;
+  revision: number;
+  generationVector: MilestoneRecord['targetChecklistGenerations'];
+  handoffRef: string;
+  implementation: boolean;
+  handoffWritten: boolean;
+}
+
+const rejectionMessages = {
+  EXECUTOR_CHECKLIST_ID_FORBIDDEN: 'Executors cannot set checklistId. Omit that field and write the assigned HANDOFF using docRef and content.',
+  WRONG_HANDOFF_REF: 'Wrong assignment HANDOFF reference. Use the exact current handoffRef.',
+  HANDOFF_NOT_WRITTEN: 'The assigned HANDOFF has not been written. Complete documents.write successfully before execution.checkpoint.',
+};
+
+function assignmentTarget(call: ToolCallItem, assignment: ExecutorAssignment):
+  'unchanged' | 'docRef' | 'handoffRef' | keyof typeof rejectionMessages {
+  const key = call.name === 'documents.write' ? 'docRef' : call.name === 'execution.checkpoint' ? 'handoffRef' : undefined;
+  if (!key) return 'unchanged';
+  const args = (call.parsedArguments ?? {}) as Record<string, unknown>;
+  if (Object.hasOwn(args, 'checklistId')) return 'EXECUTOR_CHECKLIST_ID_FORBIDDEN';
+  if (key === 'handoffRef' && !Object.hasOwn(args, key)) {
+    return assignment.handoffWritten ? 'unchanged' : 'HANDOFF_NOT_WRITTEN';
+  }
+  if (typeof args[key] !== 'string') return 'WRONG_HANDOFF_REF';
+  const ref = args[key].replaceAll('\\', '/').replace(/^\.agent-idea\/docs\//, '');
+  // Implementation notes have a separate gateway grant and never count as a HANDOFF.
+  if (key === 'docRef' && assignment.implementation && /^notes\/[^/]+\.md$/.test(ref)) return 'unchanged';
+  const expected = assignment.handoffRef;
+  const path = '.agent-idea/docs/' + ref;
+  if (path !== expected && path !== expected.replace(/-\d+-a\d+\.md$/, '.md')) return 'WRONG_HANDOFF_REF';
+  if (key === 'handoffRef' && !assignment.handoffWritten) return 'HANDOFF_NOT_WRITTEN';
+  return key;
+}
+
+// Only the current slot's exact shortened name is unambiguous. Never redirect another
+// attempt or milestone. Keep the original provider call untouched for tool pairing.
+export function assignedCall(call: ToolCallItem, assignment: ExecutorAssignment): ToolCallItem | undefined {
+  const key = assignmentTarget(call, assignment);
+  if (key === 'unchanged') return call;
+  if (key !== 'docRef' && key !== 'handoffRef') return undefined;
+  const parsedArguments = { ...(call.parsedArguments as Record<string, unknown>), [key]: assignment.handoffRef };
+  return { ...call, parsedArguments, argumentsJson: JSON.stringify(parsedArguments) };
+}
+
+export function assignmentRejection(call: ToolCallItem, assignment: ExecutorAssignment):
+  { ok: false; summary: string; output: string; sourceChanged?: false } {
+  const error = assignmentTarget(call, assignment);
+  if (error === 'unchanged' || error === 'docRef' || error === 'handoffRef') throw new Error('EXPECTED_REJECTED_ASSIGNMENT_CALL');
+  const summary = rejectionMessages[error];
+  return { ok: false, summary, output: JSON.stringify({ error, expected: assignment.handoffRef, guidance: summary }) };
+}
+
+export function executorReminder(round: number, limit: number, implementation = true, saved = false, reads = 0): string | undefined {
   const remaining = limit - round;
   if (remaining === 1) return 'Final tool round. Write the assigned HANDOFF and execution.checkpoint now. Distinguish verified work, failed checks and pending items.';
-  if (remaining === 2) return 'Two tool rounds left. Verify the production change now and reserve the last round for the HANDOFF and checkpoint.';
-  if (round === Math.floor(limit / 2)) return needsEdit
-    ? `${remaining} tool rounds left. Apply the assigned changes now. Batch independent actions. A diagnostic probe alone cannot fulfill implementation. Report blockers precisely.`
-    : `${remaining} tool rounds left. Verify the current result. Report missing evidence and unavailable checks. Do not make a cosmetic edit to obtain a handoff.`;
+  if (remaining === 2) return 'Two tool rounds left. Verify the actual result, identify any unfinished work and reserve the last round for the HANDOFF and checkpoint.';
+  if (round === Math.floor(limit / 2) || reads >= 2) {
+    if (!implementation) return 'Verify the current result without source edits. Avoid repeated reads. Report missing evidence and unavailable checks.';
+    return (saved ? 'A saved helper is partial progress. Finish wiring it into the production path before verification.'
+      : 'Apply the assigned changes now. A diagnostic probe alone cannot fulfill implementation.') +
+      ' Batch independent actions. Avoid repeating reads. If blocked, name the blocker and unfinished work.';
+  }
 }
 
 export function handoffPath(milestoneId: string, sessionId: string, attempt: number, startedAt: number): string {
@@ -56,7 +136,7 @@ export function handoffPath(milestoneId: string, sessionId: string, attempt: num
 
 export function hasSourceEdit(steps: ReadonlyArray<{ label: string; status: string; sourceChanged?: boolean }>): boolean {
   return steps.some(({ label, status, sourceChanged }) => status === 'done' &&
-    (label === 'builtin.image_generation' || sourceChanged === true));
+    (label === 'builtin.image_generation' || isXaiMediaTool(label) || sourceChanged === true));
 }
 
 export function canCloseChecklist(

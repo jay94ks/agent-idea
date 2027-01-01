@@ -1,0 +1,77 @@
+{
+  "domain": "wsl-windows",
+  "status": "NOT RUN",
+  "observed": null,
+  "source": {
+    "host": null,
+    "rootAlias": null,
+    "revision": null,
+    "writer": null
+  },
+  "target": {
+    "host": null,
+    "rootAlias": null,
+    "distro": null,
+    "toolchain": null
+  },
+  "inputs": [],
+  "digests": {
+    "sourceBefore": null,
+    "stagedBefore": null,
+    "stagedAfter": null,
+    "sourceAfter": null
+  },
+  "runs": [
+    {
+      "stage": "path mapping",
+      "status": "NOT RUN",
+      "exitCode": null,
+      "evidence": null
+    },
+    {
+      "stage": "copy",
+      "status": "NOT RUN",
+      "exitCode": null,
+      "evidence": null
+    },
+    {
+      "stage": "build",
+      "status": "NOT RUN",
+      "exitCode": null,
+      "evidence": null
+    },
+    {
+      "stage": "import",
+      "status": "NOT RUN",
+      "exitCode": null,
+      "evidence": null
+    },
+    {
+      "stage": "target replay",
+      "status": "NOT RUN",
+      "exitCode": null,
+      "evidence": null
+    },
+    {
+      "stage": "source recheck",
+      "status": "NOT RUN",
+      "exitCode": null,
+      "evidence": null
+    }
+  ],
+  "publishAllowed": false,
+  "checks": [
+    {
+      "pinned": "A",
+      "staged": "A",
+      "actual": "B",
+      "matches": false
+    },
+    {
+      "pinned": "A",
+      "staged": "A",
+      "actual": "A",
+      "matches": true
+    }
+  ]
+}

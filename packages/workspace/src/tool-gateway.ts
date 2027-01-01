@@ -2,6 +2,8 @@ import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, re
 import { dirname, resolve } from 'node:path';
 import type { Role } from '@agent-idea/contracts';
 import { assertPathWithinRoot } from './artifact-store.js';
+import { grantReference, readGuidance, readReference, type ReferenceGrant } from './read-only-reference.js';
+export type { ReferenceGrant } from './read-only-reference.js';
 import { type InfoPolicy, canDiscloseTo } from './information-flow.js';
 import {
   type SandboxBackendPreference,
@@ -29,6 +31,21 @@ export interface ToolGatewayContext {
 }
 
 export class ToolGateway {
+  grantReference(projectId: string, workspaceRoot: string, alias: string, path: string): ReferenceGrant {
+    return grantReference(projectId, workspaceRoot, alias, path);
+  }
+
+  readGuidance(root: string, name: string): string | undefined {
+    return readGuidance(root, name);
+  }
+
+  readReference(ctx: ToolGatewayContext, grant: ReferenceGrant, path = '.', offset = 0) {
+    if (!ctx.fenceValid || !['conversation', 'coordinator', 'executor', 'reviewer', 'reporter'].includes(ctx.role)) {
+      throw new Error('REFERENCE_ACCESS_DENIED');
+    }
+    return readReference(ctx.projectId, ctx.workspaceRoot, grant, path, offset);
+  }
+
   private resolveReadablePath(ctx: ToolGatewayContext, relPath: string): string {
     if (!ctx.fenceValid) {
       throw new Error(`FENCE_DENIED:${ctx.fenceReason ?? 'INVALID'}`);

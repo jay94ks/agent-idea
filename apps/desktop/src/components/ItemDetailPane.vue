@@ -4,6 +4,7 @@ import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 import type { DetailTabKind, SessionTimelineEvent } from '../types/runtime';
 import MarkdownContent from './MarkdownContent.vue';
+import DecisionLinks from './DecisionLinks.vue';
 
 const props = defineProps<{
   detailKind?: DetailTabKind;
@@ -205,6 +206,7 @@ watch(
             <span :class="['pill', pillClass(checklist.state)]">{{ checklist.state }}</span>
           </div>
           <h3 class="detail-title">{{ checklist.subject }}</h3>
+          <DecisionLinks :item="checklist" />
         </div>
         <div class="detail-actions">
           <button class="btn-secondary btn-xs" @click="store.openMdiTab('pipeline', t('tabs.pipeline'))">
@@ -325,6 +327,7 @@ watch(
             <span :class="['pill', pillClass(milestone.state)]">{{ milestone.state }}</span>
           </div>
           <h3 class="detail-title">{{ milestone.title || milestone.id }}</h3>
+          <DecisionLinks :item="milestone" />
           <div v-if="milestone.description" class="muted-text" style="font-size: 12px; margin-top: 4px;">
             {{ milestone.description }}
           </div>

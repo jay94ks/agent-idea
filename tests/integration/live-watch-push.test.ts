@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { OpenAIResponsesProvider, type ModelEvent } from '@agent-idea/model-openai';
 import { BackendIpcHandler, type RuntimePushEvent } from '../../apps/backend/src/ipc-server.js';
 
 const tempDirs: string[] = [];
@@ -19,6 +20,58 @@ afterAll(() => {
 });
 
 describe('Real-Time Push Updates for Read-Only Inspector & Active Watch', () => {
+  it('projects tool input timestamps only while the stream is active and preserves the session history', async () => {
+    const root = makeTempDir('agent-idea-activity-');
+    const projectId = 'activity';
+    const sessionId = 'conv-activity';
+    const pushed: RuntimePushEvent[] = [];
+    const handler = new BackendIpcHandler(root, ev => pushed.push(ev));
+    const pulses = () => pushed.filter(e => e.reason === 'TOOL_ARGUMENT_ACTIVITY').map(e => e.snapshot);
+    const snapshot = async () => {
+      const result = await handler.handle({ id: 'snap', type: 'STATUS_SNAPSHOT', projectId });
+      return (result.data as { sessions: { sessionId: string; toolInputAt?: number; events: unknown[] }[] }).sessions;
+    };
+    const run = vi.spyOn(OpenAIResponsesProvider.prototype, 'runTurn');
+    try {
+      await handler.handle({ id: 'open', type: 'PROJECT_OPEN_FOLDER', projectId,
+        name: projectId, targetDir: makeTempDir('agent-idea-activity-proj-') });
+      (handler as unknown as { credentials: { openai: string | null } }).credentials.openai = 'test-local';
+      const initial = (await snapshot()).find(s => s.sessionId === sessionId)!.events.length;
+      run.mockImplementationOnce(async function* (): AsyncGenerator<ModelEvent> {
+        yield { type: 'tool_argument_activity' };
+        yield { type: 'tool_argument_activity' };
+        const active = await snapshot();
+        expect(active.filter(s => s.toolInputAt)).toMatchObject([{ sessionId, toolInputAt: expect.any(Number) }]);
+        expect(active.find(s => s.sessionId === sessionId)!.events).toHaveLength(initial);
+        yield { type: 'completed', responseId: 'ok', outputText: 'OK', toolCalls: [] };
+      });
+      const ok = await handler.handle({ type: 'CHAT_SEND', id: 'chat', projectId, text: 'Status?' });
+      expect(ok.ok).toBe(true);
+      expect(pulses()).toEqual([
+        { sessionId, toolInputAt: expect.any(Number) }, { sessionId, toolInputAt: expect.any(Number) },
+        { sessionId, toolInputAt: null },
+      ]);
+      expect((await snapshot()).some(s => s.toolInputAt)).toBe(false);
+
+      pushed.length = 0;
+      run.mockImplementationOnce(async function* (): AsyncGenerator<ModelEvent> {
+        yield { type: 'tool_argument_activity' };
+        await handler.handle({ id: 'stop', type: 'CONTROL_STOP', projectId });
+        expect((await snapshot()).some(s => s.toolInputAt)).toBe(false);
+        yield { type: 'tool_argument_activity' };
+        yield { type: 'error', code: 'STREAM_INTERRUPTED', message: 'interrupted', retryable: true };
+      });
+      const interrupted = await handler.handle({ type: 'CHAT_SEND', id: 'next', projectId, text: 'Any update?' });
+      expect(interrupted.error).toContain('STREAM_INTERRUPTED');
+      expect(pulses()).toEqual([{ sessionId, toolInputAt: expect.any(Number) }, { sessionId, toolInputAt: null }]);
+      expect((await snapshot()).some(s => s.toolInputAt)).toBe(false);
+      expect(readFileSync(join(root, 'settings.json'), 'utf8')).not.toContain('toolInputAt');
+    } finally {
+      run.mockRestore();
+      handler.shutdown();
+    }
+  });
+
   it('emits monotonic RUNTIME_EVENT pushes with full snapshots without polling STATUS_SNAPSHOT', async () => {
     const appDataRoot = makeTempDir('agent-idea-push-data-');
     const targetDir = makeTempDir('agent-idea-push-proj-');
@@ -224,22 +277,25 @@ describe('Real-Time Push Updates for Read-Only Inspector & Active Watch', () => 
     Object.assign(archived, { state: 'CLOSED', archived: true });
     writeFileSync(file, JSON.stringify(settings));
 
-    async function resume() {
+    // Each reopen starts a distinct job. Identical messages can reuse a persisted reply.
+    async function resume(text: string) {
       const h = new BackendIpcHandler(root);
       try {
         expect((await h.handle({ id: 'open', type: 'PROJECT_REOPEN', projectId })).ok).toBe(true);
-        expect((await h.handle({ id: 'next', type: 'CHAT_SEND', projectId, text: 'Follow-up job' })).ok).toBe(true);
+        const turn = await h.handle({ id: 'next', type: 'CHAT_SEND', projectId, text });
+        expect(turn.ok).toBe(true);
+        expect(turn.data).not.toMatchObject({ deduplicated: true });
         const snapshot = await h.handle({ id: 'status', type: 'STATUS_SNAPSHOT', projectId });
         return (snapshot.data as { sessions: Array<{role: string; sessionId: string; reuseCount: number;
           events: Array<{title: string}>}> }).sessions.filter(s => s.role === 'executor');
       } finally { h.shutdown(); }
     }
-    const first = await resume();
+    const first = await resume('Create the board model');
     expect(first).toHaveLength(2);
     expect(first[0]?.events).toEqual(archived.events);
     expect(first[1]?.sessionId).not.toBe(archived.sessionId);
     expect(first[1]?.events.some(e => e.title.includes('HANDOFF'))).toBe(true);
-    const reused = await resume();
+    const reused = await resume('Add a game timer');
     expect(reused).toHaveLength(2);
     expect(reused[1]?.sessionId).toBe(first[1]?.sessionId);
     expect(reused[1]?.reuseCount).toBe(2);
@@ -251,7 +307,7 @@ describe('Real-Time Push Updates for Read-Only Inspector & Active Watch', () => 
       delete slot.executorSlotId;
     }
     writeFileSync(file, JSON.stringify(legacy));
-    const recovered = await resume();
+    const recovered = await resume('Implement the reset button');
     expect(recovered).toHaveLength(2);
     expect(recovered[0]?.events).toEqual(archived.events);
     expect(recovered[1]?.sessionId).not.toBe(archived.sessionId);

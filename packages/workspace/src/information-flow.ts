@@ -94,6 +94,8 @@ export function canDiscloseTo(
 
 export function redactSecrets(text: string): string {
   return text
-    .replace(/sk-[a-zA-Z0-9_-]{12,}/g, '[REDACTED_API_KEY]')
-    .replace(/Bearer\s+[a-zA-Z0-9._-]{12,}/gi, 'Bearer [REDACTED_TOKEN]');
+    .replace(/(\b(?:x-api-key|(?:anthropic|openai|xai)_api_key)["']?[ \t]*[:=][ \t]*["']?)[a-zA-Z0-9._+/=-]+/gi, '$1[REDACTED_API_KEY]')
+    .replace(/\bxai-[a-zA-Z0-9._~+/=-]+/gi, '[REDACTED_API_KEY]')
+    .replace(/sk-(?:ant-[a-zA-Z0-9_-]+|[a-zA-Z0-9_-]{12,})/g, '[REDACTED_API_KEY]')
+    .replace(/Bearer\s+[a-zA-Z0-9._~+\/=-]{12,}/gi, 'Bearer [REDACTED_TOKEN]');
 }

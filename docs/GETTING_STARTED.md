@@ -1,6 +1,6 @@
 # Getting Started
 
-[한국어 (Korean)](docs/ko/GETTING_STARTED.md) · [README](../README.md) · [Architecture](ARCHITECTURE.md)
+[한국어 (Korean)](ko/GETTING_STARTED.md) · [README](../README.md) · [Architecture](ARCHITECTURE.md)
 
 ## Prerequisites
 
@@ -26,6 +26,85 @@ corepack pnpm test
 ```bash
 ./apps/desktop/node_modules/.bin/electron ./apps/desktop --no-sandbox
 ```
+
+## Use two providers in one project
+
+1. Open Settings → General and enter each key in its own password field. Save each separately. Test connection requests the model list without submitting a conversation. A saved key alone does not confirm access.
+2. In Models, select project scope for a project-specific setup. For example, keep OpenAI for Conversation and Reporter and select Claude Sonnet for Executor and Claude Opus for Reviewer. Select a model offered by the account. A session override takes priority over the role.
+3. With both keys active, a project can send context to both providers. Check the role assignments before sharing project material. Removing a key prevents future calls using that key. Update affected explicit assignments before continuing.
+
+The [Claude API catalog](https://platform.claude.com/docs/en/api/models/list) supplies account model IDs and token limits. Offline suggestions follow the [model comparison](https://platform.claude.com/docs/en/models/overview) and [model lifecycle](https://platform.claude.com/docs/en/about-claude/model-deprecations). The integration uses the [official TypeScript SDK](https://platform.claude.com/docs/en/api/sdks/typescript). OpenAI image generation, web search and code execution still require an OpenAI credential. Local GLB imports stay local.
+
+## Use xAI with the other providers
+
+Save the xAI key in its own field and check the account's model list. Choose Grok only for the roles that should receive that project's context. A session assignment overrides the role. Keep Conversation on Claude or OpenAI if you prefer and try Grok as a reviewer. Reviews call for specific evidence, impact and a remedy, with no personal commentary. Grok chat uses the [Responses API](https://docs.grok.com/developers/rest-api-reference/inference/responses) with storage disabled. The [account list](https://docs.grok.com/developers/rest-api-reference/inference/models) takes precedence over the offline [model list](https://docs.grok.com/developers/models).
+
+In Features, grant only the media capabilities you intend to use. Each is **off by default** and can incur charges. An executor using another chat provider can call enabled media tools. This sends the prompt or spoken text to xAI. Ask for a new file under `assets/`. The host rejects overwrites.
+
+| Grant | Example destination | Scope |
+|---|---|---|
+| [Image](https://docs.grok.com/developers/model-capabilities/images/generation) | `assets/arena.jpg` | One JPEG from a text prompt, Grok Imagine Image 2.0 |
+| [Voice](https://docs.grok.com/developers/model-capabilities/audio/text-to-speech) | `assets/intro.mp3` | Speech synthesis with automatic language selection, Eve by default |
+| [Video](https://docs.grok.com/developers/model-capabilities/video/generation) | `assets/scene.mp4` | Text to video, Grok Imagine Video 1.5 Lite, five seconds by default |
+
+Video submission is asynchronous. A local timeout or cancellation may leave a billable job running remotely. Check the provider before requesting another attempt. No microphone input, transcription or realtime voice conversation is enabled.
+
+## Give the project reference material
+
+Open **Project settings → General** and add a short alias such as `rules`. Select a separate folder in the native dialog. Conversation, Coordinator, Executor, Reviewer and Reporter can use `reference.read` with that alias and a relative path. Use `.` for a listing. Follow `nextOffset` for more text or names. Each text page is at most 8 KiB and each file is limited to 1 MiB. Hidden folders, links, private names, credentials matching known patterns and binary assets are excluded. Select only material you may send to the project's configured providers. A disconnect blocks new reads, including pending requests. Previous excerpts remain in the conversation. Reconnect after a backend restart. This grant does not mount anything for shell commands.
+
+## Apply or review conventions
+
+Place optional UTF-8 files at the managed workspace root. The shared `AGENT.md` precedes the matching role file. Example names follow.
+
+| Role | File | Role | File |
+|---|---|---|---|
+| Conversation | `AGENT.CNV.md` | Coordinator | `AGENT.CRD.md` |
+| Executor | `AGENT.EXE.md` | Reviewer | `AGENT.REV.md` |
+| Reporter | `AGENT.RPT.md` | Inspector | `AGENT.INS.md` |
+| Explorer | `AGENT.EXP.md` | All participating roles | `AGENT.md` |
+
+Keep each file within 4,096 bytes. Never include secrets. Missing, empty, oversized and unsafe files are omitted. The developer guide `AGENTS.md` is separate. These conventions cannot authorize actions. For example, put a language preference in the shared file and a verification checklist in the Reviewer file.
+
+Project settings shows the detected files and local advice. Creation, edits and deletion invalidate old advice. The app watches loaded projects, compares saved hashes on reopening and rechecks before model turns. Affected work sessions compact locally after completing a tool batch. See the compact and change events in the session log. Active work continues with the new context and existing holds remain in place. Inspector starts fresh and stale Explorer results expire.
+
+Optional model review sends available guidance as untrusted data to the **app Reviewer model**. It uses the app report language, has no tools or project memory and cannot change files or give a product verdict. Confirm the destination and cost before each request. One call reserves the project's WORK tokens, with a 1,400-token output ceiling. The local check remains available without a model.
+
+## Ask Explorer or check a game's UI
+
+In Explorer select a trigger, focus and model. Supply the question and evidence. Quick uses one model request with a 60-second limit and up to 2,048 output tokens. Move a useful proposal to a Conversation draft and review it before sending. Explorer has no access to reference folders.
+
+For a game, ask for `skill.game-ui` and `methodology.game-ui`. Both ship in the normal catalogs. The linked [examples](../fixtures/methodologies/game-ui/examples/board-and-duel.md) and [test matrix](../fixtures/methodologies/game-ui/files/hud-checks.json) cover playfield occlusion, readable labels, controls and retry.
+
+## Use the new built-in skills and methods
+
+Request `skill.<name>` for a short procedure and `methodology.<name>` for decisions and worked cases. Select only the relevant pair. Each method links examples and `files/verification.json`. Expected values are exercises. Record actual observations separately. Reading these resources grants no execution, export or paid generation permission.
+
+For example, ask “Read `skill.state-machines` and `methodology.state-machines`. Trace a restart and show where callbacks from the previous round are rejected.”
+
+| Name | Use | Resources |
+| --- | --- | --- |
+| `wsl-windows` | Hand off a Windows checkout to Linux tests or check a Windows build from WSL | [Skill](../fixtures/skills/wsl-windows/SKILL.md) · [Method](../fixtures/methodologies/wsl-windows/METHODOLOGY.md) |
+| `scientific-reasoning` | Compare competing predictions and define a stopping rule | [Skill](../fixtures/skills/scientific-reasoning/SKILL.md) · [Method](../fixtures/methodologies/scientific-reasoning/METHODOLOGY.md) |
+| `inductive-reasoning` | Distinguish induction, deduction, abduction and analogy | [Skill](../fixtures/skills/inductive-reasoning/SKILL.md) · [Method](../fixtures/methodologies/inductive-reasoning/METHODOLOGY.md) |
+| `software-engineering-reasoning` | Compare a fix, refactor and migration against one contract | [Skill](../fixtures/skills/software-engineering-reasoning/SKILL.md) · [Method](../fixtures/methodologies/software-engineering-reasoning/METHODOLOGY.md) |
+| `algorithmic-thinking` | Check correctness, order independence, termination and cost | [Skill](../fixtures/skills/algorithmic-thinking/SKILL.md) · [Method](../fixtures/methodologies/algorithmic-thinking/METHODOLOGY.md) |
+| `state-machines` | Trace flat FSM and hierarchical HFSM transitions, cancellation and stale events | [Skill](../fixtures/skills/state-machines/SKILL.md) · [Method](../fixtures/methodologies/state-machines/METHODOLOGY.md) |
+| `chemistry` | Audit units and composition of benign published data | [Skill](../fixtures/skills/chemistry/SKILL.md) · [Method](../fixtures/methodologies/chemistry/METHODOLOGY.md) |
+| `physics` | Check numerical error against reference motion and contact | [Skill](../fixtures/skills/physics/SKILL.md) · [Method](../fixtures/methodologies/physics/METHODOLOGY.md) |
+| `biology` | Interpret existing ecological records and missing observations | [Skill](../fixtures/skills/biology/SKILL.md) · [Method](../fixtures/methodologies/biology/METHODOLOGY.md) |
+| `music` | Plan original cues, loop boundaries and transitions | [Skill](../fixtures/skills/music/SKILL.md) · [Method](../fixtures/methodologies/music/METHODOLOGY.md) |
+| `sound-effects` | Check event identity, voice limits, spatial cues and playback | [Skill](../fixtures/skills/sound-effects/SKILL.md) · [Method](../fixtures/methodologies/sound-effects/METHODOLOGY.md) |
+| `character-modeling` | Separate shape, pose, facial motion, surface registration and garment checks | [Skill](../fixtures/skills/character-modeling/SKILL.md) · [Method](../fixtures/methodologies/character-modeling/METHODOLOGY.md) |
+| `illustration` | Check perspective, visual hierarchy, gaze and delivery crops | [Skill](../fixtures/skills/illustration/SKILL.md) · [Method](../fixtures/methodologies/illustration/METHODOLOGY.md) |
+| `concept-design` | Compare variants and turn one into a production brief | [Skill](../fixtures/skills/concept-design/SKILL.md) · [Method](../fixtures/methodologies/concept-design/METHODOLOGY.md) |
+| `world-engine` | Verify editable districts, streaming and actual traversal | [Skill](../fixtures/skills/world-engine/SKILL.md) · [Method](../fixtures/methodologies/world-engine/METHODOLOGY.md) |
+
+Biochemistry coverage stops at basic concepts and interpretation of published data. The music and effects exercises require no recordings. Listening, interactive play and device performance require their own evidence.
+
+## Wait for a decision
+
+Ask Conversation to present a question, approval or plan review and identify the checklist items or milestones that must wait. The answer applies only to the current targets. Other work can continue. Approval does not grant host access. A rejection or revision request keeps the affected work on hold. In deterministic mode, send `/desk-demo` to inspect the cards without a model call.
 
 ## Live OpenAI API Tests (Manual Opt-In)
 

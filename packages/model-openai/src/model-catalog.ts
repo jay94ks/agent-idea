@@ -1,4 +1,7 @@
 import OpenAI from 'openai';
+import { CLAUDE_ROLE_MODELS, claudeLimits } from './anthropic-catalog.js';
+import { modelProviderId } from './provider.js';
+import { GROK_ROLE_MODELS, grokEntry, grokLimits, isGrokChat } from './xai-catalog.js';
 import type { RiskTier, Role } from '@agent-idea/contracts';
 
 export type ModelModality = 'text' | 'image' | 'file';
@@ -15,7 +18,8 @@ export interface CatalogModelEntry {
   recommendedFor: Role[];
   strengths: string[];
   tradeoffs: string[];
-  source: 'openai-api' | 'deterministic-fallback';
+  provider?: 'openai' | 'anthropic' | 'xai';
+  source: 'openai-api' | 'anthropic-api' | 'xai-api' | 'deterministic-fallback';
 }
 
 export interface ModelSelectionDecision {
@@ -38,6 +42,10 @@ export function getModelProfile(
   modelId: string,
 ): Pick<CatalogModelEntry, 'costTier' | 'latencyTier' | 'recommendedFor' | 'strengths' | 'tradeoffs'> {
   const lower = modelId.toLowerCase();
+  if (modelProviderId(lower) === 'xai') {
+    const {costTier, latencyTier, recommendedFor, strengths, tradeoffs} = grokEntry({id:lower},false);
+    return {costTier, latencyTier, recommendedFor, strengths, tradeoffs};
+  }
   if (lower.includes('astra')) {
     return {
       costTier: 'high',
@@ -193,6 +201,8 @@ export function getModelContextLimits(modelId: string): {
   maxOutputTokens: number;
 } {
   const lower = modelId.toLowerCase();
+  if (modelProviderId(lower) === 'anthropic') return claudeLimits(lower);
+  if (modelProviderId(lower) === 'xai') return grokLimits(lower);
   if (lower.startsWith('gpt-6')) {
     return { contextWindowTokens: 1_050_000, maxOutputTokens: 128_000 };
   }
@@ -211,12 +221,14 @@ export function getModelContextLimits(modelId: string): {
   return { contextWindowTokens: 128_000, maxOutputTokens: 16_384 };
 }
 
-export function classifyModelModalities(_modelId: string): ModelModality[] {
+export function classifyModelModalities(modelId: string): ModelModality[] {
+  if (modelProviderId(modelId) === 'xai') return grokEntry({id:modelId.toLowerCase()},false).modalities;
   return ['text', 'image', 'file'];
 }
 
 export function classifyModelTier(modelId: string): CatalogModelEntry['tierHint'] {
   const lower = modelId.toLowerCase();
+  if (modelProviderId(lower) === 'xai') return grokEntry({id:lower},false).tierHint;
   if (
     lower.includes('astra') ||
     lower.includes('pro') ||
@@ -242,6 +254,7 @@ export function classifyModelTier(modelId: string): CatalogModelEntry['tierHint'
 
 function isAutoSelectableChatModel(id: string): boolean {
   const lower = id.toLowerCase();
+  if (modelProviderId(lower) === 'xai') return isGrokChat(id);
   const excludedTokens = [
     'embedding',
     'whisper',
@@ -261,6 +274,15 @@ function isAutoSelectableChatModel(id: string): boolean {
 
 function scoreModelCandidate(id: string, desiredTier: CatalogModelEntry['tierHint']): number {
   const lower = id.toLowerCase();
+  if (modelProviderId(lower) === 'xai') {
+    const version = lower.match(/^grok-(\d)(?:[.-](\d))?/);
+    return Number(version?.[1] ?? 0) * 10 + Number(version?.[2] ?? 0) - (lower.includes('-latest') ? 1 : 0);
+  }
+  if (modelProviderId(lower) === 'anthropic') {
+    const version = lower.match(/-(\d+)(?:-(\d{1,2})(?:-|$))?/);
+    const rank = Number(version?.[1] ?? 0) * 10 + Number(version?.[2] ?? 0);
+    return rank + (lower.startsWith('claude-opus-') ? 30 : 0);
+  }
   let score = 0;
 
   const gptMatch = lower.match(/^gpt-(\d+)(?:\.(\d+))?/);
@@ -300,6 +322,9 @@ export async function fetchOpenAIModelCatalog(
   apiKey: string | null,
   baseURL?: string,
 ): Promise<{ models: CatalogModelEntry[]; fromLiveApi: boolean; error?: string }> {
+  if (apiKey && /^(?:xai-|sk-ant-)/i.test(apiKey.trim())) {
+    return { models: structuredClone(FALLBACK_MODELS), fromLiveApi:false, error:'INVALID_OPENAI_KEY' };
+  }
   if (!apiKey) {
     return { models: FALLBACK_MODELS.map((m) => ({ ...m })), fromLiveApi: false };
   }
@@ -308,6 +333,7 @@ export async function fetchOpenAIModelCatalog(
     const client = new OpenAI({ apiKey, baseURL });
     const entries: CatalogModelEntry[] = [];
     for await (const m of client.models.list()) {
+      if (modelProviderId(m.id) !== 'openai') continue;
       const limits = getModelContextLimits(m.id);
       entries.push({
         id: m.id,
@@ -331,7 +357,7 @@ export async function fetchOpenAIModelCatalog(
     return {
       models: FALLBACK_MODELS.map((m) => ({ ...m })),
       fromLiveApi: false,
-      error: anyErr.status ? `HTTP_${anyErr.status}` : (anyErr.message ?? 'CATALOG_FETCH_ERROR'),
+      error: anyErr.status ? `HTTP_${anyErr.status}` : 'CATALOG_FETCH_ERROR',
     };
   }
 }
@@ -376,7 +402,7 @@ export function formatModelCatalogForCoordinator(
     isAutoSelectableChatModel(m.id),
   );
   const effectivePool = pool.length > 0 ? pool : FALLBACK_MODELS;
-  const defaultIds = new Set(Object.values(DEFAULT_ROLE_MODELS));
+  const defaultIds = new Set([...Object.values(DEFAULT_ROLE_MODELS), ...Object.values(CLAUDE_ROLE_MODELS), ...Object.values(GROK_ROLE_MODELS)]);
 
   const picked = new Map<string, CatalogModelEntry>();
   for (const m of effectivePool) {
@@ -425,6 +451,10 @@ export function selectModelFromCatalog(
 ): ModelSelectionDecision {
   const rawPool = catalog.length > 0 ? catalog : FALLBACK_MODELS;
 
+  if (input.explicitOverride && modelProviderId(input.explicitOverride) === 'xai' &&
+      (!isGrokChat(input.explicitOverride) || !rawPool.some(m => m.id === input.explicitOverride))) {
+    throw new Error('XAI_MODEL_NOT_AVAILABLE');
+  }
   if (input.explicitOverride && rawPool.some((m) => m.id === input.explicitOverride)) {
     return {
       modelId: input.explicitOverride,
@@ -434,6 +464,7 @@ export function selectModelFromCatalog(
   }
 
   const chatPool = rawPool.filter((m) => isAutoSelectableChatModel(m.id));
+  if (!chatPool.length && rawPool.some(m => modelProviderId(m.id) === 'xai')) throw new Error('NO_CHAT_MODELS');
   const autoBase = chatPool.length > 0 ? chatPool : rawPool;
   const pool = input.requiresMultimodal
     ? autoBase.filter((m) => m.modalities.includes('image') || m.modalities.includes('file'))

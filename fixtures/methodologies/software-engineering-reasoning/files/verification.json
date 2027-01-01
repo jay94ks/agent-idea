@@ -1,0 +1,26 @@
+{
+  "domain": "software-engineering-reasoning",
+  "status": "NOT RUN",
+  "observed": null,
+  "requiredP95Ms": 80,
+  "variants": [
+    {
+      "name": "baseline",
+      "p95Ms": 93,
+      "staleWrites": 1
+    },
+    {
+      "name": "queue",
+      "p95Ms": 35,
+      "staleWrites": 1
+    },
+    {
+      "name": "guard",
+      "p95Ms": 65,
+      "staleWrites": 0
+    }
+  ],
+  "eligible": [
+    "guard"
+  ]
+}

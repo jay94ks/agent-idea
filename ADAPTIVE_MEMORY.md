@@ -196,5 +196,5 @@ Evaluate live behavior when API use is authorized: same model/settings and compa
 ## 10. Current Implementation Status
 
 - **Implemented Core Library (`packages/memory`):** `MemoryStore`, `RecallEngine`, `CompanionScheduler`, and `AblationHarness` are implemented and verified in `packages/memory/src/memory.test.ts` (versioned CAS HEAD commits, role-asymmetric allowlists for `reviewer`/`reporter`, two-stage rubric recall, transitive forgetting/quarantine, and utility adaptation).
-- **Pending Product Wiring:** Live wiring of `MemoryStore` and `RecallEngine` into `apps/backend` IPC (`BackendIpcHandler`) and read-only memory inspection/dismissal controls in `apps/desktop` (`InspectorDrawer.vue`) remain tracked as **M3.5** in [MILESTONES.md](MILESTONES.md).
+- **Product integration.** [Backend IPC](apps/backend/src/ipc-server.ts) initializes a project-local `MemoryStore` and `RecallEngine` for the five roles. The [desktop inspector](apps/desktop/src/components/InspectorDrawer.vue) exposes memory information. Companion scheduling, timeline inspection, dismissal and proof of isolation, persistence and forgetting across restarts remain open under [M3.5](MILESTONES.md#m35--adaptive-memory-integration).
 

@@ -1,0 +1,67 @@
+{
+  "build": null,
+  "renderer": null,
+  "device": null,
+  "viewport": null,
+  "uiScale": null,
+  "locale": null,
+  "input": null,
+  "tests": [
+    {
+      "action": "first playable frame",
+      "expected": null,
+      "observed": null,
+      "evidence": null,
+      "status": "NOT RUN"
+    },
+    {
+      "action": "longest label and maximum counters",
+      "expected": null,
+      "observed": null,
+      "evidence": null,
+      "status": "NOT RUN"
+    },
+    {
+      "action": "fast camera over bright and dark background",
+      "expected": null,
+      "observed": null,
+      "evidence": null,
+      "status": "NOT RUN"
+    },
+    {
+      "action": "nameplate and clue in adjacent rows during the last actionable frame",
+      "expected": null,
+      "observed": null,
+      "evidence": null,
+      "status": "NOT RUN"
+    },
+    {
+      "action": "pointer after resize",
+      "expected": null,
+      "observed": null,
+      "evidence": null,
+      "status": "NOT RUN"
+    },
+    {
+      "action": "pause with held input and resume",
+      "expected": null,
+      "observed": null,
+      "evidence": null,
+      "status": "NOT RUN"
+    },
+    {
+      "action": "reduced effects and muted audio",
+      "expected": null,
+      "observed": null,
+      "evidence": null,
+      "status": "NOT RUN"
+    },
+    {
+      "action": "result during effects and rapid retry",
+      "expected": null,
+      "observed": null,
+      "evidence": null,
+      "status": "NOT RUN"
+    }
+  ]
+}

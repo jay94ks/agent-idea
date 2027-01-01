@@ -245,3 +245,123 @@ Following the [guardrails guidance](https://developers.openai.com/api/docs/guide
 Miner measures Agent Idea's ability to deliver a game through conversation. Freeze the submitted example at audit time. The evaluator may inspect it, build it, exercise it and retain independent evidence outside its sources. Record any missing implementation. A correction requires a new Agent Idea submission and a separate result. Do not patch the specimen to improve its score.
 
 Trace the user's intended deliverable, the task actually sent to Agent Idea and the artifact it returned separately. In this run the evaluator requested a WSL offscreen step and later restricted work to its material comparison. The clarified product requirement is a separate playable C++ Vulkan renderer. Preserve the offscreen result and mark the product requirement failed. Record the observed fallback separately from any explanation inferred from a screenshot. See the [audit](IMPLEMENTATION_STATUS.md#m418--miner-delivery-audit--2027-01-02).
+
+### D-4.19-P — Show observed tool input activity during long turns
+
+The live miner inspector showed the preceding workspace read while the executor remained busy for minutes. Treat tool argument activity as EPHEMERAL under RUNTIME §4. Sample only nonempty provider argument deltas, first after ten seconds of streaming and then at most every ten seconds per response using a monotonic clock. Never synthesize progress during silence. Push just the session identity and last observation time to the project inspector. Clear on termination and hide stale or stopped work. Keep this indicator out of the session timeline, saved state, tool receipts, model context and usage accounting. Only the completed response can trigger tool dispatch.
+
+### D-4.19-F — Forward a user reference to the current assignment
+
+In the Vulkan trial Conversation could list sessions but had no authorized route for an environment note. Use a narrow `feedback.forward` tool for an exact excerpt of the current message (up to 2,000 characters). The Controller binds a single active milestone to its original assignment and owning Coordinator. Reject ambiguous targets and stale grants. Journal the source reference before sending `USER_FEEDBACK` to that owner. The owner can relay this nonbinding reference into the assigned Executor's next normal model input without a new planning turn, capability or checklist change.
+
+Keep a queue receipt distinct from inclusion in a provider input and from acknowledgment by the recipient. Expire unconsumed references when the live assignment ends or loses authority. Never replay advisory text into a replacement session on recovery. A retry of the same message against the same assignment must not produce a second delivery. Keep user text out of instructions, tool logs and routing receipts.
+
+### D-4.23 — Select Grok by role and opt in to xAI media separately
+
+Use the official Grok API, https://api.grok.com/v1, with a distinct xAI key. Use Responses for chat with storage disabled and local function dispatch. Exclude image, video, voice and multi-agent models from the role picker. Use ordinary constructive professional language, ask reviewers for evidence and a remedy, and grant no additional powers based on model choice. Keep the key, catalog and availability independent of OpenAI and Anthropic. No paid xAI verification without user approval.
+
+Expose xAI image generation, voice synthesis (TTS) and video generation as three separately disabled executor capabilities. Require an explicit feature grant and the matching key even when another provider drives the role. Use bounded requests, validated media types and new project-local asset paths. Video submission is asynchronous. Bound polling and downloads, discard signed URLs, check current authority again before saving and never send credentials to a media host. No implicit retry of a billable submission. Test with local fixtures only.
+
+### D-4.22 — Measure Claude on a two-character fighting game
+
+Run a separate restricted fighter project through the desktop supervisor and ordinary chat IPC with only the Anthropic credential. Bind two local GLB files to one intake, let Agent Idea author the entire candidate and evaluate the delivered offline game with external browser input. Preserve failures and send any revision to Conversation. Keep the original miner tree unchanged.
+
+#### D-4.22a — Revised target for fighter
+
+The user replaced the web target with Godot and Vulkan and requested a dedicated Luna. Archive the incomplete web experiment outside the example and give the new project a fresh identity. Preflight both new Tripo inputs using a separate Godot import directory. Preserve original GLBs. Decode meshopt and dequantize only the input copies when required. Use offline=false for native imports. Agent Idea must supply the game, project settings and run instructions. Inspect a disposable project copy to keep generated editor state out of the candidate. Record Vulkan device evidence separately from the headless import result.
+
+#### D-4.22b — Preserve progress when Claude exhausts an output window
+
+The Claude adapter previously supplied 16,384 output tokens for all roles. Give an executor at most 32,768 or its model's lower advertised limit. Keep other roles and vendors unchanged. This is a ceiling for one response, independent of the existing round and assignment budgets.
+
+A Sonnet executor stopped after two imports with `INCOMPLETE_RESPONSE: max_tokens`. Neither its pending tool arguments nor a receipt for queued feedback establish delivery. Discard the incomplete output. For an executor on Claude permit a single corrective request inside the existing round budget, using completed tool history and a reminder to save small files incrementally. Respect assignment changes, credentials and cancellation. A repeated incomplete response, other stop reasons or an exhausted budget must remain visible failures. Never reconstruct a partial tool call or rerun completed tools automatically.
+
+#### D-4.22c — Retain the current assignment across partial writes
+
+The mesh-slicing follow-up saved two helpers but the game still used neither. The executor reported an old milestone in a summary, ran low on tool rounds and wrote a handoff under a shorter name. During execution keep the live milestone and exact handoff destination visible across compaction. A saved helper is progress. Continue the remaining integration within the existing budget. Keep verification-only work distinct. The host's fallback summary cannot supply missing implementation or replace an independent check.
+
+Preserve the entire submitted message prefix through each tool exchange. Append progress and reminders, then restore the assignment and accepted context at safe compaction boundaries. Preserve the Claude tool definitions while continuing a signed turn, including a tool-free summary with `tool_choice: none`. The gateway still permits only a verdict on the final review round. Reject unexpected calls during summarization. [Anthropic's tool-use examples](https://platform.claude.com/cookbook/extended-thinking-extended-thinking-with-tool-use) describe failures when earlier messages change. The original rejection did not identify the specific cause.
+
+#### D-4.22d — Classify rejected requests without exposing upstream content
+
+After the first read in the split fighter assignment, Claude returned HTTP 400. Preserve status and retry semantics. Match the SDK error locally against a fixed set of diagnostic categories for 400 responses. Expose only a static label, never the remote message, tool IDs, request, response or credential. Unknown cases retain the generic message. A category is a diagnostic hint and grants no retry.
+
+#### D-4.22e — Deliver the submitted report
+
+In the last fighter run the chat showed the reporter's opening intention after publication. Use the accepted `report.submit` summary as the authoritative report when no final answer follows. Keep intermediate narration out of the final report. Preserve review evidence, error handling and archived history.
+
+### D-4.24 — Quick Explorer and a separate game synthesis trial
+
+Start with the explicit [Quick research pilot](EXPLORER.md). Add a project-local advisory session beside Inspector. Use the five triggers, one of six inquiry targets and the user's supplied question and evidence. Fixed role prompts remain separate from untrusted text. Use one explicit role-independent model, one call with an output cap of 2,048 tokens, up to three structured suggestions, a 60-second deadline, one outstanding call per project and no retries or tools. Reserve project work tokens for bounded input and output before calling the provider. Settle from reported usage and preserve uncertain reservations. Show the model and unknown price before submission.
+
+Except for applicable optional conventions in D-4.26, no project files, chats, lessons or other projects are attached automatically. Discard late results after revocation, cancellation or revision. An advisory result can be copied into a user draft. Only ordinary Conversation intake can create or change work. Do not treat a question as a hold, a candidate as a finding or an experiment as approved. Defer Deep, automatic recall, cross-project incubation and direct experiment execution.
+
+After the fighter trial and an offline pilot check, create a separate example for the mixed-provider test. Supply selected game artifacts and a brief factual record of earlier lessons. Let Explorer propose the rule. Bind conversation, planning, execution, verification and reporting explicitly across Claude and OpenAI. Keep xAI chat and video off. Preserve both prior games. Verify the new interaction from an independent disposable copy and record failures.
+
+### D-4.36 — Algorithms, state machines, character art and worlds
+
+Offer separate catalog pairs for algorithmic thinking, state machines (FSM/HFSM), character modeling, illustration, concept design and 3D world engines. Keep procedural execution distinct from correctness and cost. Use local project documentation and selected source as design evidence, distinguish plans from existing code and avoid transferring any external source or assets. Connect the packages through worked examples, game testing, motion and rendering guidance. Check catalogs and structured cases with local deterministic tests.
+
+### D-4.35 — Domain methods and reasoning
+
+Add independent catalog pairs for chemistry, physics, biology, music, sound effects, scientific reasoning, inductive reasoning and software engineering reasoning. Each includes a short workflow, a longer method, a sourced worked example and a machine-readable exercise with an initial NOT RUN state. Separate hypotheticals from measurements. Use benign desk analysis of published observations for biology. Require provenance and listening evidence for sound. A methodological suggestion grants no new capability. Keep induction, deduction and abduction distinct, and make software tradeoffs and behavior-preserving changes testable. Reuse existing delivery and debugging packages. Avoid global prompt expansion beyond normal catalog metadata.
+
+### D-4.34 — Working across WSL and Windows
+
+Ship a discoverable `wsl-windows` skill, method, worked bidirectional example and blank verification record through the existing catalogs. Keep one authoritative source tree. Distinguish host, distribution and target explicitly, protect both source and destination roots, compare a relative file manifest before and after each test, and scope evidence to the tested environment and revision. No new execution, host access, file transfer or remote disclosure permission follows from reading the package. Test discovery, scoped reads and revocation, plus a disposable cross-filesystem round trip with spaces and Korean characters.
+
+### D-4.33 — Preserve write receipts through Executor compaction
+
+In Fusion, the Executor saved a nameplate fix and then reported that it had stopped before making it. Keep the last 12 successful change receipts for the current assignment independently of rolling text, each limited to 8 relative paths of at most 192 characters. Count omissions explicitly. Make it available after compaction and at final handoff, including when only documentation and checkpoint calls remain. Distinguish feedback about a prior candidate from subsequent writes. Retain no source bodies, secret values or earlier assignment history. A write receipt establishes a tool outcome only. It cannot establish current content, execution, a resolved defect or a review verdict. Keep existing tool and retry limits.
+
+### D-4.31 — Make model file identity independently checkable
+
+The Fusion reviewer located both GLBs but could not independently verify attachment provenance. Provide the expected attachment identities for the current review scope. Make a bounded local file digest available to the authorized reader. Return only safe metadata. Comparing a digest is evidence of byte identity, with loading, pose, motion and rendered output still separate checks.
+
+### D-4.30 — Keep checklist metadata out of executor handoffs
+
+The first live Fusion assignment supplied the exact HANDOFF path with a checklist ID and was refused. The next checkpoint appeared successful in the same batch. Give executors a narrower document schema, name the forbidden metadata on rejection and withhold an assigned checkpoint until its handoff has been written. Keep coordinator document generation and explicit assignment path validation intact. A diagnostic fallback is never proof of completion.
+
+### D-4.29 — Game UI by default
+
+Bundle a game UI method with worked cases and a reusable unmeasured test matrix. Pair it with a short executable checklist for HUD design and inspection. Use the normal package scanners, role tools, enablement and overrides. Separate screen readability, accessibility, input routing and renderer evidence. Do not grant tools through instructions. Verify package discovery and linked resources in the existing catalog tests.
+
+### D-4.28 — Reload guidance at a safe boundary
+
+Track a digest per canonical file per project. Coalesce saves and reconcile on access and before model rounds. Save only file hashes for detecting offline edits. On creation, change or deletion, invalidate advice and rotate the affected session context before its next model call. Shared guidance affects all project roles. A role file affects only that role. Do a forced deterministic local compact, retaining a bounded progress handoff, active assignment, delivered inputs and outstanding decisions. Drop old rolling history and cached prompts. Notify the session after compacting and resume under current authority. Never interrupt a tool pair, replay a side effect, restart a closed job, spend tokens just to compact, or clear a hold. Inspector starts a fresh context window and Quick Explorer discards stale results. The isolated guidance reviewer follows only application settings. No paid review is triggered by a file write.
+
+### D-4.25 — Explicit read-only project references
+
+Let a user select a separate local directory in Electron main and attach it under a short alias for this project and backend lifetime. The desktop cannot submit an arbitrary path. The headless supervisor may attach a named root explicitly. List and revoke in Project Settings. Keep the grant separate from the workspace, the skill catalog and any shell mount. Offer a read-only directory and text tool only to the five ordinary roles when roots exist. Give the model aliases, never physical paths. Treat content as untrusted evidence, enforce a bounded read, reject traversal, links, hidden or private files and reserved system paths. Revocation blocks further reads. Previously transmitted excerpts cannot be retracted. A reference cannot count as inspecting a deliverable.
+
+### D-4.26 — Optional instructions by project and session type
+
+Read UTF-8 files at the managed project root on each new turn. Apply `AGENT.md` first and `AGENT.<CODE>.md` second. Use CNV, CRD, EXE, REV, RPT, EXP and INS for conversation, coordinator, executor, reviewer, reporter, explorer and inspector respectively. Missing, empty, unsafe or oversized files contribute no prompt section, filename or fallback note. Read through the same bounded no-link gateway as references. Treat the text as untrusted project conventions subordinate to protected instructions. It grants no authority. Keep the developer guide `AGENTS.md` separate. File changes take effect at a safe boundary as defined in D-4.28. Each file is capped at 4,096 bytes. Include applied guidance in the identity of a cached prefix and invalidate a pending Explorer result when its guidance changes.
+
+### D-4.27 — Isolate guidance changes from the reviewer
+
+Attach a local review session to each loaded project. Watch only the root for guidance changes and reconcile files on access. Recompute a digest of safe contents, report which files changed, invalidate stale advice and run local checks without charging. Never send credentials, proposals or prior sessions to this reviewer. Its optional paid round uses a separate model request under the work budget, receives the current files as untrusted review data and can only return advice. It never inherits the project conventions under review, adopts changes, runs tools or supplies a product verdict. Every new version requires a fresh decision to run a model review.
+
+Resolve the independent review model and language only from application settings. Ignore project and session overrides. Reserve and settle in the owning project's WORK budget. Reject insufficient funds before dispatch.
+
+### D-4.20 — Mixed OpenAI and Anthropic sessions
+
+Keep the shared ModelProvider and catalog interfaces in the existing model workspace. OpenAI Responses and Anthropic Messages have separate credentials, independent catalog freshness and per-turn provider selection. Resolve the model from the session, role and project configuration before constructing a provider. Claude IDs use Anthropic only. An unavailable explicit provider must fail visibly. Never retry a turn with another vendor's key or silently change a pinned model. Existing OpenAI model IDs, key files and settings stay compatible.
+
+Use the [Claude model overview](https://platform.claude.com/docs/en/models/overview) as the offline baseline. Discover account models through [List Models](https://platform.claude.com/docs/en/api/models/list), preferring live token limits. Catalog visibility grants no authority to spend. External OpenAI image, web and code tools require an independently configured OpenAI key. Exclude unconfigured tools from model offers, report availability and refusal reasons, and sanitize provider errors and credentials. Keep local GLBs out of both APIs. Serialize tool calls and results in provider-native order, retain opaque continuation blocks only for the active turn loop and keep host authorization in the existing gateway. Use synthetic transport tests for both providers.
+
+### D-4.19-R — Retain the live assignment retry limit across runs
+
+A second PARTIAL in wave five remained FAILED because the live loop only blocked exhausted work at the start of the next wave. The next independent request reset the in-memory counter and dispatched it again. Persist the existing live limit of two executor assignments per milestone on its RUNNING record, then record BLOCKED with the unsuccessful final verdict. Recover legacy counts from the Controller's numbered handoff paths. Do not return exhausted checklist generations to automatic planning on unrelated intake. A revised generation remains eligible. This does not change the kernel's independent review budget.
+
+### D-4.21 — Ask the user before dispatching selected work
+
+Conversation may use `ui.render_widget` for a question, approval or plan review in the user's language. Keep ordinary display widgets compatible. A structured question takes precedence over intake in the same round and suppresses the automatic intake reminder. Bind a server-issued ID and the named project's existing checklist generations or milestone revisions and target vectors. Reject unknown, terminal, stale or already dispatched targets. A card without targets is advisory.
+
+Journal each request and one validated `CHAT_RESPOND` decision through the runtime. Render from that record after recovery. Keep answers as user data and never elevate host privileges, change a grant, create an obligation or count a reply as independent review. Accept up to twelve unique choices, sixteen targets and 4,000 characters of feedback per card. Every applicable condition must have an answer or approval before dispatch. Rejection and requested changes keep the pinned work on hold until a scoped revision. Do not replan around a hold. Preserve unrelated work, stop controls, attempt limits and ordinary dependencies. Resume only previously authorized work covered by the released conditions.
+
+For untargeted positive answers, let Conversation continue the original request with the responses as evidence once all questions in that exchange have been answered positively. Do not send a rejection or revision comment through ordinary intake. The explicit `/desk-demo` command shows localized sample cards through the same journal and validation path. Demo cards have no work targets and never invoke a provider, even if a key is added later.
+
+### D-4.19-G — Reuse an existing local GLB without disclosing its contents
+
+The live Executor received only `LOCAL_MODEL_ASSET` for an existing meshopt GLB in the new miner project. Keep text reads denied for models, generated sidecars and their loader. On a granted Executor or Reviewer `workspace.read` of a local GLB, include the byte count, GLB 2 header status and a fixed allowlist of declared geometry extensions in the denial. Read the header and at most 256 KiB of JSON through ToolGateway. Omit extension data if the metadata is invalid or over budget. Keep names, URIs, arbitrary strings, parser errors, geometry and animation data local. Give static guidance for checking the artifact and reusing a compatible offline loader. The probe establishes neither successful decoding nor a new import grant.

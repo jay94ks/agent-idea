@@ -35,6 +35,10 @@ export class HierarchicalBudgetAllocator {
     }
   }
 
+  hasReservation(id: string): boolean {
+    return this.reservations.has(id);
+  }
+
   reserve(req: ReserveBudgetRequest): ReserveBudgetResult {
     if (req.tokens <= 0 || !Number.isFinite(req.tokens)) {
       return { granted: false, reason: 'INVALID_TOKEN_AMOUNT' };

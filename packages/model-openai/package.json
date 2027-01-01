@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@agent-idea/contracts": "workspace:*",
+    "@anthropic-ai/sdk": "^1.25.0",
     "openai": "^4.87.3"
   }
 }

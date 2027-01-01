@@ -62,6 +62,12 @@ describe('M1C Workspace, Git Integration & Security (INV-04, INV-11)', () => {
     expect(canDiscloseTo(merged, 'coord-1', 'local').allowed).toBe(true);
 
     expect(redactSecrets('key is sk-1234567890abcdef')).toBe('key is [REDACTED_API_KEY]');
+    const secret = 'sk-ant-' + 'api03-example-unit-test';
+    expect(redactSecrets(secret)).toBe('[REDACTED_API_KEY]');
+    expect(redactSecrets('X-Api-Key: example_placeholder')).toBe('X-Api-Key: [REDACTED_API_KEY]');
+    expect(redactSecrets('ANTHROPIC_API_KEY="unit-test"')).toBe('ANTHROPIC_API_KEY="[REDACTED_API_KEY]"');
+    expect(JSON.parse(redactSecrets(JSON.stringify({ 'x-api-key': secret })))).toEqual({ 'x-api-key': '[REDACTED_API_KEY]' });
+    expect(redactSecrets('Bearer xY.__test/value+token==')).toBe('Bearer [REDACTED_TOKEN]');
   });
 
   it('ToolGateway: enforces RESTRICTED mode, path traversal blocking, and role write boundaries', () => {

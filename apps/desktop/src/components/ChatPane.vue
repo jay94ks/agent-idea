@@ -2,7 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from '../i18n';
 import { type ChatAttachment, type ChatItem, type InteractiveUiWidget, useRuntimeStore } from '../stores/runtime';
-import { extractInlineWidgets } from '../utils/interactive-widgets';
+import { extractInlineWidgets, isDecisionKind } from '../utils/interactive-widgets';
+import DecisionCard from './DecisionCard.vue';
 import InteractiveWidgetCard from './InteractiveWidgetCard.vue';
 import MarkdownContent from './MarkdownContent.vue';
 
@@ -56,11 +57,27 @@ function insertSlashCommand(cmd: string) {
 
 function getParsedMessage(m: ChatItem): { cleanText: string; widgets: InteractiveUiWidget[] } {
   const { cleanText, inlineWidgets } = extractInlineWidgets(m.text, m.id);
-  const widgets = [...inlineWidgets, ...(m.uiWidgets ?? [])];
+  const issued = (m.uiWidgets ?? []).filter(w => m.role === 'assistant' || !isDecisionKind(w.kind));
+  const widgets = [...inlineWidgets.filter(w => !issued.some(record => record.id === w.id)), ...issued];
   return {
-    cleanText,
+    // A recovered request may use the card title as its fallback chat text.
+    cleanText: issued.some(w => isDecisionKind(w.kind) && w.title === cleanText.trim()) ? '' : cleanText,
     widgets,
   };
+}
+
+const chatRows = computed(() => (store.currentProject?.messages ?? []).map(m => ({
+  m, parsed: m.role === 'user' ? undefined : getParsedMessage(m),
+})));
+const pendingCards = computed(() => (store.currentProject?.messages ?? [])
+  .flatMap(m => m.role === 'assistant' ? m.uiWidgets ?? [] : [])
+  .filter(w => isDecisionKind(w.kind) && !w.stale && !w.response));
+function showPending() {
+  const next = pendingCards.value[0];
+  if (!next) return;
+  const card = stream.value?.querySelector<HTMLElement>('[data-decision-id="' + CSS.escape(next.id) + '"]');
+  card?.scrollIntoView({ block: 'start' });
+  card?.focus({ preventScroll: true });
 }
 
 const loadingFiles = ref(false);
@@ -145,6 +162,8 @@ function onComposerKeydown(e: KeyboardEvent) {
           @click="store.openChecklistDetail(c.id)"
         >
           {{ c.subject }} · {{ c.state }} (g{{ c.generation }})
+          <span v-if="c.pendingDecisionIds?.length"> · {{ t('decision.pending') }}</span>
+          <span v-if="c.rejectedDecisionIds?.length"> · {{ t('decision.onHold') }}</span>
         </button>
         <button
           v-for="m in store.currentProject.milestones"
@@ -156,14 +175,20 @@ function onComposerKeydown(e: KeyboardEvent) {
           @click="store.openMilestoneDetail(m.id)"
         >
           {{ m.title || m.id }} · {{ m.state }}
+          <span v-if="m.pendingDecisionIds?.length"> · {{ t('decision.pending') }}</span>
+          <span v-if="m.rejectedDecisionIds?.length"> · {{ t('decision.onHold') }}</span>
         </button>
       </div>
     </section>
 
+    <button v-if="pendingCards.length" type="button" class="pending-decisions" @click="showPending">
+      <span aria-live="polite">{{ t('decision.count', { count: pendingCards.length }) }}</span>
+      <span>{{ t('decision.view') }} ↗</span>
+    </button>
     <section ref="stream" class="chat-stream" @scroll.passive="trackPosition">
       <div class="chat-column">
         <div
-          v-for="m in store.currentProject.messages"
+          v-for="{ m, parsed } in chatRows"
           :key="m.id"
           :class="['conv-row', m.role === 'user' ? 'conv-user' : 'conv-assistant']"
         >
@@ -215,16 +240,15 @@ function onComposerKeydown(e: KeyboardEvent) {
               </div>
 
               <MarkdownContent
-                v-if="getParsedMessage(m).cleanText"
-                :content="getParsedMessage(m).cleanText"
+                v-if="parsed?.cleanText"
+                :content="parsed.cleanText"
               />
 
-              <div v-if="getParsedMessage(m).widgets.length > 0" class="message-widgets">
-                <InteractiveWidgetCard
-                  v-for="w in getParsedMessage(m).widgets"
-                  :key="w.id"
-                  :widget="w"
-                />
+              <div v-if="parsed?.widgets.length" class="message-widgets">
+                <template v-for="w in parsed.widgets" :key="w.id">
+                  <DecisionCard v-if="isDecisionKind(w.kind)" :widget="w" />
+                  <InteractiveWidgetCard v-else :widget="w" />
+                </template>
               </div>
 
               <div v-if="m.artifactRefs && m.artifactRefs.length > 0" class="artifact-refs-bar">
@@ -298,7 +322,7 @@ function onComposerKeydown(e: KeyboardEvent) {
             <button
               type="button"
               class="btn-primary btn-sm"
-              :disabled="loadingFiles || store.currentProject.stopped || store.sendingChat"
+              :disabled="loadingFiles || store.currentProject.stopped || store.sendingChat || !!store.respondingToDecision"
               @click="submit()"
             >
               {{ store.sendingChat ? t('chat.thinking') : t('chat.sendBtn') }}
@@ -316,6 +340,9 @@ function onComposerKeydown(e: KeyboardEvent) {
 .checklist-toggle { background: none; border: none; font-weight: 600; font-size: 13px; cursor: pointer; padding: 0; color: var(--ink); }
 .checklist-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; max-height: 17vh; overflow-y: auto; }
 .checklist-chips button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.pending-decisions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 5px; padding: 8px 12px; color: var(--warn); border: 1px solid currentColor; border-radius: 9px;
+  background: var(--warn-soft); font-size: 13px; font-weight: 600; cursor: pointer; margin-bottom: 6px; }
 .chat-stream { flex: 1; overflow-y: auto; padding: 8px 4px 16px; }
 .chat-column { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 .conv-row { display: flex; flex-direction: column; }

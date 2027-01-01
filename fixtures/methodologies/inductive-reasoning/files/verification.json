@@ -1,0 +1,18 @@
+{
+  "domain": "inductive-reasoning",
+  "status": "NOT RUN",
+  "observed": null,
+  "widthPx": 160,
+  "training": [
+    92,
+    115,
+    140
+  ],
+  "heldOut": [
+    126,
+    174
+  ],
+  "counterexamples": [
+    174
+  ]
+}

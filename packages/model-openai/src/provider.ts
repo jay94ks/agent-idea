@@ -1,3 +1,17 @@
+import { createHash } from 'node:crypto';
+
+export function modelProviderId(modelId: string): 'openai' | 'anthropic' | 'xai' {
+  const id = modelId.trim();
+  if (/^grok(?:-|$)/i.test(id)) return 'xai';
+  return /^claude-/i.test(id) ? 'anthropic' : 'openai';
+}
+
+export function apiToolName(name: string): string {
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(name)) return name;
+  const suffix = createHash('sha256').update(name).digest('hex').slice(0, 12);
+  return name.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 51) + '_' + suffix;
+}
+
 export interface ToolDefinition {
   type: 'function';
   name: string;
@@ -43,6 +57,8 @@ export interface ModelTurnRequest {
   allowedTools?: string[];
   toolChoiceNone?: boolean;
   maxOutputTokens?: number;
+  /** A bounded advisory session can opt out of SDK-level retries. */
+  disableRetries?: boolean;
   store?: boolean;
   promptCacheKey?: string;
   reasoningEffort?: 'low' | 'medium' | 'high';
@@ -52,6 +68,7 @@ export interface ModelTurnRequest {
 export type ModelEvent =
   | { type: 'text_delta'; delta: string }
   | { type: 'text_done'; text: string }
+  | { type: 'tool_argument_activity' }
   | { type: 'tool_call_ready'; call: ToolCallItem }
   | { type: 'refusal'; reason: string }
   | { type: 'incomplete'; reason: string }
@@ -65,6 +82,6 @@ export type ModelEvent =
   | { type: 'error'; code: string; message: string; retryable: boolean };
 
 export interface ModelProvider {
-  readonly kind: 'openai' | 'scripted';
+  readonly kind: 'openai' | 'anthropic' | 'xai' | 'scripted';
   runTurn(request: ModelTurnRequest, signal: AbortSignal): AsyncIterable<ModelEvent>;
 }

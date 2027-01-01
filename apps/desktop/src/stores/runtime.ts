@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia';
 import { translate, type UiLocale } from '../i18n';
+import { isDecisionKind } from '../utils/interactive-widgets';
 import type {
   ActiveDetailTarget,
+  ApiProvider,
   AdvancedDeckTab,
   BuiltinFeatureEntry,
   CatalogModelEntry,
@@ -9,6 +11,7 @@ import type {
   ChatItem,
   ChatStepSummary,
   ChecklistInspectItem,
+  DecisionResponse,
   DeliverableAssetPreview,
   DeliverableDiscoveryResult,
   DeliverableVerificationResult,
@@ -17,6 +20,8 @@ import type {
   EmulatorCapabilitiesState,
   EmulatorConfigState,
   EmulatorProfileState,
+  ExplorerSession,
+  ExplorerState,
   InspectorChatMessage,
   InspectorEscalationRecord,
   InspectorHealthSnapshot,
@@ -42,6 +47,83 @@ import type {
 
 export * from '../types/runtime';
 
+export const providerLabels = { openai: 'OpenAI', anthropic: 'Anthropic', xai: 'xAI' } as const;
+
+export function modelProvider(id: string, entry?: CatalogModelEntry): ApiProvider {
+  if (entry?.provider) return entry.provider;
+  if (/^grok-/i.test(id) || entry?.ownedBy?.toLowerCase() === 'xai') return 'xai';
+  if (/^claude-/i.test(id) || entry?.ownedBy?.toLowerCase() === 'anthropic') return 'anthropic';
+  return 'openai';
+}
+
+interface ProviderStatus {
+  configured?: boolean;
+  providers?: Partial<Record<ApiProvider, boolean>>;
+  providerMode?: string;
+  model?: string;
+  roleModels?: Record<string, string>;
+  models?: CatalogModelEntry[];
+  fromLiveApi?: boolean;
+  storageKind?: 'safeStorage' | 'local-encrypted' | 'ephemeral';
+  catalogError?: string;
+}
+
+// Keep plaintext out of reactive state, devtools action arguments and UI control snapshots.
+export async function providerCommand(provider: ApiProvider, action: 'save' | 'clear' | 'test', apiKey?: string) {
+  const store = useRuntimeStore();
+  const send = getBridgeApi()?.sendCommand;
+  if (store.providerBusy) return;
+  const name = provider.toUpperCase();
+  const command = { save: `SET_${name}_API_KEY`, clear: `CLEAR_${name}_API_KEY`, test: `TEST_${name}_CONNECTION` };
+  store.providerBusy = provider;
+  store.providerFeedback[provider] = '';
+  try {
+    if (!send) throw new Error('IPC_REQUIRED');
+    const result = await send({
+      id: `provider-${provider}-${Date.now()}`,
+      type: command[action],
+      ...(action === 'save' ? { apiKey: apiKey?.trim() } : {}),
+    });
+    if (!result.ok) throw new Error('PROVIDER_COMMAND_FAILED');
+    const data = (result.data ?? {}) as ProviderStatus;
+    if (action !== 'test') store.applyProviderStatus(data);
+    if (action === 'save' && data.storageKind) store.storageKind = data.storageKind;
+    store.providerFeedback[provider] = action === 'test' ? 'connected' : action === 'clear' ? 'cleared' :
+      data.catalogError ? 'savedFallback' : data.storageKind === 'local-encrypted' ? 'savedLocal' : 'savedKey';
+    if (!data.models) await store.refreshModelCatalog(false);
+  } catch {
+    // Backend errors may include request details. Only display local, fixed labels.
+    store.providerFeedback[provider] = send ? 'providerError' : 'ipcRequired';
+  } finally {
+    store.providerBusy = null;
+  }
+}
+
+interface CapabilityEntry {
+  id: string;
+  kind: string;
+  name: string;
+  description: string;
+  availability: string;
+  effects: string;
+  revision: string;
+}
+
+interface SandboxCapabilities {
+  platform: string;
+  backend: string;
+  networkIsolationSupported: boolean;
+  filesystemIsolationSupported: boolean;
+  resourceLimitsSupported: boolean;
+  backends?: Array<{
+    id: string;
+    label: string;
+    available: boolean;
+    isolationLevel: string;
+    notes: string;
+  }>;
+}
+
 type BridgeCommand = (req: { id: string; type: string; [k: string]: unknown }) => Promise<{
   ok: boolean;
   data?: unknown;
@@ -58,6 +140,7 @@ function dedupeChatMessages(messages: ChatItem[]): ChatItem[] {
     const isNearDuplicate =
       prev &&
       !prev.attachments?.length && !msg.attachments?.length &&
+      !prev.uiWidgets?.some(w => isDecisionKind(w.kind)) && !msg.uiWidgets?.some(w => isDecisionKind(w.kind)) &&
       prev.role === msg.role &&
       prev.text.trim() === (msg.text ?? '').trim() &&
       Math.abs((msg.timestamp ?? 0) - (prev.timestamp ?? 0)) < 15_000;
@@ -99,6 +182,71 @@ function getBridgeApi():
   ).agentIdeaBridge;
 }
 
+export interface ProjectContext {
+  references: Array<{ alias: string; path: string }>;
+  review: {
+    fingerprint: string;
+    files: string[];
+    changed: string[];
+    findings: string[];
+    timestamp: number;
+    modelId?: string;
+    advice?: string;
+  };
+}
+
+export type ProjectContextCommand =
+  | { type: 'PROJECT_CONTEXT_GET' }
+  | { type: 'REFERENCE_PICK' | 'REFERENCE_REMOVE'; alias: string }
+  | { type: 'GUIDANCE_REVIEW'; fingerprint: string };
+
+const contextErrors = [
+  'REFERENCE_CANCELLED', 'REFERENCE_DENIED', 'GUIDANCE_STALE', 'GUIDANCE_UNAVAILABLE',
+  'GUIDANCE_BUDGET', 'GUIDANCE_BUSY', 'GUIDANCE_FAILED', 'PROJECT_CONTEXT_FAILED',
+] as const;
+type ContextError = typeof contextErrors[number];
+
+export async function projectContextCommand(projectId: string, command: ProjectContextCommand)
+  : Promise<{ ok: true; data: ProjectContext } | { ok: false; error: ContextError }> {
+  try {
+    const reply = await getBridgeApi()?.sendCommand({ id: crypto.randomUUID(), projectId, ...command });
+    const data = reply?.data as ProjectContext | undefined;
+    if (reply?.ok && data && Array.isArray(data.references) && typeof data.review?.fingerprint === 'string' &&
+        Array.isArray(data.review.files) && Array.isArray(data.review.changed) && Array.isArray(data.review.findings)) {
+      return { ok: true, data };
+    }
+    const error = contextErrors.find(code => code === reply?.error);
+    if (error) return { ok: false, error };
+  } catch {
+    // Keep transport errors, local paths and provider internals out of notices.
+  }
+  return { ok: false, error: 'PROJECT_CONTEXT_FAILED' };
+}
+
+type ExplorerCommand =
+  | { type: 'EXPLORER_GET_STATE' }
+  | { type: 'EXPLORER_CANCEL'; requestId: string }
+  | { type: 'EXPLORER_RUN'; input: Pick<ExplorerSession, 'trigger' | 'focus' | 'modelId'> & {
+      question: string; evidence: string; language: UiLocale;
+    } };
+
+export async function explorerCommand(projectId: string, command: ExplorerCommand, id = crypto.randomUUID())
+  : Promise<{ data?: ExplorerState; error?: string }> {
+  try {
+    const reply = await getBridgeApi()?.sendCommand({ id, projectId, ...command });
+    if (reply?.ok && typeof (reply.data as ExplorerState | undefined)?.running === 'boolean') {
+      return { data: reply.data as ExplorerState };
+    }
+    const error = reply?.error ?? '';
+    if (/^(EXPLORER_(BUSY|STALE|CANCELLED|TIMEOUT|BUDGET|UNAVAILABLE|FAILED|DUPLICATE|OUTPUT_LIMIT|PROVIDER_ERROR)|INVALID_EXPLORER_(INPUT|RESULT))$/.test(error)) {
+      return { error };
+    }
+  } catch {
+    // A transport error can contain provider details. Display only fixed local messages.
+  }
+  return { error: 'EXPLORER_FAILED' };
+}
+
 function createProjectState(
   projectId: string,
   name: string,
@@ -108,6 +256,7 @@ function createProjectState(
   return {
     projectId,
     name,
+    explorer: { trigger: '', focus: '', question: '', evidence: '', modelId: '', updates: 0 },
     folderPath,
     sourceKind,
     executionMode: 'RESTRICTED',
@@ -115,6 +264,7 @@ function createProjectState(
     stopped: false,
     safetyEpoch: 1,
     messages: [],
+    decisionDrafts: {},
     checklists: [],
     milestones: [],
     sessions: [],
@@ -149,7 +299,10 @@ export const useRuntimeStore = defineStore('runtime', {
     projects: {} as Record<string, ProjectUiState>,
     providerMode: 'ScriptedTestProvider (Deterministic)' as string,
     apiKeyConfigured: false,
-    storageKind: 'ephemeral' as 'safeStorage' | 'ephemeral',
+    providers: { openai: false, anthropic: false, xai: false },
+    providerFeedback: { openai: '', anthropic: '', xai: '' } as Record<ApiProvider, string>,
+    providerBusy: null as ApiProvider | null,
+    storageKind: 'ephemeral' as 'safeStorage' | 'local-encrypted' | 'ephemeral',
     selectedModel: 'gpt-6.2-sol',
     appSessionCompactThresholdTokens: 64_000,
     appExecutionMode: 'RESTRICTED' as 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION',
@@ -193,6 +346,7 @@ export const useRuntimeStore = defineStore('runtime', {
     verifyingDeliverable: false,
     pipelineRunning: false,
     lastPushSeq: 0,
+    projectContextSeq: 0,
     lastLiveUpdateAt: 0,
     livePushConnected: false,
     lastPushReason: '',
@@ -279,7 +433,7 @@ export const useRuntimeStore = defineStore('runtime', {
     builtinFeatures: [] as BuiltinFeatureEntry[],
     skillsCatalog: [] as SkillCatalogEntry[],
     methodologiesCatalog: [] as MethodologyCatalogEntry[],
-    connectionMessage: '' as string,
+    catalogFallback: false,
     projectError: '' as string,
     selectedObserverSessionId: null as string | null,
     inspectorOpen: true,
@@ -295,31 +449,11 @@ export const useRuntimeStore = defineStore('runtime', {
     trustedHostConfirmVisible: false,
     globalSettingsVisible: false,
     projectSettingsVisible: false,
-    capabilitiesList: [] as Array<{
-      id: string;
-      kind: string;
-      name: string;
-      description: string;
-      availability: string;
-      effects: string;
-      revision: string;
-    }>,
-    sandboxCapabilities: null as {
-      platform: string;
-      backend: string;
-      networkIsolationSupported: boolean;
-      filesystemIsolationSupported: boolean;
-      resourceLimitsSupported: boolean;
-      backends?: Array<{
-        id: string;
-        label: string;
-        available: boolean;
-        isolationLevel: string;
-        notes: string;
-      }>;
-    } | null,
+    capabilitiesList: [] as CapabilityEntry[],
+    sandboxCapabilities: null as SandboxCapabilities | null,
     replyToReportId: null as string | null,
     sendingChat: false,
+    respondingToDecision: null as string | null,
     syncNotice: '' as string,
     inspectorSession: {
       messages: [] as InspectorChatMessage[],
@@ -330,7 +464,6 @@ export const useRuntimeStore = defineStore('runtime', {
       forwarding: false,
       draft: '',
       focusContext: '',
-      modelId: 'gpt-6.3-astra',
     },
   }),
 
@@ -390,7 +523,7 @@ export const useRuntimeStore = defineStore('runtime', {
           executionMode?: 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION';
           sandboxBackend?: string;
           sandboxConfig?: Partial<SandboxConfigState>;
-          sandboxCapabilities?: typeof this.sandboxCapabilities;
+          sandboxCapabilities?: SandboxCapabilities | null;
           emulatorConfig?: EmulatorConfigState;
           emulatorCapabilities?: EmulatorCapabilitiesState;
           darkMode?: boolean;
@@ -458,10 +591,7 @@ export const useRuntimeStore = defineStore('runtime', {
 
       const statusRes = await send({ id: `st-${Date.now()}`, type: 'GET_PROVIDER_STATUS' });
       if (statusRes.ok && statusRes.data) {
-        const d = statusRes.data as { configured?: boolean; providerMode?: string; model?: string };
-        this.apiKeyConfigured = Boolean(d.configured);
-        if (d.providerMode) this.providerMode = d.providerMode;
-        if (d.model) this.selectedModel = d.model;
+        this.applyProviderStatus(statusRes.data as ProviderStatus);
       }
 
       await this.refreshModelCatalog(false);
@@ -626,6 +756,8 @@ export const useRuntimeStore = defineStore('runtime', {
           if (d.effectiveSettings?.effective?.executionMode) {
             proj.executionMode = d.effectiveSettings.effective.executionMode;
           }
+          // Restoring an Explorer tab can race the initial project runtime load.
+          proj.explorer.updates++;
         }
       }
       await this.refreshProjectInspector(projectId);
@@ -713,20 +845,45 @@ export const useRuntimeStore = defineStore('runtime', {
         reason?: string;
         snapshot?: Record<string, unknown>;
       } | null;
-      if (!ev || ev.kind !== 'RUNTIME_EVENT' || typeof ev.seq !== 'number' || !ev.projectId || !ev.snapshot) {
+      if (!ev || ev.kind !== 'RUNTIME_EVENT' || typeof ev.seq !== 'number' || !ev.projectId ||
+          (!ev.snapshot && ev.reason !== 'PROJECT_CONTEXT_UPDATED')) {
         return;
       }
       if (ev.seq <= this.lastPushSeq) return;
       this.lastPushSeq = ev.seq;
       this.lastPushReason = String(ev.reason ?? '');
+      if (ev.reason === 'PROJECT_CONTEXT_UPDATED' && ev.projectId === this.activeProjectId) {
+        this.projectContextSeq = ev.seq;
+        // A changed shared or Explorer instruction can invalidate a pending suggestion.
+        const project = this.projects[ev.projectId];
+        if (project) project.explorer.updates++;
+      }
+      if (!ev.snapshot) return;
+      if (ev.reason === 'TOOL_ARGUMENT_ACTIVITY') {
+        // A sampled observation carries no project snapshot or document changes.
+        const { sessionId, toolInputAt } = ev.snapshot;
+        const project = this.projects[ev.projectId];
+        if (!project) return;
+        const session = project.sessions.find(s => s.sessionId === sessionId);
+        if (!session || session.archived) return;
+        if (toolInputAt === null) delete session.toolInputAt;
+        else if (!project.stopped && typeof toolInputAt === 'number' && Number.isFinite(toolInputAt)) {
+          session.toolInputAt = toolInputAt;
+        }
+        return;
+      }
       this.applyProjectSnapshot(ev.projectId, ev.snapshot);
+      if (ev.reason === 'EXPLORER_UPDATED' && this.projects[ev.projectId]) {
+        this.projects[ev.projectId]!.explorer.updates++;
+      }
       if (ev.projectId === this.activeProjectId && Date.now() - this._lastDocRefreshAt > 2000) {
         this._lastDocRefreshAt = Date.now();
         void this.refreshProjectDocuments(ev.projectId);
       }
     },
 
-    async refreshProjectInspector(projectId = this.activeProjectId) {
+    async refreshProjectInspector(projectId?: string | null) {
+      if (projectId === undefined) projectId = this.activeProjectId;
       if (!projectId || !this.projects[projectId]) return;
       const send = getBridgeApi()?.sendCommand;
       if (!send) return;
@@ -753,17 +910,46 @@ export const useRuntimeStore = defineStore('runtime', {
       });
       if (res.ok && res.data) {
         const d = res.data as {
-          capabilities?: typeof this.capabilitiesList;
-          sandboxCapabilities?: typeof this.sandboxCapabilities;
+          capabilities?: CapabilityEntry[];
+          sandboxCapabilities?: SandboxCapabilities | null;
         };
         if (d.capabilities) this.capabilitiesList = d.capabilities;
         if (d.sandboxCapabilities) this.sandboxCapabilities = d.sandboxCapabilities;
       }
     },
 
+    async respondToDecision(widgetId: string, response: DecisionResponse) {
+      const project = this.currentProject;
+      const send = getBridgeApi()?.sendCommand;
+      if (!project || project.stopped || this.sendingChat || this.respondingToDecision || !send) return false;
+      const pending = project.messages.some(message => message.role === 'assistant' &&
+        message.uiWidgets?.some(w => w.id === widgetId && isDecisionKind(w.kind) && !w.stale && !w.response));
+      if (!pending) return false;
+      this.respondingToDecision = widgetId;
+      try {
+        const result = await send({
+          id: crypto.randomUUID(), type: 'CHAT_RESPOND', projectId: project.projectId, widgetId, response,
+        });
+        const data = result.data as { messages?: ChatItem[]; pipelineRunning?: boolean } | undefined;
+        if (!result.ok || !Array.isArray(data?.messages)) {
+          await this.refreshProjectInspector(project.projectId);
+          return false;
+        }
+        project.messages = dedupeChatMessages(data.messages);
+        delete project.decisionDrafts[widgetId];
+        if (data.pipelineRunning) this.schedulePipelinePoll(project.projectId);
+        await this.refreshProjectInspector(project.projectId);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        this.respondingToDecision = null;
+      }
+    },
+
     async sendPrompt(text: string, attachments: ChatAttachment[] = []) {
       const proj = this.currentProject;
-      if (!proj || this.sendingChat || proj.stopped || (!text.trim() && attachments.length === 0)) return false;
+      if (!proj || this.sendingChat || this.respondingToDecision || proj.stopped || (!text.trim() && attachments.length === 0)) return false;
       const send = getBridgeApi()?.sendCommand;
       if (!send) return false;
       const replyRef = this.replyToReportId ?? undefined;
@@ -891,12 +1077,13 @@ export const useRuntimeStore = defineStore('runtime', {
       }
     },
 
-    async refreshInspectorSession(projectId = this.activeProjectId) {
+    async refreshInspectorSession(projectId?: string | null) {
+      if (projectId === undefined) projectId = this.activeProjectId;
       if (!projectId) return;
       const send = getBridgeApi()?.sendCommand;
       if (!send) return;
       const res = await send({ id: `iget-${Date.now()}`, type: 'INSPECTOR_GET_STATE', projectId });
-      if (res.ok && res.data) {
+      if (res.ok && res.data && projectId === this.activeProjectId) {
         const d = res.data as {
           messages?: InspectorChatMessage[];
           escalations?: InspectorEscalationRecord[];
@@ -905,10 +1092,7 @@ export const useRuntimeStore = defineStore('runtime', {
         };
         this.inspectorSession.messages = d.messages ?? [];
         this.inspectorSession.escalations = d.escalations ?? [];
-        if (d.meta) {
-          this.inspectorSession.meta = d.meta;
-          if (d.meta.modelId) this.inspectorSession.modelId = d.meta.modelId;
-        }
+        if (d.meta) this.inspectorSession.meta = d.meta;
         if (d.health) this.inspectorSession.health = d.health;
       }
     },
@@ -927,7 +1111,7 @@ export const useRuntimeStore = defineStore('runtime', {
           type: 'INSPECTOR_CHAT_SEND',
           projectId: proj.projectId,
           text: clean,
-          modelId: modelId ?? this.inspectorSession.modelId,
+          modelId: modelId ?? (proj.inspectorModelId || undefined),
           focusContext: this.inspectorSession.focusContext || undefined,
         });
         if (res.ok && res.data) {
@@ -1020,7 +1204,8 @@ export const useRuntimeStore = defineStore('runtime', {
       }, 2500);
     },
 
-    async refreshProjectDocuments(projectId = this.activeProjectId) {
+    async refreshProjectDocuments(projectId?: string | null) {
+      if (projectId === undefined) projectId = this.activeProjectId;
       if (!projectId) return;
       const send = getBridgeApi()?.sendCommand;
       if (!send) return;
@@ -1182,7 +1367,8 @@ export const useRuntimeStore = defineStore('runtime', {
       }
     },
 
-    async refreshDeliverables(projectId = this.activeProjectId) {
+    async refreshDeliverables(projectId?: string | null) {
+      if (projectId === undefined) projectId = this.activeProjectId;
       if (!projectId) return null;
       const send = getBridgeApi()?.sendCommand;
       if (!send) return null;
@@ -1421,6 +1607,7 @@ export const useRuntimeStore = defineStore('runtime', {
           kind === 'pipeline' ||
           kind === 'memory' ||
           kind === 'inspector' ||
+          kind === 'explorer' ||
           kind === 'observer' ||
           kind === 'capabilities' ||
           kind === 'preview'
@@ -1440,6 +1627,7 @@ export const useRuntimeStore = defineStore('runtime', {
           kind === 'pipeline' ||
           kind === 'memory' ||
           kind === 'inspector' ||
+          kind === 'explorer' ||
           kind === 'observer' ||
           kind === 'capabilities' ||
           kind === 'preview'
@@ -1695,7 +1883,7 @@ export const useRuntimeStore = defineStore('runtime', {
       if (res.ok && res.data) {
         const d = res.data as {
           session?: SessionTimelineEntry;
-          memorySummary?: typeof this.memorySummary;
+          memorySummary?: MemorySummaryState;
         };
         if (d.session) {
           const idx = proj.sessions.findIndex((s) => s.sessionId === sessionId);
@@ -1909,20 +2097,19 @@ export const useRuntimeStore = defineStore('runtime', {
     },
 
     async setAppFeatureEnabled(featureId: string, enabled: boolean) {
-      this.appEnabledFeatures[featureId] = enabled;
       const send = getBridgeApi()?.sendCommand;
-      if (send) {
-        const res = await send({
-          id: `app-feat-${Date.now()}`,
-          type: 'SET_APP_SETTINGS',
-          enabledFeatures: { [featureId]: enabled },
-        });
-        if (res.ok && res.data) {
-          const d = res.data as { builtinFeatures?: BuiltinFeatureEntry[] };
-          if (d.builtinFeatures) this.builtinFeatures = d.builtinFeatures;
-        }
-        await this.refreshCapabilities();
-      }
+      if (!send) return false;
+      const res = await send({
+        id: `app-feat-${Date.now()}`,
+        type: 'SET_APP_SETTINGS',
+        enabledFeatures: { [featureId]: enabled },
+      });
+      if (!res.ok) return false;
+      this.appEnabledFeatures[featureId] = enabled;
+      const d = res.data as { builtinFeatures?: BuiltinFeatureEntry[] } | undefined;
+      if (d?.builtinFeatures) this.builtinFeatures = d.builtinFeatures;
+      await this.refreshCapabilities();
+      return true;
     },
 
     async refreshSkills() {
@@ -2230,23 +2417,23 @@ export const useRuntimeStore = defineStore('runtime', {
 
     async setProjectFeatureOverride(featureId: string, enabled: boolean | null) {
       const proj = this.currentProject;
-      if (!proj) return;
+      const send = getBridgeApi()?.sendCommand;
+      if (!proj || !send) return false;
+      const res = await send({
+        id: `proj-feat-${Date.now()}`,
+        type: 'SET_PROJECT_SETTINGS',
+        projectId: proj.projectId,
+        enabledFeatures: { [featureId]: enabled },
+      });
+      if (!res.ok) return false;
       proj.settingsOverride.enabledFeatures = proj.settingsOverride.enabledFeatures ?? {};
       if (enabled === null) {
         delete proj.settingsOverride.enabledFeatures[featureId];
       } else {
         proj.settingsOverride.enabledFeatures[featureId] = enabled;
       }
-      const send = getBridgeApi()?.sendCommand;
-      if (send) {
-        await send({
-          id: `proj-feat-${Date.now()}`,
-          type: 'SET_PROJECT_SETTINGS',
-          projectId: proj.projectId,
-          enabledFeatures: { [featureId]: enabled },
-        });
-        await this.refreshCapabilities();
-      }
+      await this.refreshCapabilities();
+      return true;
     },
 
     async setProjectRoleModelOverride(role: string, modelId: string | null) {
@@ -2280,68 +2467,23 @@ export const useRuntimeStore = defineStore('runtime', {
       }
     },
 
-    async saveOpenAiKey(apiKey: string, model: string) {
-      const trimmed = apiKey.trim();
-      if (!trimmed) return;
-      this.selectedModel = model;
-      const send = getBridgeApi()?.sendCommand;
-      if (send) {
-        const res = await send({
-          id: `key-${Date.now()}`,
-          type: 'SET_OPENAI_API_KEY',
-          apiKey: trimmed,
-          model,
-        });
-        if (res.ok && res.data) {
-          const d = res.data as {
-            configured?: boolean;
-            providerMode?: string;
-            storageKind?: 'safeStorage' | 'ephemeral';
-            models?: CatalogModelEntry[];
-            fromLiveApi?: boolean;
-            catalogError?: string;
-          };
-          this.apiKeyConfigured = Boolean(d.configured);
-          this.providerMode = d.providerMode ?? 'OpenAIResponsesProvider (Live)';
-          this.storageKind = d.storageKind ?? 'ephemeral';
-          if (d.models) this.modelCatalog = d.models;
-          this.catalogFromLiveApi = Boolean(d.fromLiveApi);
-          this.connectionMessage = d.fromLiveApi
-            ? `Saved (${this.storageKind}) · Loaded ${this.modelCatalog.length} models from OpenAI API`
-            : `Saved (${this.storageKind})${d.catalogError ? ` · Catalog error: ${d.catalogError}` : ''}`;
-        } else {
-          this.connectionMessage = res.error ?? 'Failed to save key';
+    applyProviderStatus(status: ProviderStatus) {
+      this.providers = {
+        openai: Boolean(status.providers ? status.providers.openai : status.configured),
+        anthropic: Boolean(status.providers?.anthropic),
+        xai: Boolean(status.providers?.xai),
+      };
+      this.apiKeyConfigured = Object.values(this.providers).some(Boolean);
+      if (status.providerMode) this.providerMode = status.providerMode;
+      if (status.model) this.selectedModel = status.model;
+      if (status.roleModels) {
+        for (const role of Object.keys(this.roleModels)) {
+          this.roleModels[role] = status.roleModels[role] ?? '';
         }
-      } else {
-        this.apiKeyConfigured = true;
-        this.providerMode = 'OpenAIResponsesProvider (Live)';
-        this.connectionMessage = 'Configured in session (no Electron safeStorage in browser preview)';
       }
-    },
-
-    async clearOpenAiKey() {
-      const send = getBridgeApi()?.sendCommand;
-      if (send) {
-        await send({ id: `clr-${Date.now()}`, type: 'CLEAR_OPENAI_API_KEY' });
-      }
-      this.apiKeyConfigured = false;
-      this.providerMode = 'ScriptedTestProvider (Deterministic)';
-      this.connectionMessage = 'Cleared; reverted to ScriptedTestProvider';
-    },
-
-    async testOpenAiConnection() {
-      const send = getBridgeApi()?.sendCommand;
-      if (!send) {
-        this.connectionMessage = 'Connection test requires Electron + backend IPC';
-        return;
-      }
-      this.connectionMessage = 'Testing connection...';
-      const res = await send({
-        id: `test-${Date.now()}`,
-        type: 'TEST_OPENAI_CONNECTION',
-        model: this.selectedModel,
-      });
-      this.connectionMessage = res.ok ? 'Connected to OpenAI API' : res.error ?? 'Connection failed';
+      if (status.models) this.modelCatalog = status.models;
+      this.catalogFromLiveApi = status.fromLiveApi ?? this.modelCatalog.some(m => m.source !== 'deterministic-fallback');
+      this.catalogFallback = Boolean(status.catalogError);
     },
 
     async refreshModelCatalog(refresh = true) {
@@ -2356,7 +2498,7 @@ export const useRuntimeStore = defineStore('runtime', {
         const d = res.data as { models?: CatalogModelEntry[]; fromLiveApi?: boolean; error?: string };
         if (d.models) this.modelCatalog = d.models;
         this.catalogFromLiveApi = Boolean(d.fromLiveApi);
-        if (d.error) this.connectionMessage = `Catalog fallback (${d.error})`;
+        this.catalogFallback = Boolean(d.error);
       }
     },
 
@@ -2469,6 +2611,7 @@ export const useRuntimeStore = defineStore('runtime', {
           sessionId,
           role,
           state: 'RUNNABLE',
+          archived: false,
           modelId,
           modelSource,
           modelRationale,

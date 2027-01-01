@@ -152,6 +152,9 @@ const visibleMilestones = computed(() => {
         </div>
         <div class="inspect-detail">
           <div>epoch <code>#{{ s.contextEpoch ?? 1 }}</code> · compact <code>{{ s.compactionCount ?? 0 }}</code></div>
+          <div v-if="s.toolInputAt && !store.currentProject?.stopped" class="tool-input-activity">
+            {{ t('inspector.toolInput', { time: new Date(s.toolInputAt).toLocaleTimeString(store.locale) }) }}
+          </div>
           <div
             v-if="s.events.length > 0"
             class="last-ev-line"
@@ -187,6 +190,8 @@ const visibleMilestones = computed(() => {
             <button class="btn-xs" :title="t('detail.openDetailTooltip')" @click.stop="store.openChecklistDetail(c.id)">↗</button>
           </div>
         </div>
+        <span v-if="c.pendingDecisionIds?.length" class="pill pill-warn">{{ t('decision.pending') }} · {{ c.pendingDecisionIds.length }}</span>
+        <span v-if="c.rejectedDecisionIds?.length" class="pill pill-danger">{{ t('decision.onHold') }} · {{ c.rejectedDecisionIds.length }}</span>
         <div v-if="expandedChecklists[c.id]" class="inspect-detail">
           <div>id: <code>{{ c.id }}</code> · gen: <code>{{ c.generation }}</code></div>
           <div v-if="c.reasonId">reason: <code>{{ c.reasonId }}</code></div>
@@ -222,6 +227,8 @@ const visibleMilestones = computed(() => {
           <span class="card-title-clamp">{{ m.title || m.id }} <span class="rev-tag">(r{{ m.revision }})</span></span>
           <span :class="['pill', pillClass(m.state)]">{{ m.state }}</span>
         </div>
+        <span v-if="m.pendingDecisionIds?.length" class="pill pill-warn">{{ t('decision.pending') }} · {{ m.pendingDecisionIds.length }}</span>
+        <span v-if="m.rejectedDecisionIds?.length" class="pill pill-danger">{{ t('decision.onHold') }} · {{ m.rejectedDecisionIds.length }}</span>
         <div class="inspect-detail">
           <div>deps: {{ m.dependencyIds.length > 0 ? m.dependencyIds.join(', ') : 'none' }}</div>
           <div v-if="m.assignedModel">model: <code>{{ m.assignedModel }}</code></div>
@@ -371,6 +378,7 @@ const visibleMilestones = computed(() => {
   gap: 3px;
 }
 .doc-row-btn { margin-top: 4px; }
+.tool-input-activity { color: var(--ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .last-ev-line {
   color: var(--ink);
   white-space: nowrap;

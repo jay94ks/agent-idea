@@ -5,6 +5,7 @@ import AdvancedWorkspaceView from './components/AdvancedWorkspaceView.vue';
 import CapabilitiesPane from './components/CapabilitiesPane.vue';
 import ChatPane from './components/ChatPane.vue';
 import DeliverablePreviewPane from './components/DeliverablePreviewPane.vue';
+import ExplorerPane from './components/ExplorerPane.vue';
 import InspectorDrawer from './components/InspectorDrawer.vue';
 import InspectorSessionPane from './components/InspectorSessionPane.vue';
 import ItemDetailPane from './components/ItemDetailPane.vue';
@@ -61,6 +62,8 @@ function formatTabTitle(tab: MdiTab): string {
       return t('tabs.settings');
     case 'inspector':
       return t('tabs.inspector');
+    case 'explorer':
+      return t('tabs.explorer');
     default:
       return tab.title;
   }
@@ -177,6 +180,8 @@ function onTabDropOnGroup(toGroupId: string) {
                 <CapabilitiesPane v-else-if="getActiveTab(group)?.kind === 'capabilities'" />
                 <DeliverablePreviewPane v-else-if="getActiveTab(group)?.kind === 'preview'" />
                 <InspectorSessionPane v-else-if="getActiveTab(group)?.kind === 'inspector'" />
+                <ExplorerPane v-else-if="getActiveTab(group)?.kind === 'explorer'"
+                  :key="store.currentProject.projectId" :project="store.currentProject" />
                 <SettingsPane v-else-if="getActiveTab(group)?.kind === 'settings'" scope="project" />
               </div>
             </div>

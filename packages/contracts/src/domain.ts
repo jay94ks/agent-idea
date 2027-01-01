@@ -60,6 +60,32 @@ export const EffectStateSchema = z.enum([
 ]);
 export type EffectState = z.infer<typeof EffectStateSchema>;
 
+export const DeskResponseSchema = z.object({
+  decision: z.enum(['answer', 'approve', 'reject', 'revise']),
+  choice: z.string().trim().min(1).max(240).optional(),
+  comment: z.string().trim().min(1).max(4000).optional(),
+}).strict();
+export type DeskResponse = z.infer<typeof DeskResponseSchema>;
+export interface DeskTarget {
+  kind: 'checklist' | 'milestone';
+  id: string;
+  title: string;
+  generations: Record<string, number>;
+  revision?: number;
+  ownershipEpoch?: number;
+}
+export interface DeskRequest {
+  id: string;
+  sourceMessageId: string;
+  timestamp: number;
+  kind: 'question' | 'approval' | 'plan-review';
+  title: string;
+  description?: string;
+  options?: string[];
+  targets: DeskTarget[];
+  response?: DeskResponse;
+}
+
 export interface ChecklistRecord {
   id: string;
   subject: string;
@@ -73,6 +99,8 @@ export interface ChecklistRecord {
 export interface MilestoneRecord {
   id: string;
   revision: number;
+  /** Live executor assignments started for this milestone and its pinned targets. */
+  liveAttemptCount?: number;
   targetChecklistGenerations: Record<string, number>;
   dependencyIds: string[];
   state: MilestoneState;

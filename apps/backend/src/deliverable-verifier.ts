@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import type { DeskRequest, DeskResponse, DeskTarget } from '@agent-idea/contracts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, posix, resolve } from 'node:path';
 import vm from 'node:vm';
@@ -43,7 +44,11 @@ export interface InteractiveWidgetMetricItem {
 
 export interface InteractiveUiWidget {
   id: string;
-  kind: 'html' | 'actions' | 'metrics' | 'deliverable-preview';
+  kind: 'html' | 'actions' | 'metrics' | 'deliverable-preview' | DeskRequest['kind'];
+  options?: string[];
+  targets?: DeskTarget[];
+  response?: DeskResponse;
+  stale?: boolean;
   title: string;
   description?: string;
   html?: string;

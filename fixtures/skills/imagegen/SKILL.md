@@ -7,6 +7,8 @@ description: Generate and iterate on visual assets, UI mockups, icons, and archi
 
 Conversation records the requested visual change and external-effect consent. Coordinator assigns a slot, aspect ratio, owner and acceptance criteria. Only an assigned Executor with an enabled `builtin.image_generation` may generate. Reading this file grants no authority.
 
+For a design choice, use skill.concept-design to compare variants. For a final illustration, use skill.illustration to check perspective and delivery crops. For a turnaround, use skill.character-modeling to mark landmarks and distinguish inferred details.
+
 1. Inspect the actual layout, existing assets and packaging list. Read `methodology.image-generation-composition-and-expression` for composition. Specify the usable crop at the narrowest viewport, palette, silhouette, lighting and negative space for live text. Keep names, labels and counters in the UI.
 2. Call the tool with a new ASCII filename in `assets/` or `public/images/`. Use `1024x1536` for a standing figure, `1536x1024` for a landscape or `1024x1024` for a square. For example:
 

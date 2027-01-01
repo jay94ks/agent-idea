@@ -8,6 +8,63 @@ Agent Idea has two applications and seven packages. The kernel, persistence, orc
 
 **First priority is readability.** Check the affected UI before closing any work below. Keep the decision IDs stable even when priorities change. Record commands, observations and remaining limits in the ledger.
 
+### M4.34–M4.36 — Built-in workflows and domain verification · implemented
+
+M4.34 adds a Windows and WSL handoff with an independent file check. M4.35 covers scientific and software reasoning, induction, chemistry, physics, biology, original music and sound effects. M4.36 covers algorithms, FSM/HFSM, character modeling, illustration, concept selection and 3D worlds. The [15 pairs](docs/GETTING_STARTED.md#use-the-new-built-in-skills-and-methods) ship with examples and unmeasured cases. Verify read-only access, disabled access, resource links and deterministic calculations. The [ledger](docs/IMPLEMENTATION_STATUS.md) records 215 tests. Model quality and rendered media need separate evidence.
+
+### M4.33 — Preserve the evidence of edits across compaction
+
+Check that tool receipts for the active assignment survive compaction and the last handoff round. Reproduce an edit after external feedback. Require correct attribution at the next prompt, no content leakage, no cross-assignment reuse and no automatic change to a review verdict.
+
+### M4.32 — Study opt-in slow mode
+
+[Batch feasibility](docs/BATCH_MODE.md) covers current provider terms and a proposed evaluation. Research only. A future pilot must demonstrate crash-safe membership and cost reconciliation, responsiveness during a wait, isolation from live decisions, and lower cost per usable result on identical cases. No live batch trial has been run.
+
+### M4.30–M4.31 — Verify the mixed-provider Fusion trial
+
+**Stopped at the accepted external build.** The final 13-file copy passed the headless fixtures and both Vulkan input runs. Internal review remained PARTIAL. Track user-directed revisions separately from the original Explorer experiment. Check document and checkpoint order, independent GLB file identity and evidence in each review wave. Preserve both source games. Rerun real-time and simultaneous controls in a clean Godot Vulkan copy. Record any conflict between internal verdicts and external evidence in the [trial log](docs/IMPLEMENTATION_STATUS.md).
+
+### M4.25–M4.29 — Project references, guidance and game UI
+
+Verify project isolation and revocation of named read-only folders. Limit optional project conventions to the common file and one uppercase role suffix. Recheck on creation, edits, deletion and reopening. Compact after matched tool outputs and preserve outstanding decisions. A separate reviewer can give advice using only app settings and the project work budget. Verify the [game UI method](fixtures/methodologies/game-ui/METHODOLOGY.md) and [skill](fixtures/skills/game-ui/SKILL.md) through the bundled catalogs.
+
+### M4.24 — Breakthrough Explorer
+
+[Session design and method](docs/EXPLORER.md) · [Organizational proposals](docs/ORGANIZATION.md)
+
+Quick is implemented. Preserve five independent triggers for the advisory session. Test repeated failure, conflicting quality and performance targets, a suspect technical premise, an unresolved review finding, and voluntary discovery in a healthy project. Compare verified results against equal-budget alternatives. Keep advisory output separate from grants, assigned work and independent evidence.
+
+The [draft review](docs/EXPLORER.md#what-to-question) adds six inquiry targets. Evaluate Quick first. Gate Deep on evidence access, Incubation on project-local expiry and forgetting, and Experimental on a separately authorized test. Treat a challenge to the goal as a question. Preserve the original acceptance criteria until user revision.
+
+### M4.23 — xAI roles and media
+
+Allow explicit Grok assignments alongside OpenAI and Claude. Verify independent key storage, role and session overrides, constructive review prompts, and refusal to switch providers on credential loss. Check that each executor capability starts disabled and requires its own authorization. Exercise JPEG, MP3 and asynchronous MP4 delivery with local fixtures. Keep live Grok chat and video outside this trial. See [setup](docs/GETTING_STARTED.md#use-xai-with-the-other-providers).
+
+### M4.22 — Fighter under Claude
+
+Preserve the interrupted web trial. Target a Windows Godot 4.8 project with actual Vulkan rendering, two original Tripo rigs and one playable round. Trace both attachments through intake and import, then check movement, timed defense, hit feedback, an optional execution, skip, normal victory and rematch on an independent copy. Agent Idea owns every game revision. Track internal verdicts separately from external playtests.
+
+Exercise the optional mesh slicer on the posed opponent. Check actual cuts and caps, fragment motion, untouched scenery, failure recovery, skip, reduced effects, ordinary victory and rematch. Include failures and screenshots in the evidence.
+
+For the arena shredder, verify the occupants when the warning expires. Test Luna alone, Sora alone, both, escape and cancellation. Keep ordinary combat intact. Exercise the hybrid workflow with Claude in the five roles and a temporary xAI Voice grant for two distinct clips. Verify the trigger and cleanup of each audio stream.
+
+### M4.21 — Decisions in Conversation
+
+Support questions, approval or rejection, and plan feedback in English and Korean. Show which checklist items and milestones are waiting. Check replay after restart, duplicate answers, revision changes, rejection and selective resume. Keep execution permissions independent of a card.
+
+### M4.20 — Use OpenAI and Anthropic together
+
+Keep credentials separate, fetch each provider's models and let roles or sessions use different providers within a project. Verify native Messages streaming and multi-tool history, attachment destination checks, catalog provenance, model-specific routing, key removal and restart. See [setup](docs/GETTING_STARTED.md#use-two-providers-in-one-project).
+
+### M4.19 — Independent C++ Vulkan resubmission
+
+**Playable on the tested Windows GPU. Internal review PARTIAL.** The build presented frames and handled wins, losses and retry. The final error dialog correction was verified externally. A later request revived an exhausted assignment. Regression coverage now includes restart, exhausted generations and genuine revisions. Remaining work includes independent Windows evidence inside the review flow and readability of Luna on expert boards.
+
+Retain the [M4.18 specimen](examples/miner/README.md) at its audited tree. Start from a separate import in the real Agent Idea desktop. Require a Windows x64 C++ game that owns its surface, swapchain, presentation, input and gameplay. Return build and asset failures through chat. Keep source authored by Agent Idea separate from the evaluator's checks and fixes to the orchestration system.
+
+- Validate the [new submission](examples/miner-vulkan/native/playable/README.md) from a clean installation. Confirm the process and GPU, gameplay through both endings, difficulty, readable Korean controls, resize, restore, retry and missing assets. At a corner mine, compare the flash, shockwave, fragment motion, visibility under the HUD, resting pile and camera reset.
+- In Agent Idea, verify local GLB diagnostics, routing a reference to a live assignment without replanning, and visible tool input activity during long generations. See the [evidence](docs/IMPLEMENTATION_STATUS.md#m419--playable-vulkan-resubmission--2027-01-02).
+
 ### M4.18 — Playable Vulkan target · FAILED
 
 Keep the [audited Agent Idea output](docs/IMPLEMENTATION_STATUS.md#m418--miner-delivery-audit--2027-01-02) unchanged. M4.14 covered material readback. The Windows executable launches Edge and the C++ program writes images. A separate playable C++ Vulkan renderer is missing.

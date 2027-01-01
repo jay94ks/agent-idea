@@ -1,16 +1,23 @@
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
-import { importModel } from './chat-attachments.js';
-import type { CapabilityRegistry, MethodologyManager, SkillManager } from '@agent-idea/capabilities';
+import type { ForwardReference } from './assignment-feedback.js';
+import { exhaustedTargets } from './live-evidence.js';
+import { deskRequestScope, isDeskKind, requestDecision } from './desk-decisions.js';
+import { importModel, localGlbMetadata } from './chat-attachments.js';
+import { generateXaiMedia, hasXaiToolKey, isXaiMediaTool } from './xai-media.js';
+export { hasXaiToolKey, isXaiMediaTool } from './xai-media.js';
+import type { CapabilityDescriptor, CapabilityRegistry, MethodologyManager, SkillManager } from '@agent-idea/capabilities';
 import { CODEX_BUILTIN_FEATURES } from '@agent-idea/capabilities';
 import type { Clock, Role } from '@agent-idea/contracts';
 import { getCanonicalToolProfile, type ToolCallItem } from '@agent-idea/model-openai';
-import type { ProjectRuntime } from '@agent-idea/runtime';
+import { deskConditions, type ProjectDomainState, type ProjectRuntime } from '@agent-idea/runtime';
 import {
   type ExecutionMode,
+  type ReferenceGrant,
   type SandboxBackendPreference,
   ToolGateway,
   assertPathWithinRoot,
+  redactSecrets,
   runFirmwareInQemuSandbox,
 } from '@agent-idea/workspace';
 import {
@@ -46,9 +53,16 @@ export interface LiveToolRunnerContext {
   sandboxAllowNetwork?: boolean;
   sandboxRootDir?: string;
   openAiApiKey?: string;
+  xaiApiKey?: string;
+  signal?: AbortSignal;
   builtinAllowed?: (id: string) => boolean;
   offeredTools?: ReadonlySet<string>;
+  referenceGrant?: (alias: string) => ReferenceGrant | undefined;
   intakeSource?: { id: string; text: string };
+  deskSnapshot?: ProjectDomainState;
+  intakeSuppressed?: boolean;
+  planScope?: ReadonlySet<string>;
+  forwardReference?: ForwardReference;
   readAssignedModel?: (id: string) => Buffer;
   skillAllowed?: (id: string) => boolean;
   assignmentCurrent?: () => boolean;
@@ -86,11 +100,61 @@ export interface LiveToolCallResult {
   output: string;
   summary: string;
   sourceChanged?: boolean;
+  /** Internal receipt for successful workspace mutations only. Never include bodies or absolute paths. */
+  workspaceChange?: { written: string[]; deleted: string[]; omittedPaths: number };
 }
 
-function isProjectFile(root: string, path: string) {
-  const rel = relative(root, assertPathWithinRoot(root, path)).replace(/\\/g, '/');
-  return !/(^|\/)(?:\.git|\.agent-idea)(?:\/|$)/i.test(rel);
+/** The chat model never determines which credential an external tool uses. */
+export function hasOpenAiToolKey(value?: string | null): value is string {
+  const key = value?.trim();
+  return !!key && !/\s/.test(key) && !/^(?:sk-ant-|xai-)/i.test(key);
+}
+
+function openAiToolHeaders(ctx: LiveToolRunnerContext, input: string) {
+  if (!hasOpenAiToolKey(ctx.openAiApiKey)) throw new Error('OPENAI_API_KEY_NOT_CONFIGURED');
+  if (redactSecrets(input) !== input) throw new Error('CREDENTIAL_IN_TOOL_INPUT');
+  return { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.openAiApiKey.trim()}` };
+}
+
+function describeLiveCapability(ctx: LiveToolRunnerContext, desc: CapabilityDescriptor) {
+  if (desc.kind !== 'builtin' || desc.effects !== 'external') return desc;
+  const spec = CODEX_BUILTIN_FEATURES.find(feature => feature.id === desc.id);
+  if (!spec) return desc;
+  const name = 'builtin.' + spec.featureKey;
+  const xai = isXaiMediaTool(name);
+  const authenticated = xai ? hasXaiToolKey(ctx.xaiApiKey) : hasOpenAiToolKey(ctx.openAiApiKey);
+  const offered = !ctx.offeredTools || ctx.offeredTools.has(name);
+  const granted = !!ctx.builtinAllowed?.(spec.id);
+  // Registry entries start with the app default. An explicit grant can enable opt-in tools per project.
+  const availability = !spec.defaultEnabled && desc.availability === 'disabled' && granted
+    ? 'available' : desc.availability;
+  const reason = !authenticated ? (xai ? 'XAI_API_KEY_NOT_CONFIGURED' : 'OPENAI_API_KEY_NOT_CONFIGURED') :
+    availability !== 'available' ? 'CAPABILITY_UNAVAILABLE' :
+    !offered ? 'TOOL_NOT_OFFERED' :
+    !spec.recommendedRoles.includes(ctx.role) || !granted ? 'BUILTIN_DENIED' : undefined;
+  return {
+    ...desc, provider: xai ? 'xai' : 'openai', callable: !reason, reason,
+    availability: !authenticated && availability === 'available' ? 'needs-auth' : availability,
+  };
+}
+
+function workspaceOutcome(root: string, written: string[], deleted: string[] = []) {
+  const change: NonNullable<LiveToolCallResult['workspaceChange']> = { written: [], deleted: [], omittedPaths: 0 };
+  const base = realpathSync(root);
+  for (const [files, target] of [[written, change.written], [deleted, change.deleted]] as const) {
+    for (const path of files) {
+      const rel = relative(base, assertPathWithinRoot(base, path)).replace(/\\/g, '/');
+      if (/(^|\/)(?:\.git|\.agent-idea)(?:\/|$)/i.test(rel)) continue;
+      if (change.written.length + change.deleted.length >= 8 || rel.length > 192 ||
+          /[\p{Cc}\p{Cf}]|^(?:\/|[a-z]:)|(?:^|\/)\.\.(?:\/|$)/iu.test(rel) || redactSecrets(rel) !== rel) {
+        change.omittedPaths++;
+      } else {
+        target.push(rel);
+      }
+    }
+  }
+  return change.written.length || change.deleted.length || change.omittedPaths
+    ? { sourceChanged: true, workspaceChange: change } : { sourceChanged: false };
 }
 
 function normalizeDocRelPath(docRef: string): string {
@@ -114,7 +178,7 @@ function listFilesRecursive(dir: string, baseDir: string, out: string[], limit =
 }
 
 /**
- * Executes a single OpenAI tool call inside the project's ToolGateway and capability boundaries.
+ * Executes a single model tool call inside the project's ToolGateway and capability boundaries.
  */
 export async function executeLiveToolCall(
   ctx: LiveToolRunnerContext,
@@ -143,15 +207,67 @@ export async function executeLiveToolCall(
     ...readGrant,
     writable: true,
   };
-  const readForModel = (path: string) => {
+  const readForModel = (path: string, summary: string): LiveToolCallResult => {
     const file = realpathSync(assertPathWithinRoot(ctx.workspaceRoot, path));
+    if (/\.glb$/i.test(file) && call.name === 'workspace.read' && (ctx.role === 'executor' || ctx.role === 'reviewer')) {
+      const { stoppedScopes } = ctx.runtime.getState();
+      if (ctx.signal?.aborted || stoppedScopes.includes('*') || stoppedScopes.includes(ctx.sessionId)) {
+        throw new Error('LOCAL_MODEL_ASSET');
+      }
+      const metadata = localGlbMetadata(gw, readGrant, path);
+      return {
+        ok: false,
+        output: JSON.stringify({
+          error: 'LOCAL_MODEL_ASSET', metadata,
+          guidance: 'Keep bytes local. Compare metadata.sha256 for this entire file with the expected SHA-256 of the ' +
+            'corresponding attachment in the current assignment. Name and size alone cannot establish identity. ' +
+            'A mismatch fails identity. A missing digest leaves identity unverified. ' +
+            'Check the requested path via deliverable.verify artifactChecks with expectFormat="glb". ' +
+            'Use a compatible local decoder or offline build conversion. If the matching loader and sidecar exist, ' +
+            'assets/agent-glb.js then <path>.js expose await AgentGLB.load(path) with Meshopt. ' +
+            'Verify decoding and rendering separately. Missing extension metadata means unknown.',
+        }),
+        summary: 'GLB text read denied. Local asset metadata only.',
+      };
+    }
     if (/\.glb(?:\.js)?$|[\\/]agent-glb\.js$/i.test(file)) throw new Error('LOCAL_MODEL_ASSET');
-    return gw.readWorkspaceFile(readGrant, path);
+    const binary = /\.(jpe?g|png|gif|webp|mp3|mp4|wav|webm|pdf|zip|wasm)$/i.exec(file);
+    if (binary) {
+      // Check the same grant and regular-file boundary without interpreting payload or embedded metadata as text.
+      gw.readWorkspaceBytes(readGrant, path, 0);
+      return {
+        ok: false,
+        output: JSON.stringify({
+          error: 'LOCAL_BINARY_ASSET',
+          metadata: { extension: binary[1]!.toLowerCase(), byteLength: statSync(file).size },
+          guidance: 'Use the local asset path directly. Verify the artifact or exercise it in a preview.',
+        }),
+        summary: 'Binary text read denied. Local file metadata only.',
+      };
+    }
+    return { ok: true, output: gw.readWorkspaceFile(readGrant, path), summary };
   };
 
   try {
     if (ctx.assignmentCurrent?.() === false) throw new Error('STALE_ASSIGNMENT');
     if (ctx.offeredTools && !ctx.offeredTools.has(call.name)) throw new Error('TOOL_NOT_OFFERED');
+    if (call.name === 'reference.read') {
+      try {
+        const { alias, path = '.', offset = 0 } = args;
+        const state = ctx.runtime.getState();
+        if (typeof alias !== 'string' || typeof path !== 'string' || typeof offset !== 'number' ||
+            Object.keys(args).some(key => !['alias', 'path', 'offset'].includes(key)) ||
+            ctx.signal?.aborted || state.stoppedScopes.includes('*') || state.stoppedScopes.includes(ctx.sessionId)) {
+          throw new Error('REFERENCE_ACCESS_DENIED');
+        }
+        const grant = ctx.referenceGrant?.(alias);
+        if (!grant || grant.alias !== alias) throw new Error('REFERENCE_ACCESS_DENIED');
+        const page = gw.readReference(readGrant, grant, path, offset);
+        return { ok: true, output: JSON.stringify(page), summary: 'Read untrusted reference ' + alias };
+      } catch {
+        return { ok: false, output: '{"error":"REFERENCE_ACCESS_DENIED"}', summary: 'Reference access denied' };
+      }
+    }
     if (call.name.startsWith('builtin.')) {
       const spec = CODEX_BUILTIN_FEATURES.find(f => call.name === 'builtin.' + f.featureKey);
       if (!spec || !spec.recommendedRoles.includes(ctx.role) ||
@@ -174,7 +290,7 @@ export async function executeLiveToolCall(
       if (call.name !== 'capabilities.describe') {
         const listing = call.name === 'capabilities.list';
         const query = String((listing ? args.filter : args.query) ?? '').trim().toLowerCase();
-        const all = [...ctx.registry.list(ctx.projectId), importer];
+        const all = [...ctx.registry.list(ctx.projectId).map(d => describeLiveCapability(ctx, d)), importer];
         const tokens = query.split(/[\s,;|/]+/).map(t => t.replace(/[^a-z0-9_.:-]/g, '')).filter(t => t.length >= 2);
         const matches = !tokens.length ? all : all.filter(c => {
           const hay = [c.id, c.name, c.description, c.kind].join(' ').toLowerCase();
@@ -204,7 +320,7 @@ export async function executeLiveToolCall(
       }
       return {
         ok: Boolean(desc),
-        output: JSON.stringify(desc ?? { error: 'NOT_FOUND' }),
+        output: JSON.stringify(desc ? describeLiveCapability(ctx, desc) : { error: 'NOT_FOUND' }),
         summary: desc ? `Described capability ${id}` : `Capability not found: ${id}`,
       };
     }
@@ -287,8 +403,22 @@ export async function executeLiveToolCall(
       };
     }
 
+    if (call.name === 'feedback.forward') {
+      if (ctx.role !== 'conversation' || ctx.sessionId !== 'conv-' + ctx.projectId ||
+          ctx.projectId !== ctx.runtime.projectId || !ctx.intakeSource || !ctx.forwardReference) {
+        throw new Error('FEEDBACK_REQUIRES_LIVE_CONVERSATION');
+      }
+      const receipt = await ctx.forwardReference(args);
+      return {
+        ok: true,
+        output: JSON.stringify({ ...receipt, acknowledged: false }),
+        summary: `Reference ${receipt.status} for ${receipt.milestoneId}`,
+      };
+    }
+
     if (call.name === 'intake.propose') {
       if (ctx.role !== 'conversation') throw new Error('INTAKE_REQUIRES_CONVERSATION');
+      if (ctx.intakeSuppressed) throw new Error('DESK_DECISION_REQUIRED');
       const proposal = (args.proposal ?? {}) as Record<string, unknown>;
       const rawClauses = Array.isArray(proposal.clauses)
         ? proposal.clauses
@@ -454,7 +584,14 @@ export async function executeLiveToolCall(
     }
 
     if (call.name === 'documents.write') {
+      if (ctx.role !== 'coordinator' && Object.hasOwn(args, 'checklistId')) {
+        throw new Error('CHECKLIST_DOCUMENT_COORDINATOR_ONLY');
+      }
       const relPath = normalizeDocRelPath(String(args.docRef ?? `doc-${ctx.clock.now()}.md`));
+      const holds = deskConditions(ctx.runtime.getState());
+      if (ctx.role === 'coordinator' && [...holds.protectedPlans].some(id =>
+          id === args.checklistId || relPath === ctx.runtime.getState().checklists[id]?.activeDocumentRef ||
+          relPath === `.agent-idea/docs/checklists/${id}.md`)) throw new Error('DESK_DECISION_REQUIRED');
       const content = String(args.content ?? '');
       const written = gw.writeRuntimeDocument(writeGrant, relPath, content);
       const checklistId = typeof args.checklistId === 'string' ? args.checklistId : undefined;
@@ -541,8 +678,7 @@ export async function executeLiveToolCall(
           summary: `Document not found: ${rawRef} (${availableDocuments.length} available)`,
         };
       }
-      const text = readForModel(hit);
-      return { ok: true, output: text, summary: `Read document ${hit}` };
+      return readForModel(hit, `Read document ${hit}`);
     }
 
     if (call.name === 'plan.propose') {
@@ -556,17 +692,40 @@ export async function executeLiveToolCall(
       const planned: Array<{ id: string; title: string; description: string; checklistIds: string[] }> = [];
       const proposedIds = new Set<string>();
       const touchedChecklistIds = new Set<string>();
+      // Do not let a new plan rename exhausted work or implicitly add it to a sibling request.
+      const state = ctx.runtime.getState();
+      const exhausted = exhaustedTargets(state.milestones);
+      const held = deskConditions(state);
+      const outsidePlan = (id:string) => held.protectedPlans.has(id) || (ctx.planScope && !ctx.planScope.has(id));
+      const unavailable = (id: string) => exhausted.has(id) && exhausted.get(id) === state.checklists[id]?.generation;
+      const defaultTargets = Object.keys(state.checklists).filter(id => !unavailable(id) && !outsidePlan(id));
+      for (const item of rawMilestones) {
+        const m = (item ?? {}) as Record<string, unknown>;
+        const targets = Array.isArray(m.checklistIds) ? m.checklistIds.map(String) : defaultTargets;
+        if (ctx.runtime.isScopeFenced(deskRequestScope) || held.milestones.has(String(m.id)) ||
+            targets.some(outsidePlan) || (!targets.length && (held.protectedPlans.size || ctx.planScope))) {
+          throw new Error('DESK_DECISION_REQUIRED');
+        }
+        if (targets.some(unavailable) || (!targets.length && exhausted.size)) {
+          throw new Error('LIVE_ATTEMPT_LIMIT_REACHED');
+        }
+      }
       for (let i = 0; i < rawMilestones.length; i++) {
         const m = (rawMilestones[i] ?? {}) as Record<string, unknown>;
         const msId = String(m.id ?? `ms-${ctx.clock.now()}-${i + 1}`);
+        const currentHolds = deskConditions(ctx.runtime.getState());
+        if (ctx.runtime.isScopeFenced(deskRequestScope) || currentHolds.milestones.has(msId)) {
+          throw new Error('DESK_DECISION_REQUIRED');
+        }
         proposedIds.add(msId);
         const title = String(m.title ?? m.name ?? m.goal ?? `Milestone ${i + 1}`).slice(0, 100);
         const description = String(m.description ?? m.scope ?? m.summary ?? title);
         const checklistIds = Array.isArray(m.checklistIds)
           ? m.checklistIds.map(String)
-          : Object.keys(ctx.runtime.getState().checklists);
+          : defaultTargets;
         const targetChecklistGenerations: Record<string, number> = {};
         for (const cid of checklistIds) {
+          if (currentHolds.protectedPlans.has(cid)) throw new Error('DESK_DECISION_REQUIRED');
           touchedChecklistIds.add(cid);
           targetChecklistGenerations[cid] = ctx.runtime.getState().checklists[cid]?.generation ?? 1;
         }
@@ -623,6 +782,7 @@ export async function executeLiveToolCall(
       }
       // Automatically supersede obsolete non-terminal milestones replaced by this new plan
       for (const existingMs of Object.values(ctx.runtime.getState().milestones)) {
+        if (ctx.runtime.isScopeFenced(deskRequestScope) || deskConditions(ctx.runtime.getState()).milestones.has(existingMs.id)) continue;
         if (proposedIds.has(existingMs.id)) continue;
         if (existingMs.state === 'SUCCEEDED' || existingMs.state === 'SUPERSEDED' || existingMs.state === 'CANCELLED') {
           continue;
@@ -701,15 +861,15 @@ export async function executeLiveToolCall(
     }
 
     if (call.name === 'workspace.read') {
-      const text = readForModel(String(args.path ?? ''));
-      return { ok: true, output: text, summary: `Read ${String(args.path ?? '')}` };
+      const path = String(args.path ?? '');
+      return readForModel(path, `Read ${path}`);
     }
 
     if (call.name === 'workspace.write') {
       const path = String(args.path ?? '');
       const changed = gw.writeChangedText(writeGrant, path, String(args.content ?? ''));
       const written = assertPathWithinRoot(ctx.workspaceRoot, path);
-      return { ok: true, output: JSON.stringify({ written, changed }), sourceChanged: changed && isProjectFile(ctx.workspaceRoot, path),
+      return { ok: true, output: JSON.stringify({ written, changed }), ...workspaceOutcome(ctx.workspaceRoot, changed ? [path] : []),
         summary: `${changed ? 'Wrote' : 'Unchanged'} ${path}` };
     }
 
@@ -717,6 +877,14 @@ export async function executeLiveToolCall(
       const rawWidget = (args.widget && typeof args.widget === 'object'
         ? (args.widget as Record<string, unknown>)
         : args) as Record<string, unknown>;
+      if (isDeskKind(rawWidget.kind)) {
+        if (ctx.role !== 'conversation' || !ctx.intakeSource || !ctx.deskSnapshot ||
+            ctx.projectId !== ctx.runtime.projectId || !ctx.onUiWidget) throw new Error('DESK_REQUEST_DENIED');
+        const card = await requestDecision(ctx.runtime, ctx.deskSnapshot, ctx.intakeSource.id, rawWidget, ctx.clock.now());
+        ctx.onUiWidget(card);
+        return { ok:true, output:JSON.stringify({ widgetId:card.id, status:'WAITING_FOR_USER' }),
+          summary:`Awaiting user response to ${card.kind}` };
+      }
       const widget = normalizeInteractiveWidget(rawWidget, `w-${ctx.clock.now()}-${Math.random().toString(36).slice(2, 6)}`);
       ctx.onUiWidget?.(widget);
       return {
@@ -804,10 +972,14 @@ export async function executeLiveToolCall(
     }
 
     if (call.name === 'sessions.send') {
+      if (ctx.role !== 'coordinator' && ctx.role !== 'executor') throw new Error('SESSION_SEND_DENIED');
       const to = String(args.to ?? '');
       const kind = String(args.kind ?? 'MESSAGE');
-      ctx.onSessionMessage?.(ctx.sessionId, to, kind, args.payload ?? {});
-      return { ok: true, output: JSON.stringify({ delivered: true, to, kind }), summary: `Sent ${kind} to ${to}` };
+      if (!ctx.onSessionMessage || !ctx.listSessions?.().some(s => s.sessionId === to && !s.archived))
+        throw new Error('SESSION_UNAVAILABLE');
+      if (kind === 'USER_FEEDBACK') throw new Error('USE_FEEDBACK_FORWARD');
+      ctx.onSessionMessage(ctx.sessionId, to, kind, args.payload ?? {});
+      return { ok: true, output: JSON.stringify({ recorded: true, delivered: false, to, kind }), summary: `Recorded ${kind} for ${to}` };
     }
 
     if (call.name === 'review.submit_verdict') {
@@ -932,14 +1104,14 @@ export async function executeLiveToolCall(
     }
 
     if (call.name === 'builtin.web_search' || call.name === 'builtin.code_interpreter') {
-      if (!ctx.openAiApiKey) throw new Error('NO_API_KEY');
       const search = call.name === 'builtin.web_search';
       const value = search ? args.query : args.code;
       if (typeof value !== 'string' || !value.trim()) throw new Error('MISSING_TOOL_INPUT');
       const tool = search ? { type: 'web_search' } : { type: 'code_interpreter', container: { type: 'auto' } };
       const resp = await fetch('https://api.openai.com/v1/responses', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.openAiApiKey}` },
+        redirect: 'error',
+        headers: openAiToolHeaders(ctx, value),
         body: JSON.stringify({
           model: search ? 'gpt-6-luna' : 'gpt-6.2-sol',
           store: false,
@@ -957,10 +1129,10 @@ export async function executeLiveToolCall(
       };
       const calls = (json.output ?? []).filter(o => o.type === tool.type + '_call' && o.status === 'completed');
       if (!calls.length) throw new Error('PROVIDER_TOOL_CALL_MISSING');
-      const answer = (json.output_text || extractResponsesOutputText(json.output)).trim().slice(0, 8000);
+      const answer = redactSecrets(json.output_text || extractResponsesOutputText(json.output)).trim().slice(0, 8000);
       if (search) {
         const sources = [...new Set(calls.flatMap(c => c.action?.sources ?? []).map(s => s.url)
-          .filter(url => typeof url === 'string' && /^https?:\/\//i.test(url)))].slice(0, 12);
+          .filter(url => typeof url === 'string' && /^https?:\/\//i.test(url) && redactSecrets(url) === url))].slice(0, 12);
         if (!answer && !sources.length) throw new Error('SEARCH_OUTPUT_MISSING');
         return {
           ok: true, output: JSON.stringify({ query: value, result: answer, sources }),
@@ -973,9 +1145,13 @@ export async function executeLiveToolCall(
       if (/Traceback \(most recent call last\)/.test(logs)) throw new Error('INTERPRETER_TRACEBACK');
       return {
         ok: true,
-        output: JSON.stringify({ executed: true, output: logs.slice(0, 8000) || answer, evidence: logs ? 'logs' : 'response' }),
+        output: JSON.stringify({ executed: true, output: redactSecrets(logs).slice(0, 8000) || answer, evidence: logs ? 'logs' : 'response' }),
         summary: `Code Interpreter completed (${logs ? 'logs' : 'response'})`,
       };
+    }
+
+    if (isXaiMediaTool(call.name)) {
+      return await generateXaiMedia(ctx, call.name, args, (path, bytes) => gw.createWorkspaceAsset(writeGrant, path, bytes));
     }
 
     if (call.name === 'builtin.image_generation') {
@@ -989,7 +1165,6 @@ export async function executeLiveToolCall(
         }
       };
       checkGrant();
-      if (!ctx.openAiApiKey) throw new Error('NO_API_KEY');
       const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
       const size = args.size ?? '1024x1024';
       const background = args.background ?? 'auto';
@@ -1001,7 +1176,8 @@ export async function executeLiveToolCall(
       const model = 'gpt-image-2.5-sunburst';
       const resp = await fetch('https://api.openai.com/v1/images/generations', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.openAiApiKey}` },
+        redirect: 'error',
+        headers: openAiToolHeaders(ctx, prompt),
         body: JSON.stringify({ model, prompt, size, background, output_format: 'png', n: 1 }),
       });
       if (!resp.ok) {
@@ -1033,7 +1209,7 @@ export async function executeLiveToolCall(
       return {
         ok: true,
         output: JSON.stringify(applied),
-        sourceChanged: [...applied.touchedFiles, ...applied.deletedFiles].some(path => isProjectFile(ctx.workspaceRoot, path)),
+        ...workspaceOutcome(ctx.workspaceRoot, applied.touchedFiles, applied.deletedFiles),
         summary: `Applied patch (${applied.touchedFiles.length} updated, ${applied.deletedFiles.length} deleted)`,
       };
     }
@@ -1044,7 +1220,7 @@ export async function executeLiveToolCall(
       summary: `Unhandled tool ${call.name}`,
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'TOOL_EXEC_ERROR';
+    const msg = redactSecrets(err instanceof Error ? err.message : 'TOOL_EXEC_ERROR');
     return { ok: false, output: JSON.stringify({ error: msg }), summary: `Tool error: ${msg}` };
   }
 }

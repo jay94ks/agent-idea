@@ -1,0 +1,33 @@
+{
+  "domain": "sound-effects",
+  "status": "NOT RUN",
+  "observed": null,
+  "round": 8,
+  "events": [
+    [
+      8,
+      21,
+      "A"
+    ],
+    [
+      8,
+      21,
+      "A"
+    ],
+    [
+      8,
+      22,
+      "B"
+    ],
+    [
+      7,
+      21,
+      "A"
+    ]
+  ],
+  "eligibleKeys": [
+    "8/21/A",
+    "8/22/B"
+  ],
+  "heard": null
+}

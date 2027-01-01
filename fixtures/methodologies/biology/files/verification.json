@@ -1,0 +1,29 @@
+{
+  "domain": "biology",
+  "status": "NOT RUN",
+  "observed": null,
+  "reports": [
+    [
+      "A",
+      "detected"
+    ],
+    [
+      "A",
+      "detected"
+    ],
+    [
+      "B",
+      "not-detected"
+    ],
+    [
+      "C",
+      "missing"
+    ],
+    [
+      "D",
+      "detected"
+    ]
+  ],
+  "eligibleVisits": 3,
+  "detectedVisits": 2
+}

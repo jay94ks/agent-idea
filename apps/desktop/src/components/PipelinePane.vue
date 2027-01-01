@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 import type { SessionTimelineEntry } from '../types/runtime';
+import DecisionLinks from './DecisionLinks.vue';
 
 const store = useRuntimeStore();
 const { t } = useI18n();
@@ -106,26 +107,26 @@ watch(
           {{ t('pipeline.subtitle') }}
         </span>
       </div>
-      <div style="display: flex; align-items: center; gap: 8px;">
+      <div class="pipeline-actions">
         <span v-if="store.pipelineRunning" class="pill pill-warn">{{ t('pipeline.running') }}</span>
         <span v-else class="pill pill-muted">{{ t('pipeline.idle') }}</span>
         <button class="btn-secondary btn-sm" @click="refreshAll">{{ t('pipeline.refreshBtn') }}</button>
       </div>
     </div>
 
-    <!-- 5-Stage Horizontal Pipeline Flow -->
+    <!-- Keep the five roles in reading order as the available pane width changes. -->
     <section class="stage-flow">
       <div v-for="st in stageCards" :key="st.role" class="stage-card">
         <div class="stage-card-top">
-          <span class="stage-num">{{ st.step }}</span>
-          <div style="flex: 1; min-width: 0;">
-            <div style="font-weight: 700; font-size: 13px;">{{ st.title }}</div>
-            <div class="muted-text" style="font-size: 11px;">{{ st.subtitle }}</div>
+          <div class="stage-heading">
+            <span class="stage-num">{{ st.step }}</span>
+            <strong class="stage-title">{{ st.title }}</strong>
           </div>
           <span :class="['pill', stateTone(st.session?.state)]">
             {{ st.session ? (st.session.archived ? 'ARCHIVED' : st.session.state) : 'PENDING' }}
           </span>
         </div>
+        <div class="muted-text stage-subtitle">{{ st.subtitle }}</div>
         <div v-if="st.session" class="stage-card-meta">
           <div>model: <code>{{ st.session.modelId }}</code></div>
           <div>epoch: <code>#{{ st.session.contextEpoch ?? 1 }}</code> · compact: <code>{{ st.session.compactionCount ?? 0 }}</code></div>
@@ -133,7 +134,7 @@ watch(
           <div v-if="st.session.events.length > 0" class="stage-last-ev">
             {{ st.session.events[st.session.events.length - 1]?.title }}
           </div>
-          <button class="btn-xs" style="margin-top: 4px;" @click="inspectSession(st.session.sessionId)">
+          <button class="btn-xs" :title="st.session.sessionId" @click="inspectSession(st.session.sessionId)">
             {{ t('pipeline.observeBtn', { id: st.session.sessionId.slice(0, 14) }) }}
           </button>
         </div>
@@ -158,9 +159,10 @@ watch(
           @click="store.openChecklistDetail(c.id)"
         >
           <div class="dag-card-head">
-            <span style="font-weight: 600;">{{ c.subject }}</span>
+            <span class="dag-title">{{ c.subject }}</span>
             <span :class="['pill', stateTone(c.state)]">{{ c.state }}</span>
           </div>
+          <DecisionLinks :item="c" />
           <div class="dag-card-meta">
             <code>{{ c.id }}</code> · gen {{ c.generation }}
             <button
@@ -186,9 +188,10 @@ watch(
           @click="store.openMilestoneDetail(m.id)"
         >
           <div class="dag-card-head">
-            <span style="font-weight: 600;">{{ m.title || m.id }} (r{{ m.revision }})</span>
+            <span class="dag-title">{{ m.title || m.id }} (r{{ m.revision }})</span>
             <span :class="['pill', stateTone(m.state)]">{{ m.state }}</span>
           </div>
+          <DecisionLinks :item="m" />
           <div v-if="m.description" class="muted-text" style="font-size: 12px; margin-top: 4px;">
             {{ m.description }}
           </div>
@@ -325,6 +328,10 @@ watch(
 
 <style scoped>
 .pipeline-pane {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
   padding: 16px;
   overflow-y: auto;
   display: flex;
@@ -332,19 +339,41 @@ watch(
   gap: 16px;
   height: 100%;
 }
+.pipeline-pane > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
 .pipeline-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   justify-content: space-between;
   align-items: center;
   border-bottom: 1px solid var(--border);
   padding-bottom: 10px;
 }
+.pipeline-header > :first-child {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.pipeline-actions, .stage-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pipeline-actions > *, .stage-card-top .pill, .stage-title, .dag-card-head .pill,
+.verdict-box .pill, .doc-row .pill, .panel-title button {
+  flex: none;
+  white-space: nowrap;
+}
 .stage-flow {
   display: grid;
-  grid-template-columns: repeat(5, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 206px), 1fr));
   gap: 10px;
 }
 .stage-card {
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px;
@@ -355,9 +384,13 @@ watch(
 }
 .stage-card-top {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
   gap: 8px;
 }
+.stage-title { font-size: 14px; }
+.stage-subtitle { font-size: 12px; }
 .stage-num {
   width: 22px;
   height: 22px;
@@ -372,24 +405,25 @@ watch(
   flex-shrink: 0;
 }
 .stage-card-meta {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-muted);
   display: flex;
   flex-direction: column;
+  flex: 1;
   gap: 2px;
 }
+.stage-card-meta button { margin-top: auto; }
 .stage-last-ev {
   color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  margin-bottom: 4px;
 }
 .dag-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   gap: 14px;
 }
 .dag-panel {
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px;
@@ -403,6 +437,11 @@ watch(
   font-weight: 700;
   color: var(--ink);
 }
+.docs-section > .panel-title, .docs-section > .panel-title > div {
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
 .dag-card {
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -412,23 +451,35 @@ watch(
 }
 .dag-card-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
+}
+.dag-title {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 13px;
 }
 .dag-card-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-muted);
   margin-top: 4px;
+}
+.dag-card-meta > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .criteria-list {
   margin-top: 6px;
   padding-left: 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-muted);
 }
 .verdict-box {
@@ -447,11 +498,12 @@ watch(
 }
 .docs-split {
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
   gap: 10px;
   min-height: 200px;
 }
 .docs-list {
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow-y: auto;
@@ -459,6 +511,7 @@ watch(
 }
 .doc-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
@@ -471,11 +524,11 @@ watch(
   background: var(--surface-alt);
 }
 .doc-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex: 1 1 135px;
+  min-width: 0;
 }
 .docs-preview {
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-alt);
@@ -503,6 +556,7 @@ watch(
   cursor: pointer;
   padding: 0;
   font-size: 12px;
+  text-align: start;
   text-decoration: underline;
 }
 .btn-active {

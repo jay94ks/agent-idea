@@ -1,0 +1,30 @@
+{
+  "domain": "world-engine",
+  "status": "NOT RUN",
+  "observed": null,
+  "changed": "road",
+  "dependencies": {
+    "road": [
+      "blockA"
+    ],
+    "blockA": [
+      "entry"
+    ],
+    "entry": [
+      "route"
+    ],
+    "route": [],
+    "blockB": [],
+    "park": []
+  },
+  "affected": [
+    "road",
+    "blockA",
+    "entry",
+    "route"
+  ],
+  "preserved": [
+    "blockB",
+    "park"
+  ]
+}

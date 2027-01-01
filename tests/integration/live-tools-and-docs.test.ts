@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { captureBatch, modelReader } from '../../apps/backend/src/chat-attachments.js';
+import { BATCH_LIMIT, captureBatch, modelReader } from '../../apps/backend/src/chat-attachments.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { CODEX_BUILTIN_FEATURES, CapabilityRegistry, SkillManager } from '@agent-idea/capabilities';
+import { CODEX_BUILTIN_FEATURES, CapabilityRegistry, SkillManager, registerCodexBuiltinFeatures } from '@agent-idea/capabilities';
 import { FakeClock } from '@agent-idea/contracts';
 import { PersistenceWorker, SqliteStore } from '@agent-idea/persistence';
 import { FakeEffectAdapter, ProjectRuntime } from '@agent-idea/runtime';
+import { ToolGateway } from '@agent-idea/workspace';
 import { BackendIpcHandler } from '../../apps/backend/src/ipc-server.js';
 import { executeLiveToolCall } from '../../apps/backend/src/live-tool-runner.js';
 import { canCloseChecklist, changedRequests, currentTargets, executorReminder, handoffPath, hasSourceEdit, intakeEvidence, missingRevisionPlans } from '../../apps/backend/src/live-evidence.js';
@@ -171,10 +172,131 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     expect(() => reader(file.id!)).toThrow('MODEL_NOT_ASSIGNED');
   });
 
+  it('lets a reviewer distinguish equal-sized GLBs with the same name and JSON but different binary payloads', async () => {
+    const { call, wsRoot, dataRoot } = fixture();
+    const path = 'assets/hero.glb';
+    mkdirSync(join(wsRoot, 'assets'));
+    const model = Buffer.concat([modelBytes, Buffer.from('0400000042494e0001020304', 'hex')]);
+    model.writeUInt32LE(model.length, 8);
+    const expected = captureBatch(dataRoot, 'proj-tools', 'current-user-message', [{
+      ...modelFile, dataUrl: 'data:application/octet-stream;base64,' + model.toString('base64'),
+    }])[0]!.manifest;
+    const review = async (bytes: Buffer) => {
+      writeFileSync(join(wsRoot, path), bytes);
+      const result = await call('workspace.read', { path }, { role: 'reviewer' });
+      expect(result.ok).toBe(false);
+      expect(result.output).not.toContain(bytes.toString('base64'));
+      const page = JSON.parse(result.output);
+      expect(page.error).toBe('LOCAL_MODEL_ASSET');
+      expect(page.guidance).toContain('Name and size alone cannot establish identity');
+      expect(page.guidance).toContain('current assignment');
+      expect(page.metadata).toMatchObject({ sizeBytes: expected.sizeBytes, glb2Header: true });
+      return page.metadata.sha256;
+    };
+    expect(await review(model)).toBe(expected.sha256);
+    const changed = Buffer.from(model);
+    changed[changed.length - 1] = 5;
+    const digest = await review(changed);
+    expect(digest).toBe(createHash('sha256').update(changed).digest('hex'));
+    expect(digest).not.toBe(expected.sha256);
+  });
+
+  it('keeps GLB bytes local while reporting a bounded full-file digest and safe decoder hints', async () => {
+    const { call, wsRoot } = fixture();
+    const path = 'assets/luna.glb';
+    mkdirSync(join(wsRoot, 'assets'));
+    const marker = 'PRIVATE_UNTRUSTED_CONTENT';
+    const manifest = JSON.stringify({
+      asset: { version: '2.0', generator: marker },
+      extensionsUsed: ['KHR_mesh_quantization', marker, 'EXT_meshopt_compression'],
+      extensionsRequired: ['EXT_meshopt_compression'],
+      images: [{ uri: marker }],
+    });
+    const json = Buffer.from(manifest.padEnd(Math.ceil(manifest.length / 4) * 4));
+    const model = Buffer.concat([modelBytes.subarray(0, 20), json, Buffer.alloc(8 + 512 * 1024)]);
+    model.writeUInt32LE(model.length, 8);
+    model.writeUInt32LE(json.length, 12);
+    model.writeUInt32LE(512 * 1024, 20 + json.length);
+    model.write('BIN\0' + marker, 24 + json.length);
+    writeFileSync(join(wsRoot, path), model);
+    const read = vi.spyOn(ToolGateway.prototype, 'readWorkspaceBytes');
+    try {
+      for (const role of ['executor', 'reviewer'] as const) {
+        const result = await call('workspace.read', { path }, { role });
+        expect(result.ok).toBe(false);
+        expect(JSON.parse(result.output)).toMatchObject({
+          error: 'LOCAL_MODEL_ASSET',
+          metadata: { sizeBytes: model.length, glb2Header: true, sha256: createHash('sha256').update(model).digest('hex'),
+            declaredGeometryExtensions: expect.arrayContaining(['KHR_mesh_quantization', 'EXT_meshopt_compression']) },
+          guidance: expect.stringContaining('deliverable.verify'),
+        });
+        expect(result.output).toContain('AgentGLB.load');
+        expect(JSON.stringify(result)).not.toContain(marker);
+      }
+      expect(read.mock.calls.map(([, , cap]) => cap)).toEqual([20, model.length, 20, model.length]);
+      read.mockClear();
+      for (const name of [path + '.js', 'assets/agent-glb.js']) {
+        writeFileSync(join(wsRoot, name), marker);
+        expect(JSON.parse((await call('workspace.read', { path: name })).output)).toEqual({ error: 'LOCAL_MODEL_ASSET' });
+      }
+      expect(JSON.parse((await call('documents.read', { docRef: path })).output)).toEqual({ error: 'LOCAL_MODEL_ASSET' });
+      expect((await call('workspace.read', { path }, { role: 'coordinator' })).output).not.toContain('metadata');
+      expect((await call('workspace.read', { path }, { offeredTools: new Set() })).output).toContain('TOOL_NOT_OFFERED');
+      expect((await call('workspace.read', { path }, { assignmentCurrent: () => false })).output).toContain('STALE_ASSIGNMENT');
+      expect((await call('workspace.read', { path }, { role: 'reviewer', signal: AbortSignal.abort() })).output).not.toContain('metadata');
+      expect((await call('workspace.read', { path: '../luna.glb' })).output).toContain('PATH_');
+      expect(read).not.toHaveBeenCalled();
+
+      model.writeUInt32LE(model.length - 20, 12);
+      writeFileSync(join(wsRoot, path), model);
+      const large = await call('workspace.read', { path });
+      expect(JSON.parse(large.output).metadata).toEqual({
+        sizeBytes: model.length, glb2Header: true, sha256: createHash('sha256').update(model).digest('hex'),
+      });
+      expect(read.mock.calls.map(([, , cap]) => cap)).toEqual([20, model.length]);
+      model.writeUInt32LE(json.length, 12);
+      model[20] = 0;
+      writeFileSync(join(wsRoot, path), model);
+      const malformed = await call('workspace.read', { path });
+      expect(malformed.output).not.toContain(marker);
+      expect(JSON.parse(malformed.output).metadata).not.toHaveProperty('declaredGeometryExtensions');
+      writeFileSync(join(wsRoot, path), marker);
+      expect(JSON.parse((await call('workspace.read', { path })).output).metadata.glb2Header).toBe(false);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('never hashes a GLB prefix above the attachment cap or parses an oversized JSON chunk', async () => {
+    const { call, wsRoot } = fixture();
+    const path = 'large.glb';
+    const bytes = Buffer.alloc(BATCH_LIMIT + 4);
+    modelBytes.copy(bytes);
+    const read = vi.spyOn(ToolGateway.prototype, 'readWorkspaceBytes');
+    const inspect = async (size: number, jsonLength: number) => {
+      bytes.writeUInt32LE(size, 8);
+      bytes.writeUInt32LE(jsonLength, 12);
+      writeFileSync(join(wsRoot, path), bytes.subarray(0, size));
+      read.mockClear();
+      return JSON.parse((await call('workspace.read', { path }, { role: 'reviewer' })).output).metadata;
+    };
+    try {
+      const exact = await inspect(BATCH_LIMIT, 4);
+      expect(exact.sha256).toBe(createHash('sha256').update(bytes.subarray(0, BATCH_LIMIT)).digest('hex'));
+      expect(read.mock.calls.map(([, , cap]) => cap)).toEqual([20, BATCH_LIMIT]);
+      expect(await inspect(bytes.length, 4)).toEqual({ sizeBytes: bytes.length, glb2Header: true });
+      expect(read.mock.calls.map(([, , cap]) => cap)).toEqual([20, 24]);
+      expect(await inspect(bytes.length, 256 * 1024 + 4)).toEqual({ sizeBytes: bytes.length, glb2Header: true });
+      expect(read.mock.calls.map(([, , cap]) => cap)).toEqual([20]);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it('routes the planning set through read-only project grants and enforces revocation at dispatch', async () => {
     const { call, skillManager } = fixture();
     skillManager.scanRoot(join(process.cwd(), 'fixtures/skills'), undefined, { scope: 'builtin', isBuiltin: true });
-    for (const skillId of ['skill.game-content-brief', 'skill.game-balance', 'skill.game-playtest']) {
+    for (const skillId of ['skill.game-content-brief', 'skill.game-balance', 'skill.game-playtest', 'skill.game-ui']) {
       const role = skillId.endsWith('brief') ? 'conversation' : skillId.endsWith('balance') ? 'coordinator' : 'reviewer';
       const allowed = await call('skills.read', { skillId }, { role, skillAllowed: id => id === skillId });
       expect(allowed.ok).toBe(true);
@@ -233,6 +355,48 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     expect((await call('workspace.write', { path: 'x', content: 'no' }, {
       offeredTools: new Set(['capabilities.describe']),
     })).output).toContain('TOOL_NOT_OFFERED');
+  });
+
+  it('requires an independent OpenAI credential for external tool discovery and dispatch', async () => {
+    const { call, registry } = fixture();
+    registerCodexBuiltinFeatures(registry);
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected network'));
+    const auth = { builtinAllowed: () => true };
+    const wrongVendor = 'sk-ant-' + 'unit-test-only';
+    const configured = { ...auth, openAiApiKey: 'fixture-key' };
+    try {
+      for (const key of [undefined, '   ', wrongVendor]) {
+        const context = { ...auth, openAiApiKey: key };
+        const list = JSON.parse((await call('capabilities.list', {}, context)).output);
+        const search = JSON.parse((await call('capabilities.search', { query: 'image_generation' }, context)).output);
+        expect(search[0]).toMatchObject({ availability: 'needs-auth', callable: false });
+        for (const id of ['image_generation', 'web_search', 'code_interpreter']) {
+          const expected = { id: 'builtin:' + id, availability: 'needs-auth', callable: false, provider: 'openai',
+            reason: 'OPENAI_API_KEY_NOT_CONFIGURED' };
+          expect(list).toContainEqual(expect.objectContaining(expected));
+          const description = await call('capabilities.describe', { id: 'builtin.' + id }, context);
+          expect(JSON.parse(description.output)).toMatchObject(expected);
+          expect(description.output).not.toContain(wrongVendor);
+          const result = await call('builtin.' + id, { prompt: 'garden', query: 'garden', code: 'print(42)' }, context);
+          expect(result.ok).toBe(false);
+          expect(result.output).toContain('OPENAI_API_KEY_NOT_CONFIGURED');
+        }
+        expect((await call('builtin.file_search', { query: 'local' }, context)).ok).toBe(true);
+      }
+      const describe = async (ctx: Partial<Parameters<typeof executeLiveToolCall>[0]>) =>
+        JSON.parse((await call('capabilities.describe', { id: 'builtin:image_generation' }, ctx)).output);
+      expect(await describe(configured)).toMatchObject({ availability: 'available', callable: true });
+      expect(await describe({ ...configured, role: 'reviewer' })).toMatchObject({ callable: false });
+      expect(await describe({ ...configured, offeredTools: new Set(['capabilities.describe']) })).toMatchObject({ callable: false });
+      expect((await call('builtin.web_search', { query: wrongVendor }, configured)).ok).toBe(false);
+      expect(fetch).not.toHaveBeenCalled();
+      fetch.mockRejectedValueOnce(new Error('x-api-key: ' + wrongVendor));
+      const error = await call('builtin.web_search', { query: 'garden' }, configured);
+      expect(JSON.stringify(error)).not.toContain(wrongVendor);
+      expect(fetch).toHaveBeenCalledWith('https://api.openai.com/v1/responses', expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer fixture-key' }), redirect: 'error',
+      }));
+    } finally { fetch.mockRestore(); }
   });
 
   it('rejects every disabled built-in before dispatch, including a revoked image grant', async () => {
@@ -302,6 +466,16 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     expect(result.ok, result.summary).toBe(true);
     expect(JSON.parse(result.output).stdout).toContain('IDEA-QEMU-OK');
   }, 12_000);
+
+  it('rejects attempts by an executor or reporter to bind their document to a checklist before writing', async () => {
+    const { call, wsRoot } = fixture();
+    for (const [role, docRef] of [['executor', 'handoffs/bad.md'], ['reporter', 'reports/bad.md']] as const) {
+      const result = await call('documents.write', { docRef, checklistId: 'another', content: 'test' }, { role });
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('CHECKLIST_DOCUMENT_COORDINATOR_ONLY');
+      expect(existsSync(join(wsRoot, '.agent-idea/docs', docRef))).toBe(false);
+    }
+  });
 
   it('allows role-scoped documents.write inside .agent-idea/docs while denying source writes for non-executors (INV-07)', async () => {
     const env = setupRuntime('agent-idea-rt-docs');
@@ -916,7 +1090,7 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     const h = new BackendIpcHandler(makeTempDir('provider-interrupted-'));
     const projectId = 'parallel';
     const internals = h as unknown as {
-      openAiApiKey: string | null;
+      credentials: { openai: string | null };
       runtimes: Map<string, { runtime: ProjectRuntime }>;
       runLiveProjectPipeline(id: string): Promise<void>;
       runLiveRoleSession(args: { role: string; workingContext: string; latestTurn: string }): Promise<unknown>;
@@ -940,7 +1114,7 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
         ...(role === 'executor' && workingContext.startsWith('Assigned Milestone: lost ') ? { error: 'ECONNRESET' } : {}),
         ...(role === 'reviewer' ? { reviewVerdict: { verdict: 'PASS', summary: 'checked independent task' } } : {}),
       }));
-      internals.openAiApiKey = 'fixture-no-network';
+      internals.credentials.openai = 'fixture-no-network';
       await internals.runLiveProjectPipeline(projectId);
       const state = runtime.getState();
       expect(state.milestones.lost?.state).toBe('BLOCKED');
@@ -956,7 +1130,7 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
       expect(calls.mock.calls.find(([a]) => a.role === 'reporter')?.[0].workingContext)
         .toContain('Interrupted before handoff: lost');
     } finally {
-      internals.openAiApiKey = null;
+      internals.credentials.openai = null;
       h.shutdown();
     }
   });

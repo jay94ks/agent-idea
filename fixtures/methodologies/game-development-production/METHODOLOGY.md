@@ -8,7 +8,13 @@ recommendedRoles: [coordinator, executor, reviewer]
 
 # Game Development & Playable Systems
 
+Choose the smallest relevant companion. Use methodology.algorithmic-thinking for order-independent decisions and methodology.state-machines for cancellation and recovery. Use methodology.world-engine to test a traversable slice and methodology.physics for quantitative contact checks. Separate musical transitions (methodology.music) from immediate event feedback (methodology.sound-effects). Test each during replay, retry and a dropped frame.
+
 Use this methodology for 2D/3D games, interactive puzzles, simulations, and playable web/desktop prototypes.
+
+For a Godot game, anchor the first playable loop in the main scene configured by `project.godot`. Test the supplied models with the target editor before building gameplay around them. Prioritize the requested controls, visible reactions and restart. Defer extra modes, platforms and mechanics outside the brief.
+
+Use the built-in game-ui methodology and skill.game-ui for readable HUDs, protected playfields, input focus and localization checks.
 
 For a new mission or progression proposal, start with the built-in `game-content-planning` methodology. Keep unresolved balance changes out of a rendering task. For a character that fractures, use the character cut-surface study under `3d-game-shading` and allocate separate acceptance checks for geometry, physics, settled state and retry.
 
@@ -32,7 +38,7 @@ For a new mission or progression proposal, start with the built-in `game-content
 
 ## Phase 4 — Verification & Pitfalls
 - Test edge cases: tiny maps, instant-win first moves, rapid double-clicks, zero-delta/huge-delta frames (tab switching), and restart state leakage.
-- Use `deliverable.verify` to assert canvas/board presence, zero console errors, and readable layout in sandboxed Chromium.
+- For web builds, use `deliverable.verify` to assert canvas/board presence, zero console errors, and readable layout in sandboxed Chromium.
 
 ## Integration checkpoints
 

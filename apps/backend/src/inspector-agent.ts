@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import type { Clock } from '@agent-idea/contracts';
 import {
-  OpenAIResponsesProvider,
+  providerForModel,
   renderPromptSections,
   type ModelTurnRequest,
   type ToolCallItem,
@@ -92,6 +92,8 @@ export interface InspectorSessionLike {
 }
 
 export interface InspectorAgentContext {
+  projectConventions?: string;
+  currentConventions?: () => string | undefined;
   projectId: string;
   workspaceRoot: string;
   executionMode: string;
@@ -100,6 +102,8 @@ export interface InspectorAgentContext {
   thinkInEnglish: boolean;
   modelId: string;
   openAiApiKey: string | null;
+  anthropicApiKey?: string | null;
+  xaiApiKey?: string | null;
   runtime: ProjectRuntime;
   clock: Clock;
   sessions: InspectorSessionLike[];
@@ -515,9 +519,12 @@ export async function runInspectorChatTurn(ctx: InspectorAgentContext): Promise<
     },
   ]);
 
-  const promptCacheKey = `inspector:${createHash('sha256').update(instructions).update(JSON.stringify(INSPECTOR_TOOLS)).digest('hex').slice(0, 32)}`;
+  let guidance = ctx.projectConventions;
+  const cacheKey = () => 'inspector:' + createHash('sha256').update(instructions).update(JSON.stringify(INSPECTOR_TOOLS))
+    .update(guidance ?? '').digest('hex').slice(0, 32);
+  let promptCacheKey = cacheKey();
 
-  if (!ctx.openAiApiKey) {
+  if (!ctx.openAiApiKey && !ctx.anthropicApiKey && !ctx.xaiApiKey) {
     const lines: string[] = [];
     if (ctx.reportLanguage === 'ko') {
       lines.push(`### 런타임 진단 요약 (읽기 전용 오프라인 분석)`);
@@ -597,9 +604,10 @@ export async function runInspectorChatTurn(ctx: InspectorAgentContext): Promise<
     };
   }
 
-  const provider = new OpenAIResponsesProvider({ apiKey: ctx.openAiApiKey });
-  const inputHistory: ModelTurnRequest['input'] = [
-    ...ctx.priorMessages.slice(-10).map((m) => ({
+  const provider = providerForModel(ctx.modelId, ctx);
+  const buildInput = (resume: boolean): ModelTurnRequest['input'] => [
+    ...(guidance ? [{ role: 'user' as const, content: guidance }] : []),
+    ...(resume ? [] : ctx.priorMessages.slice(-10)).map((m) => ({
       role: m.role,
       content: m.text.slice(0, 1400),
     })),
@@ -619,8 +627,20 @@ export async function runInspectorChatTurn(ctx: InspectorAgentContext): Promise<
   let totalCachedTokens = 0;
   let totalOutputTokens = 0;
   const maxRounds = 8;
+  let inputHistory = buildInput(false);
+  const refresh = () => {
+    if (!ctx.currentConventions) return;
+    const next = ctx.currentConventions();
+    if (next === guidance) return;
+    guidance = next;
+    promptCacheKey = cacheKey();
+    inputHistory = buildInput(true);
+    inputHistory.push({ role: 'user', content: 'Project conventions changed. Continue this diagnostic under the current scope. Completed checks: ' +
+      JSON.stringify(steps.map(s => [s.label, s.status])) });
+  };
 
   for (let round = 0; round < maxRounds; round++) {
+    refresh();
     let roundText = '';
     let toolCalls: ToolCallItem[] = [];
     for await (const ev of provider.runTurn(
@@ -641,12 +661,12 @@ export async function runInspectorChatTurn(ctx: InspectorAgentContext): Promise<
       } else if (ev.type === 'completed') {
         roundText = ev.outputText;
         toolCalls = ev.toolCalls;
-      } else if (ev.type === 'error') {
+      } else if (ev.type === 'error' || ev.type === 'incomplete') {
         return {
           message: {
             id: `insp-err-${ctx.clock.now()}`,
             role: 'assistant',
-            text: `Inspector diagnostic error: ${ev.code}: ${ev.message}`,
+            text: ev.type === 'incomplete' ? 'Inspector response incomplete' : `Inspector diagnostic error: ${ev.code}: ${ev.message}`,
             steps,
             timestamp: ctx.clock.now(),
           },
@@ -681,6 +701,7 @@ export async function runInspectorChatTurn(ctx: InspectorAgentContext): Promise<
   }
 
   if (!replyText) {
+    refresh();
     inputHistory.push({
       role: 'developer',
       content: 'Tool round limit reached. Do not call any more tools. Provide your concise diagnostic report and recommendations now.',

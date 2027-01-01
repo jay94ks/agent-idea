@@ -1,0 +1,63 @@
+{
+  "domain": "algorithmic-thinking",
+  "status": "NOT RUN",
+  "observed": null,
+  "cases": [
+    {
+      "start": [
+        0,
+        2
+      ],
+      "target": [
+        1,
+        1
+      ],
+      "result": [
+        0,
+        2
+      ]
+    },
+    {
+      "start": [
+        1,
+        2
+      ],
+      "target": [
+        2,
+        1
+      ],
+      "result": [
+        1,
+        2
+      ]
+    },
+    {
+      "start": [
+        0,
+        1
+      ],
+      "target": [
+        1,
+        2
+      ],
+      "result": [
+        1,
+        2
+      ]
+    },
+    {
+      "start": [
+        0,
+        1
+      ],
+      "target": [
+        1,
+        1
+      ],
+      "result": [
+        0,
+        1
+      ]
+    }
+  ]
+}

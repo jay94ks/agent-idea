@@ -5,6 +5,7 @@ export * from './wait-graph.js';
 export * from './message-router.js';
 export * from './scheduler.js';
 export * from './project-runtime.js';
+export * from './desk-requests.js';
 export * from './intake-manager.js';
 export * from './review-policy.js';
 export * from './feedback-reporter.js';

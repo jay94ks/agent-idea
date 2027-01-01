@@ -1,0 +1,29 @@
+{
+  "domain": "concept-design",
+  "status": "NOT RUN",
+  "observed": null,
+  "variants": [
+    {
+      "id": "A",
+      "clear": true,
+      "cue": true,
+      "recognition": 3,
+      "cost": 1
+    },
+    {
+      "id": "B",
+      "clear": true,
+      "cue": true,
+      "recognition": 5,
+      "cost": 3
+    },
+    {
+      "id": "C",
+      "clear": false,
+      "cue": true,
+      "recognition": 6,
+      "cost": 1
+    }
+  ],
+  "preferred": "B"
+}

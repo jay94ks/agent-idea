@@ -9,6 +9,43 @@ const GLB = 'model/gltf-binary';
 const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const inputRoot = (root: string, project: string) => join(root, 'chat-inputs', sha(project));
 
+const GLB_JSON_LIMIT = 256 * 1024;
+const GEOMETRY_EXTENSIONS = ['EXT_meshopt_compression', 'KHR_mesh_quantization', 'KHR_draco_mesh_compression'];
+
+/** Only header facts, allowlisted decoder identifiers and a bounded full-file digest leave the workspace. */
+export function localGlbMetadata(gw: ToolGateway, grant: ToolGatewayContext, path: string) {
+  const file = statSync(assertPathWithinRoot(grant.workspaceRoot, path), { bigint: true });
+  if (!file.isFile()) throw new Error('LOCAL_MODEL_ASSET');
+  const header = gw.readWorkspaceBytes(grant, path, 20);
+  const sizeBytes = Number(file.size);
+  const length = header.length === 20 ? header.readUInt32LE(12) : 0;
+  const glb2Header = length > 0 && length % 4 === 0 && length <= sizeBytes - 20 &&
+    header.toString('latin1', 0, 4) === 'glTF' && header.readUInt32LE(4) === 2 &&
+    header.readUInt32LE(8) === sizeBytes && header.toString('latin1', 16, 20) === 'JSON';
+  const facts: { sizeBytes: number; glb2Header: boolean; sha256?: string } = { sizeBytes, glb2Header };
+  const hashable = sizeBytes <= BATCH_LIMIT;
+  if (!glb2Header || (!hashable && length > GLB_JSON_LIMIT)) return facts;
+  // All original chat imports fit BATCH_LIMIT. A prefix of a larger file must never receive a digest.
+  const cap = hashable ? sizeBytes : 20 + length;
+  const bytes = gw.readWorkspaceBytes(grant, path, cap);
+  const after = statSync(assertPathWithinRoot(grant.workspaceRoot, path), { bigint: true });
+  if (bytes.length !== cap || !bytes.subarray(0, 20).equals(header) ||
+      file.dev !== after.dev || file.ino !== after.ino || file.size !== after.size ||
+      file.mtimeNs !== after.mtimeNs || file.ctimeNs !== after.ctimeNs) return facts;
+  if (hashable) facts.sha256 = sha(bytes);
+  if (length > GLB_JSON_LIMIT) return facts;
+  try {
+    const json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(20, 20 + length)));
+    if (json?.asset?.version !== '2.0') return facts;
+    const fields = [json.extensionsUsed, json.extensionsRequired].filter(v => v !== undefined);
+    if (!fields.every(list => Array.isArray(list) && list.every(name => typeof name === 'string'))) return facts;
+    return { ...facts, declaredGeometryExtensions: GEOMETRY_EXTENSIONS.filter(name => fields.some(list => list.includes(name))) };
+  } catch {
+    // A parser diagnostic may quote untrusted model text.
+    return facts;
+  }
+}
+
 interface SelectedFile { name: string; mimeType: string; dataUrl?: string }
 export interface AttachmentManifest {
   name: string;
@@ -21,7 +58,8 @@ export interface AttachmentManifest {
   scope?: 'REFERENCE' | 'EDITABLE_IMPORT';
 }
 
-export function captureBatch(root: string, project: string, message: string, files: SelectedFile[]) {
+export function captureBatch(root: string, project: string, message: string, files: SelectedFile[],
+  destination: 'openai' | 'anthropic' | 'xai' = 'openai') {
   if (files.length > 8) throw new Error('ATTACHMENT_COUNT_LIMIT');
   let remaining = BATCH_LIMIT;
   const decoded = files.map(({ name, mimeType, dataUrl }) => {
@@ -50,12 +88,15 @@ export function captureBatch(root: string, project: string, message: string, fil
   return decoded.map(({ name, mimeType, bytes, model, dataUrl }) => {
     const rec = store.ingestBytes(randomUUID(), name, bytes, model ? 'EDITABLE_IMPORT' : 'REFERENCE', message, {
       classification: 'INTERNAL', retention: 'PROJECT', allowedRecipients: [project],
-      allowedDestinations: model ? ['local'] : ['local', 'openai'],
+      allowedDestinations: model || (destination === 'xai' && !/^image\/(png|jpeg)$/.test(mimeType)) ? ['local'] : ['local', destination],
     });
     const manifest: AttachmentManifest = { name, mimeType, id: rec.id, sizeBytes: rec.sizeBytes,
       sha256: rec.sha256, scope: rec.scope, sourceMessageId: message };
-    const allowed = rec.policy.allowedDestinations.includes('openai');
-    return { manifest, prompt: { id: rec.id, filename: name, mimeType, policyAllowedForOpenAI: allowed,
+    const allowed = rec.policy.allowedDestinations.includes(destination);
+    return { manifest, prompt: { id: rec.id, filename: name, mimeType,
+      policyAllowedForOpenAI: allowed && destination === 'openai',
+      policyAllowedForAnthropic: allowed && destination === 'anthropic',
+      policyAllowedForXai: allowed && destination === 'xai',
       ...(allowed ? { dataUrl } : {}) } };
   });
 }

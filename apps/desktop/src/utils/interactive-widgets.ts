@@ -1,4 +1,8 @@
-import type { InteractiveUiWidget, InteractiveWidgetAction } from '../types/runtime';
+import type { DecisionKind, InteractiveUiWidget, InteractiveWidgetAction } from '../types/runtime';
+
+export function isDecisionKind(kind: string): kind is DecisionKind {
+  return kind === 'question' || kind === 'approval' || kind === 'plan-review';
+}
 
 const FENCE_RE = /```(agent-ui|interactive-html)\s*\r?\n([\s\S]*?)```/gi;
 
@@ -66,6 +70,8 @@ export function extractInlineWidgets(
     try {
       const parsed = JSON.parse(trimmed) as Record<string, unknown>;
       const rawKind = String(parsed.kind ?? parsed.type ?? 'actions');
+      // Only backend-issued, revision-bound records can request a decision.
+      if (isDecisionKind(rawKind)) return full;
       const kind: InteractiveUiWidget['kind'] =
         rawKind === 'html' || rawKind === 'metrics' || rawKind === 'deliverable-preview'
           ? rawKind

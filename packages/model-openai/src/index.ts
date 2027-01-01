@@ -4,3 +4,8 @@ export * from './prompt-spec.js';
 export * from './prompt-composer.js';
 export * from './openai-provider.js';
 export * from './model-catalog.js';
+export * from './anthropic-catalog.js';
+export * from './anthropic-provider.js';
+export * from './provider-factory.js';
+export * from './xai-provider.js';
+export { XAI_FALLBACK_MODELS, GROK_ROLE_MODELS, fetchXaiModelCatalog } from './xai-catalog.js';

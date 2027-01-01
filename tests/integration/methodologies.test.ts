@@ -11,6 +11,24 @@ import { ToolGateway } from '@agent-idea/workspace';
 import { BackendIpcHandler } from '../../apps/backend/src/ipc-server.js';
 import { executeLiveToolCall } from '../../apps/backend/src/live-tool-runner.js';
 
+const pairedDomains = [
+  'wsl-windows',
+  'scientific-reasoning',
+  'inductive-reasoning',
+  'software-engineering-reasoning',
+  'algorithmic-thinking',
+  'state-machines',
+  'chemistry',
+  'physics',
+  'biology',
+  'music',
+  'sound-effects',
+  'character-modeling',
+  'illustration',
+  'concept-design',
+  'world-engine',
+];
+
 const tempDirs: string[] = [];
 function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -31,12 +49,14 @@ describe('Problem-Solving Methodologies (Linked Docs, App/Project Inheritance & 
     const builtinRoot = resolve(process.cwd(), 'fixtures/methodologies');
     const found = mgr.scanRoot(builtinRoot, undefined, { scope: 'builtin', isBuiltin: true });
     const expectedIds = [
+      ...pairedDomains.map(id => 'methodology.' + id),
       'methodology.problem-framing-and-decomposition',
       'methodology.hypothesis-driven-debugging',
       'methodology.software-engineering-delivery',
       'methodology.game-development-production',
       'methodology.game-content-planning',
       'methodology.game-character-motion',
+      'methodology.game-ui',
       'methodology.3d-renderer-architecture',
       'methodology.3d-game-shading',
       'methodology.photorealistic-graphics-pbr',
@@ -71,6 +91,15 @@ describe('Problem-Solving Methodologies (Linked Docs, App/Project Inheritance & 
     expect(gw.readMethodologyFile(approvedGrant, pbrPkg.rootDir, 'files/pbr-ggx-shader.glsl')).toContain('D_GGX');
     expect(mgr.readDocument(pbrPkg.id, 'examples/pbr-to-anime.md').outboundLinks
       .some(link => link.targetPath === 'files/pbr-ggx-shader.glsl' && link.exists)).toBe(true);
+    const hud = mgr.resolvePackage('methodology.game-ui')!;
+    const matrix = JSON.parse(gw.readMethodologyFile(approvedGrant, hud.rootDir, 'files/hud-checks.json'));
+    expect(matrix.tests).toContainEqual(expect.objectContaining({ action: expect.stringContaining('nameplate and clue') }));
+    for (const row of matrix.tests) {
+      expect(row).toMatchObject({ observed: null, evidence: null, status: 'NOT RUN' });
+    }
+    expect(gw.readMethodologyFile(approvedGrant, hud.rootDir, 'examples/board-and-duel.md')).toContain('E5');
+    expect(() => gw.readMethodologyFile({ ...approvedGrant, readOnlyMethodologyRoots: [] }, hud.rootDir,
+      'files/hud-checks.json')).toThrow('METHODOLOGY_ROOT_NOT_APPROVED');
     const content = mgr.resolvePackage('methodology.game-content-planning')!;
     const character = mgr.resolvePackage('methodology.game-character-motion')!;
     const motion = JSON.parse(gw.readMethodologyFile(approvedGrant, character.rootDir, 'files/motion-cases.json'));
@@ -382,6 +411,28 @@ describe('Problem-Solving Methodologies (Linked Docs, App/Project Inheritance & 
       },
     );
     const enabled = methodologyManager.listMethodologies('p-mt');
+    skillManager.scanRoot(resolve(process.cwd(), 'fixtures/skills'), undefined, { scope: 'builtin', isBuiltin: true });
+    for (const domain of pairedDomains) {
+      const skillId = 'skill.' + domain;
+      const methodologyId = 'methodology.' + domain;
+      const context = { projectId: 'p-mt', sessionId: 'exec-1', role: 'executor' as const,
+        workspaceRoot: dbDir, effectiveMode: 'RESTRICTED' as const, runtime, registry, skillManager, methodologyManager, clock };
+      const read = (name: string, parsedArguments: Record<string, string>, granted = true) => executeLiveToolCall(
+        { ...context, skillAllowed: id => granted && id === skillId, listEnabledMethodologies: () => granted ? enabled : [] },
+        { callId: domain + '-' + name, name, argumentsJson: JSON.stringify(parsedArguments), parsedArguments },
+      );
+      const skill = await read('skills.read', { skillId });
+      expect(skill.ok, skillId).toBe(true);
+      expect(skill.output).toContain(methodologyId);
+      expect((await read('skills.read', { skillId }, false)).ok).toBe(false);
+      const method = await read('methodology.read', { methodologyId });
+      expect(method.ok, methodologyId).toBe(true);
+      const relPath = 'files/verification.json';
+      expect(JSON.parse(method.output).content).toContain(relPath);
+      const file = await read('methodology.read', { methodologyId, relPath });
+      expect(JSON.parse(JSON.parse(file.output).content)).toMatchObject({ domain, status: 'NOT RUN', observed: null });
+      expect((await read('methodology.read', { methodologyId, relPath }, false)).ok).toBe(false);
+    }
 
     const lsRes = await executeLiveToolCall(
       {

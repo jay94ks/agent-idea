@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useI18n } from '../i18n';
-import { type SessionEventKind, useRuntimeStore } from '../stores/runtime';
+import { type SessionEventKind, modelProvider, providerLabels, useRuntimeStore } from '../stores/runtime';
+import ModelOptions from './ModelOptions.vue';
 
 const props = defineProps<{ sessionId?: string }>();
 const store = useRuntimeStore();
@@ -92,7 +93,7 @@ function getObserverEvents() {
             </span>
           </div>
           <div class="session-card-sub">
-            {{ s.modelId }} · {{ s.events.length }} steps · {{ s.state }}
+            {{ providerLabels[modelProvider(s.modelId)] }} · {{ s.modelId }} · {{ s.events.length }} steps · {{ s.state }}
           </div>
           <button
             type="button"
@@ -135,9 +136,7 @@ function getObserverEvents() {
               @change="store.setSessionModel(getSessionById()!.sessionId, ($event.target as HTMLSelectElement).value)"
               class="select-light"
             >
-              <option v-for="m in store.modelCatalog" :key="m.id" :value="m.id">
-                {{ m.id }} ({{ m.tierHint }}{{ m.contextWindowTokens ? ` · ${Math.round(m.contextWindowTokens / 1000)}k` : '' }})
-              </option>
+              <ModelOptions :selected="getSessionById()!.modelId" />
             </select>
             <button
               class="btn-secondary btn-xs"

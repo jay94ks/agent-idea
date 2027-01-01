@@ -25,9 +25,26 @@ export interface InteractiveWidgetAction {
   tabKind?: 'watch' | 'pipeline' | 'memory' | 'inspector' | 'preview';
 }
 
+export type DecisionKind = 'question' | 'approval' | 'plan-review';
+
+export interface DecisionResponse {
+  decision: 'answer' | 'approve' | 'reject' | 'revise';
+  choice?: string;
+  comment?: string;
+}
+
+export interface DecisionHolds {
+  pendingDecisionIds?: string[];
+  rejectedDecisionIds?: string[];
+}
+
 export interface InteractiveUiWidget {
   id: string;
-  kind: 'html' | 'actions' | 'metrics' | 'deliverable-preview';
+  kind: 'html' | 'actions' | 'metrics' | 'deliverable-preview' | DecisionKind;
+  targets?: Array<{ kind: 'checklist' | 'milestone'; id: string; title: string }>;
+  options?: string[];
+  response?: DecisionResponse;
+  stale?: boolean;
   title: string;
   description?: string;
   html?: string;
@@ -230,7 +247,7 @@ export interface SessionCompactionSummary {
   toContextEpoch: number;
   tokensBefore: number;
   tokensAfter: number;
-  triggerReason: 'auto-threshold' | 'round-limit' | 'turn-boundary' | 'manual';
+  triggerReason: 'auto-threshold' | 'round-limit' | 'turn-boundary' | 'manual' | 'guidance-change';
   lastCompletedAction: string;
   completedWork: string[];
   pendingNextSteps: string[];
@@ -251,6 +268,7 @@ export interface SessionTimelineEvent {
 
 export interface SessionTimelineEntry {
   sessionId: string;
+  toolInputAt?: number;
   role: string;
   state: 'IDLE' | 'RUNNABLE' | 'RUNNING' | 'WAITING' | 'STOPPING' | 'CLOSED';
   archived: boolean;
@@ -279,7 +297,7 @@ export interface SessionTimelineEntry {
   events: SessionTimelineEvent[];
 }
 
-export interface ChecklistInspectItem {
+export interface ChecklistInspectItem extends DecisionHolds {
   id: string;
   subject: string;
   reasonId?: string;
@@ -288,7 +306,7 @@ export interface ChecklistInspectItem {
   activeDocumentRef?: string;
 }
 
-export interface MilestoneInspectItem {
+export interface MilestoneInspectItem extends DecisionHolds {
   id: string;
   revision: number;
   state: string;
@@ -331,11 +349,11 @@ export interface RuntimeInternalSnapshot {
   };
 }
 
-export type MdiTabKind = 'chat' | 'observer' | 'pipeline' | 'watch' | 'memory' | 'detail' | 'capabilities' | 'settings' | 'inspector' | 'preview';
+export type MdiTabKind = 'chat' | 'observer' | 'pipeline' | 'watch' | 'memory' | 'detail' | 'capabilities' | 'settings' | 'inspector' | 'explorer' | 'preview';
 
 export type WorkspaceViewMode = 'simple' | 'advanced' | 'deep';
 
-export type AdvancedDeckTab = 'watch' | 'pipeline' | 'memory' | 'inspector' | 'observer' | 'capabilities' | 'preview' | 'detail';
+export type AdvancedDeckTab = 'watch' | 'pipeline' | 'memory' | 'inspector' | 'explorer' | 'observer' | 'capabilities' | 'preview' | 'detail';
 
 export type DetailTabKind = 'activity' | 'checklist' | 'milestone';
 
@@ -602,8 +620,43 @@ export interface ProjectSettingsOverride {
   enabledMethodologies?: Record<string, boolean>;
 }
 
+export const explorerTriggers = ['failure', 'tradeoff', 'assumption', 'review', 'opportunity'] as const;
+export const explorerFocuses = ['implementation', 'architecture', 'framing', 'measurement', 'requirements', 'goal'] as const;
+export const explorerFields = ['rejectIf', 'limit', 'source', 'mechanism', 'mapping', 'prediction', 'test'] as const;
+
+export interface ExplorerSession {
+  requestId: string;
+  modelId: string;
+  trigger: typeof explorerTriggers[number];
+  focus: typeof explorerFocuses[number];
+  timestamp: number;
+  usage?: { inputTokens: number; outputTokens: number };
+  result: {
+    outcome: 'experiment' | 'question' | 'none';
+    summary: string;
+    question?: string;
+    candidates: Array<Record<typeof explorerFields[number] | 'title', string>>;
+  };
+}
+
+export interface ExplorerState {
+  running: boolean;
+  requestId?: string;
+  session?: ExplorerSession;
+}
+
 export interface ProjectUiState {
   projectId: string;
+  // In-memory only. Never include the research brief in the project layout.
+  explorer: {
+    trigger: ExplorerSession['trigger'] | '';
+    focus: ExplorerSession['focus'] | '';
+    question: string;
+    evidence: string;
+    modelId: string;
+    updates: number;
+  };
+  inspectorModelId?: string;
   name: string;
   folderPath: string;
   sourceKind: 'NEW' | 'LOCAL_FOLDER' | 'LOCAL_GIT';
@@ -612,6 +665,7 @@ export interface ProjectUiState {
   stopped: boolean;
   safetyEpoch: number;
   messages: ChatItem[];
+  decisionDrafts: Record<string, { choice: string; comment: string }>;
   checklists: ChecklistInspectItem[];
   milestones: MilestoneInspectItem[];
   sessions: SessionTimelineEntry[];
@@ -622,8 +676,11 @@ export interface ProjectUiState {
   activeGroupId: string;
 }
 
+export type ApiProvider = 'openai' | 'anthropic' | 'xai';
+
 export interface CatalogModelEntry {
   id: string;
+  provider?: ApiProvider;
   ownedBy: string;
   tierHint: 'fast' | 'balanced' | 'reasoning';
   modalities: Array<'text' | 'image' | 'file'>;
@@ -634,5 +691,5 @@ export interface CatalogModelEntry {
   recommendedFor?: string[];
   strengths?: string[];
   tradeoffs?: string[];
-  source: 'openai-api' | 'deterministic-fallback';
+  source: 'openai-api' | 'anthropic-api' | 'xai-api' | 'deterministic-fallback';
 }

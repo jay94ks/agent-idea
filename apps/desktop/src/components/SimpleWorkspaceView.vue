@@ -120,6 +120,8 @@ async function openInDeep() {
             @click="store.openChecklistDetail(c.id)"
           >
             {{ c.subject }} · {{ c.state }}
+            <span v-if="c.pendingDecisionIds?.length"> · {{ t('decision.pending') }}</span>
+            <span v-if="c.rejectedDecisionIds?.length"> · {{ t('decision.onHold') }}</span>
           </button>
           <button
             v-for="m in proj.milestones"
@@ -130,6 +132,8 @@ async function openInDeep() {
             @click="store.openMilestoneDetail(m.id)"
           >
             {{ m.title || m.id }} · {{ m.state }}
+            <span v-if="m.pendingDecisionIds?.length"> · {{ t('decision.pending') }}</span>
+            <span v-if="m.rejectedDecisionIds?.length"> · {{ t('decision.onHold') }}</span>
           </button>
         </div>
       </section>

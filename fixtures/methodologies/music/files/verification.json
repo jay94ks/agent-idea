@@ -1,0 +1,12 @@
+{
+  "domain": "music",
+  "status": "NOT RUN",
+  "observed": null,
+  "bpmQuarter": 120,
+  "quartersPerBar": 4,
+  "bars": 8,
+  "sampleRateHz": 48000,
+  "endFrameExclusive": 768000,
+  "requestSeconds": 5.3,
+  "nextBarSeconds": 6
+}

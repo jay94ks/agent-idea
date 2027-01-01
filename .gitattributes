@@ -2,5 +2,18 @@
 examples/miner/assets/agent-glb.js binary
 examples/miner/assets/luna.glb.js binary
 examples/miner/assets/luna.glb binary
+examples/miner-vulkan/assets/agent-glb.js binary
+examples/miner-vulkan/assets/luna.glb.js binary
+examples/miner-vulkan/assets/luna.glb binary
+examples/fighter/assets/*.glb binary
+examples/fighter/assets/*.mp3 binary
+examples/fighter/scripts/*.gd text eol=lf
+examples/fighter/scenes/*.tscn text eol=lf
+examples/fighter/project.godot text eol=lf
+examples/fusion/assets/*.glb binary
+examples/fusion/scripts/*.gd text eol=lf
+examples/fusion/tools/*.gd text eol=lf
+examples/fusion/main.tscn text eol=lf
+examples/fusion/project.godot text eol=lf
 examples/miner/native/vulkan/*.sh text eol=lf
 examples/miner/native/vulkan/Makefile text eol=lf

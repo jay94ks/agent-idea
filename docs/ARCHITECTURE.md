@@ -1,17 +1,23 @@
 # Architecture Overview
 
-[한국어 (Korean)](docs/ko/ARCHITECTURE.md) · [README](../README.md) · [Security](SECURITY.md)
+[한국어 (Korean)](ko/ARCHITECTURE.md) · [README](../README.md) · [Security](SECURITY.md)
 
-Agent Idea is built as a TypeScript modular monolith across `packages/*` and `apps/*`:
+Agent Idea is built as a TypeScript modular monolith across `packages/*` and `apps/*`.
+
+## From a request to a decision
+
+Conversation receives the request. Coordinator plans the work, Executor makes changes, Reviewer checks evidence and Reporter summarizes the outcome. A [desk decision](../packages/runtime/src/desk-requests.ts) can hold the linked milestones or checklist items until the user responds. [Quick Explorer](EXPLORER.md) returns a proposal that the user can bring to Conversation. The optional [guidance reviewer](../apps/backend/src/guidance-review.ts) uses application settings and the project budget in a separate session without project instructions, tools or memory.
+
+The backend watches shared and role-specific guidance and applies changes at a safe compaction boundary. The Executor retains the last 12 successful changes for its current assignment separately from the summary, recording up to eight paths of 192 characters per change and counting omissions. Review still requires evidence from the candidate being assessed. See [the Fusion incident](DECISIONS.md#d-433--preserve-write-receipts-through-executor-compaction).
 
 ## Core Packages
 
 - **`packages/contracts`:** Shared Zod schemas, `LiveEvent`, `SessionEnvelope`, `Clock`/`FakeClock`, proposal DTOs (`IntakeProposal`, `PlanProposal`, `ReviewVerdict`, `AssignmentBrief`), `MilestoneRecord` (including `assignedModel`, `modelSelectionRationale`, `sandboxProfile`), and `StatusProjection`.
 - **`packages/persistence`:** Local SQLite journal and snapshots (`SqliteStore` with WAL mode, `PersistenceWorker` with bounded queues and contiguous ACK tracking).
 - **`packages/runtime`:** In-memory deterministic runtime (`ProjectRuntime`, `RecoveryManager`, `MessageRouter`, `DagScheduler`, `HierarchicalBudgetAllocator`, `EffectGateway`, intake/review/feedback engines, and `evaluateReanchor`).
-- **`packages/model-openai`:** OpenAI Responses API streaming adapter (`OpenAIResponsesProvider`), latest GPT-6 catalog & generation-aware selector (`DEFAULT_MODEL_ID='gpt-6.2-sol'`, `DEFAULT_ROLE_MODELS`, 1.05M context limits, model strengths/tradeoffs guide for Coordinator), and cache-friendly `composeRolePrompt` with deterministic tool sorting and `prompt_cache_key`.
+- **`packages/model-openai`:** [Provider selection](../packages/model-openai/src/provider-factory.ts) routes each session by model to OpenAI Responses, Anthropic Messages or xAI Responses. The package also owns the model catalogs and `composeRolePrompt`. [Batch mode](BATCH_MODE.md) remains a research proposal.
 - **`packages/workspace`:** Git worktree manager (`GitWorkspaceManager`), single-flight `IntegrationQueue`, `ToolGateway` (including `writeWorkspaceFile` with recursive directory creation, role-scoped `writeRuntimeDocument` under `.agent-idea/docs/`, and sandboxed `runCommandWithTelemetry`), OS sandbox runner (`sandbox.ts`, `windows-sandbox.ts`, native `win-appcontainer-sandbox.c`), and QEMU/KVM emulator runner (`qemu-emulator.ts`).
-- **`packages/capabilities`:** `CapabilityRegistry`, stdio/HTTP MCP client (`McpClientManager`), filesystem-backed `SkillManager`, and built-in feature catalog (`builtin-features.ts`).
+- **`packages/capabilities`:** `CapabilityRegistry`, stdio/HTTP MCP client (`McpClientManager`), filesystem-backed `SkillManager` and `MethodologyManager` with read-only package access, and built-in feature catalog (`builtin-features.ts`).
 - **`packages/memory`:** Versioned per-role memory companions (`MemoryStore` with disk `exportSnapshot`/`importSnapshot` persistence under `<appDataRoot>/memory/<projectId>.json`), asymmetric role allowlists, two-stage recall (`RecallEngine`), and transitive forgetting.
 
 ## Applications
