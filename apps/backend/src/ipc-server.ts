@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   CapabilityRegistry,
+  MethodologyManager,
   SkillManager,
   registerCodexBuiltinFeatures,
   resolveEffectiveBuiltinFeatures,
@@ -247,6 +249,58 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
     skillId: z.string().min(1),
     projectId: z.string().optional(),
   }),
+  z.object({ id: z.string(), type: z.literal('METHODOLOGY_LIST'), projectId: z.string().optional() }),
+  z.object({
+    id: z.string(),
+    type: z.literal('METHODOLOGY_READ_FILE'),
+    methodologyId: z.string().min(1),
+    relPath: z.string().optional(),
+    projectId: z.string().optional(),
+  }),
+  z.object({
+    id: z.string(),
+    type: z.literal('METHODOLOGY_UPSERT'),
+    scope: z.enum(['app', 'project']),
+    projectId: z.string().optional(),
+    name: z.string().min(1),
+    title: z.string().optional(),
+    description: z.string().min(1),
+    tags: z.array(z.string()).optional(),
+    recommendedRoles: z.array(z.string()).optional(),
+    body: z.string(),
+    linkedFiles: z.array(z.object({ relPath: z.string().min(1), content: z.string() })).optional(),
+  }),
+  z.object({
+    id: z.string(),
+    type: z.literal('METHODOLOGY_UPSERT_FILE'),
+    scope: z.enum(['app', 'project']),
+    projectId: z.string().optional(),
+    methodologyId: z.string().min(1),
+    relPath: z.string().min(1),
+    content: z.string(),
+  }),
+  z.object({
+    id: z.string(),
+    type: z.literal('METHODOLOGY_REMOVE_FILE'),
+    scope: z.enum(['app', 'project']),
+    projectId: z.string().optional(),
+    methodologyId: z.string().min(1),
+    relPath: z.string().min(1),
+  }),
+  z.object({
+    id: z.string(),
+    type: z.literal('METHODOLOGY_INSTALL'),
+    scope: z.enum(['app', 'project']),
+    projectId: z.string().optional(),
+    sourcePath: z.string().min(1),
+  }),
+  z.object({
+    id: z.string(),
+    type: z.literal('METHODOLOGY_REMOVE'),
+    scope: z.enum(['app', 'project']),
+    projectId: z.string().optional(),
+    methodologyId: z.string().min(1),
+  }),
   z.object({
     id: z.string(),
     type: z.literal('SET_OPENAI_API_KEY'),
@@ -318,6 +372,7 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
     roleModels: z.record(z.string(), z.string()).optional(),
     enabledFeatures: z.record(z.string(), z.boolean()).optional(),
     enabledSkills: z.record(z.string(), z.boolean()).optional(),
+    enabledMethodologies: z.record(z.string(), z.boolean()).optional(),
   }),
   z.object({
     id: z.string(),
@@ -340,6 +395,7 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
     roleModels: z.record(z.string(), z.string().nullable()).optional(),
     enabledFeatures: z.record(z.string(), z.boolean().nullable()).optional(),
     enabledSkills: z.record(z.string(), z.boolean().nullable()).optional(),
+    enabledMethodologies: z.record(z.string(), z.boolean().nullable()).optional(),
   }),
   z.object({ id: z.string(), type: z.literal('GET_EFFECTIVE_SETTINGS'), projectId: z.string() }),
   z.object({ id: z.string(), type: z.literal('INSPECTOR_GET_STATE'), projectId: z.string() }),
@@ -440,6 +496,7 @@ export class BackendIpcHandler {
   private readonly clock = new RealClock();
   private readonly registry = new CapabilityRegistry();
   private readonly skillManager = new SkillManager(this.registry);
+  private readonly methodologyManager = new MethodologyManager(this.registry);
   private openAiApiKey: string | null = null;
   private selectedModel = DEFAULT_MODEL_ID;
   private sessionCompactThresholdTokens = 64_000;
@@ -496,6 +553,7 @@ export class BackendIpcHandler {
   private roleModels = new Map<string, string>();
   private appEnabledFeatures: Record<string, boolean> = {};
   private appEnabledSkills: Record<string, boolean> = {};
+  private appEnabledMethodologies: Record<string, boolean> = {};
   private projectUiLayouts = new Map<string, z.infer<typeof ProjectUiLayoutSchema>>();
   private projectSettingsOverrides = new Map<
     string,
@@ -541,6 +599,7 @@ export class BackendIpcHandler {
       roleModels: Record<string, string>;
       enabledFeatures?: Record<string, boolean>;
       enabledSkills?: Record<string, boolean>;
+      enabledMethodologies?: Record<string, boolean>;
     }
   >();
   private sessionModels = new Map<string, { modelId: string; rationale: string; source: string }>();
@@ -578,8 +637,17 @@ export class BackendIpcHandler {
     }
     registerCodexBuiltinFeatures(this.registry);
     this.loadPersistedSettings();
+    const moduleDir = dirname(fileURLToPath(import.meta.url));
+    const resolveFixtureRoot = (name: string): string => {
+      const candidates = [
+        resolve(process.cwd(), `fixtures/${name}`),
+        resolve(moduleDir, `../../../fixtures/${name}`),
+        resolve(moduleDir, `../../fixtures/${name}`),
+      ];
+      return candidates.find((c) => existsSync(c)) ?? candidates[0]!;
+    };
     try {
-      this.skillManager.scanRoot(resolve(process.cwd(), 'fixtures/skills'), undefined, {
+      this.skillManager.scanRoot(resolveFixtureRoot('skills'), undefined, {
         scope: 'builtin',
         isBuiltin: true,
       });
@@ -593,6 +661,22 @@ export class BackendIpcHandler {
       });
     } catch {
       // Optional app skills root
+    }
+    try {
+      this.methodologyManager.scanRoot(resolveFixtureRoot('methodologies'), undefined, {
+        scope: 'builtin',
+        isBuiltin: true,
+      });
+    } catch {
+      // Optional bundled methodologies root
+    }
+    try {
+      this.methodologyManager.scanRoot(join(appDataRoot, 'methodologies'), undefined, {
+        scope: 'app',
+        isBuiltin: false,
+      });
+    } catch {
+      // Optional app methodologies root
     }
   }
 
@@ -644,6 +728,7 @@ export class BackendIpcHandler {
         roleModels?: Record<string, string>;
         enabledFeatures?: Record<string, boolean>;
         enabledSkills?: Record<string, boolean>;
+        enabledMethodologies?: Record<string, boolean>;
         projectSettingsOverrides?: Record<
           string,
           {
@@ -663,6 +748,7 @@ export class BackendIpcHandler {
             roleModels: Record<string, string>;
             enabledFeatures?: Record<string, boolean>;
             enabledSkills?: Record<string, boolean>;
+            enabledMethodologies?: Record<string, boolean>;
           }
         >;
         projectSessions?: Record<string, ManagedSessionRecord[]>;
@@ -730,6 +816,9 @@ export class BackendIpcHandler {
       if (parsed.enabledSkills) {
         this.appEnabledSkills = { ...parsed.enabledSkills };
       }
+      if (parsed.enabledMethodologies) {
+        this.appEnabledMethodologies = { ...parsed.enabledMethodologies };
+      }
       if (parsed.roleModels) {
         for (const [r, m] of Object.entries(parsed.roleModels)) {
           if (m) this.roleModels.set(r, m);
@@ -748,6 +837,7 @@ export class BackendIpcHandler {
             roleModels: ov.roleModels ?? {},
             enabledFeatures: ov.enabledFeatures ? { ...ov.enabledFeatures } : undefined,
             enabledSkills: ov.enabledSkills ? { ...ov.enabledSkills } : undefined,
+            enabledMethodologies: ov.enabledMethodologies ? { ...ov.enabledMethodologies } : undefined,
           });
         }
       }
@@ -828,6 +918,7 @@ export class BackendIpcHandler {
         roleModels: Object.fromEntries(this.roleModels.entries()),
         enabledFeatures: this.appEnabledFeatures,
         enabledSkills: this.appEnabledSkills,
+        enabledMethodologies: this.appEnabledMethodologies,
         projectSettingsOverrides: Object.fromEntries(this.projectSettingsOverrides.entries()),
         projectSessions: Object.fromEntries(this.projectSessions.entries()),
         projectMessages: Object.fromEntries(this.projectMessages.entries()),
@@ -1092,6 +1183,7 @@ export class BackendIpcHandler {
             executionMode: eff.executionMode,
             workspaceRoot: wsRoot,
             readOnlySkillRoots: this.skillManager.getApprovedSkillRoots(req.projectId),
+            readOnlyMethodologyRoots: this.methodologyManager.getApprovedMethodologyRoots(req.projectId),
             writable: false,
             fenceValid: true,
           };
@@ -1204,16 +1296,43 @@ export class BackendIpcHandler {
             };
           }
 
-          const fdRes = await this.runLiveRoleSession({
+          let fdRes = await this.runLiveRoleSession({
             projectId: req.projectId,
             sessionId: `conv-${req.projectId}`,
             role: 'conversation',
             latestTurn: req.text,
-            maxRounds: 6,
+            maxRounds: 8,
             attachments: req.attachments,
           });
           if (fdRes.error) {
             return { id: req.id, ok: false, error: fdRes.error };
+          }
+          // If Front Desk explored tools without submitting an IntakeProposal for an actionable goal, give it 1 concise follow-up nudge
+          const didIntake = fdRes.steps.some((s) => s.label === 'intake.propose');
+          const looksActionable =
+            req.text.trim().length >= 30 &&
+            !req.text.trim().startsWith('/status') &&
+            /\b(add|build|create|implement|upgrade|fix|refactor|design|test|verify|render|만들|추가|구현|수정|업그레이드|개선|개발|적용)\b/i.test(
+              req.text,
+            );
+          if (!didIntake && looksActionable && !entry.runtime.getState().stoppedScopes.includes('*')) {
+            const nudgeRes = await this.runLiveRoleSession({
+              projectId: req.projectId,
+              sessionId: `conv-${req.projectId}`,
+              role: 'conversation',
+              maxRounds: 4,
+              workingContext: `PREVIOUS_INTAKE_NOTE: ${fdRes.replyText.slice(0, 600)}\nDo NOT repeat file/capability discovery loops. Call intake.propose NOW to decompose the user's actionable requirements into concrete checklist items so the Coordinator and Executor pipeline can begin.`,
+              latestTurn: req.text,
+            });
+            if (!nudgeRes.error) {
+              fdRes = {
+                ...nudgeRes,
+                steps: [...fdRes.steps, ...nudgeRes.steps],
+                totalCachedTokens: fdRes.totalCachedTokens + nudgeRes.totalCachedTokens,
+                totalInputTokens: fdRes.totalInputTokens + nudgeRes.totalInputTokens,
+                uiWidgets: [...(fdRes.uiWidgets ?? []), ...(nudgeRes.uiWidgets ?? [])],
+              };
+            }
           }
           const replyText = fdRes.replyText;
           const finalSteps =
@@ -1348,6 +1467,101 @@ export class BackendIpcHandler {
             data: { skills: this.resolveSkillsList(req.projectId) },
           };
         }
+        case 'METHODOLOGY_LIST': {
+          return {
+            id: req.id,
+            ok: true,
+            data: { methodologies: this.resolveMethodologiesList(req.projectId) },
+          };
+        }
+        case 'METHODOLOGY_READ_FILE': {
+          const doc = this.methodologyManager.readDocument(
+            req.methodologyId,
+            req.relPath ?? 'METHODOLOGY.md',
+            req.projectId,
+          );
+          return { id: req.id, ok: true, data: doc };
+        }
+        case 'METHODOLOGY_UPSERT': {
+          const targetRoot =
+            req.scope === 'project' && req.projectId
+              ? join(this.appDataRoot, 'project-methodologies', req.projectId)
+              : join(this.appDataRoot, 'methodologies');
+          const saved = this.methodologyManager.upsertMethodology(
+            targetRoot,
+            {
+              name: req.name,
+              title: req.title,
+              description: req.description,
+              tags: req.tags,
+              recommendedRoles: req.recommendedRoles,
+              body: req.body,
+              linkedFiles: req.linkedFiles,
+            },
+            {
+              scope: req.scope,
+              projectId: req.scope === 'project' ? req.projectId : undefined,
+            },
+          );
+          return {
+            id: req.id,
+            ok: true,
+            data: { methodology: saved, methodologies: this.resolveMethodologiesList(req.projectId) },
+          };
+        }
+        case 'METHODOLOGY_UPSERT_FILE': {
+          const updated = this.methodologyManager.upsertLinkedFile(
+            req.methodologyId,
+            req.relPath,
+            req.content,
+            {
+              scope: req.scope,
+              projectId: req.scope === 'project' ? req.projectId : undefined,
+            },
+          );
+          return {
+            id: req.id,
+            ok: true,
+            data: { methodology: updated, methodologies: this.resolveMethodologiesList(req.projectId) },
+          };
+        }
+        case 'METHODOLOGY_REMOVE_FILE': {
+          const updated = this.methodologyManager.removeLinkedFile(req.methodologyId, req.relPath, {
+            scope: req.scope,
+            projectId: req.scope === 'project' ? req.projectId : undefined,
+          });
+          return {
+            id: req.id,
+            ok: true,
+            data: { methodology: updated, methodologies: this.resolveMethodologiesList(req.projectId) },
+          };
+        }
+        case 'METHODOLOGY_INSTALL': {
+          const targetRoot =
+            req.scope === 'project' && req.projectId
+              ? join(this.appDataRoot, 'project-methodologies', req.projectId)
+              : join(this.appDataRoot, 'methodologies');
+          const installed = this.methodologyManager.installFromFolder(req.sourcePath, targetRoot, {
+            scope: req.scope,
+            projectId: req.scope === 'project' ? req.projectId : undefined,
+          });
+          return {
+            id: req.id,
+            ok: true,
+            data: { methodology: installed, methodologies: this.resolveMethodologiesList(req.projectId) },
+          };
+        }
+        case 'METHODOLOGY_REMOVE': {
+          const removed = this.methodologyManager.removeMethodology(req.methodologyId, {
+            scope: req.scope,
+            projectId: req.scope === 'project' ? req.projectId : undefined,
+          });
+          return {
+            id: req.id,
+            ok: true,
+            data: { removed, methodologies: this.resolveMethodologiesList(req.projectId) },
+          };
+        }
         case 'GET_BUILTIN_FEATURES': {
           const projOverride = req.projectId ? this.projectSettingsOverrides.get(req.projectId) : undefined;
           return {
@@ -1389,6 +1603,7 @@ export class BackendIpcHandler {
               executionMode: effectiveMode,
               workspaceRoot: proj.source.managedWorkspaceRef,
               readOnlySkillRoots: this.skillManager.getApprovedSkillRoots(req.projectId),
+              readOnlyMethodologyRoots: this.methodologyManager.getApprovedMethodologyRoots(req.projectId),
               writable: true,
               fenceValid: true,
             },
@@ -1584,8 +1799,10 @@ export class BackendIpcHandler {
               roleModels: Object.fromEntries(this.roleModels.entries()),
               enabledFeatures: this.appEnabledFeatures,
               enabledSkills: this.appEnabledSkills,
+              enabledMethodologies: this.appEnabledMethodologies,
               builtinFeatures: resolveEffectiveBuiltinFeatures(this.appEnabledFeatures),
               skills: this.resolveSkillsList(),
+              methodologies: this.resolveMethodologiesList(),
             },
           };
         }
@@ -1645,6 +1862,11 @@ export class BackendIpcHandler {
               this.appEnabledSkills[sid] = val;
             }
           }
+          if (req.enabledMethodologies) {
+            for (const [mid, val] of Object.entries(req.enabledMethodologies)) {
+              this.appEnabledMethodologies[mid] = val;
+            }
+          }
           this.savePersistedSettings();
           return {
             id: req.id,
@@ -1668,8 +1890,10 @@ export class BackendIpcHandler {
               roleModels: Object.fromEntries(this.roleModels.entries()),
               enabledFeatures: this.appEnabledFeatures,
               enabledSkills: this.appEnabledSkills,
+              enabledMethodologies: this.appEnabledMethodologies,
               builtinFeatures: resolveEffectiveBuiltinFeatures(this.appEnabledFeatures),
               skills: this.resolveSkillsList(),
+              methodologies: this.resolveMethodologiesList(),
             },
           };
         }
@@ -1743,6 +1967,13 @@ export class BackendIpcHandler {
             for (const [sid, val] of Object.entries(req.enabledSkills)) {
               if (val === null) delete cur.enabledSkills[sid];
               else cur.enabledSkills[sid] = val;
+            }
+          }
+          if (req.enabledMethodologies) {
+            cur.enabledMethodologies = cur.enabledMethodologies ?? {};
+            for (const [mid, val] of Object.entries(req.enabledMethodologies)) {
+              if (val === null) delete cur.enabledMethodologies[mid];
+              else cur.enabledMethodologies[mid] = val;
             }
           }
           if (req.emulatorProfiles) {
@@ -2545,9 +2776,10 @@ export class BackendIpcHandler {
     });
     const execModeBanner =
       effectiveExecMode === 'TRUSTED_HOST_EXECUTION'
-        ? 'EXECUTION_MODE: TRUSTED_HOST_EXECUTION — workspace.write, builtin.apply_patch, and sandboxed builtin.workspace_exec ARE enabled.'
-        : 'EXECUTION_MODE: RESTRICTED — workspace.write and builtin.apply_patch ARE enabled for editing project files; shell execution (builtin.workspace_exec) is disabled.';
+        ? 'CURRENT_EXECUTION_MODE: TRUSTED_HOST_EXECUTION — workspace.write, builtin.apply_patch, deliverable.verify, and sandboxed builtin.workspace_exec ARE enabled right now. This overrides any older historical report or handoff mentioning RESTRICTED mode.'
+        : 'CURRENT_EXECUTION_MODE: RESTRICTED — workspace.write, builtin.apply_patch, and static/browser deliverable.verify ARE enabled for editing project files; shell execution (builtin.workspace_exec) is disabled. This overrides any older historical report or handoff.';
     const allowedSkills = this.resolveSkillsList(params.projectId).filter((s) => s.enabled);
+    const allowedMethodologies = this.resolveMethodologiesList(params.projectId).filter((m) => m.enabled);
 
     const sess = (this.projectSessions.get(params.projectId) ?? []).find(
       (s) => s.sessionId === params.sessionId,
@@ -2643,6 +2875,18 @@ export class BackendIpcHandler {
       latestTurn: params.latestTurn,
       availableBuiltinFeatures: allowedBuiltins,
       availableSkills: allowedSkills,
+      availableMethodologies: allowedMethodologies.map((m) => ({
+        id: m.id,
+        title: m.title,
+        description: m.description,
+        scope: m.scope,
+        tags: m.tags,
+        recommendedRoles: m.recommendedRoles,
+        revision: m.revision,
+        entryPath: m.entryPath,
+        fileCount: m.files.length,
+        linkCount: m.links.length,
+      })),
       effectiveDefaults: effSettings
         ? {
             defaultModel: effSettings.effective.defaultModel,
@@ -2754,6 +2998,8 @@ export class BackendIpcHandler {
             runtime: entry.runtime,
             registry: this.registry,
             skillManager: this.skillManager,
+            methodologyManager: this.methodologyManager,
+            listEnabledMethodologies: () => allowedMethodologies,
             clock: this.clock,
             listSessions: () =>
               (this.projectSessions.get(params.projectId) ?? []).map((s) => ({
@@ -2846,6 +3092,8 @@ export class BackendIpcHandler {
           estimatedInputTokens: estTokens,
           historyLength: inputHistory.length,
           workingBudgetTokens,
+          // Keep full working tool outputs inside an active multi-round turn so parallel tool calls never trigger amnesia loops
+          maxHistoryLength: 120,
         })
       ) {
         const triggerReason =
@@ -3358,7 +3606,15 @@ export class BackendIpcHandler {
           latestTurn: `Independently review Wave ${waveIdx} milestones (${waveResults.map((w) => w.ms.id).join(', ')}) against:\n${checklistSummary}\n\nSteps:\n1) Read checklist docs, HANDOFFs, and workspace artifacts.\n2) Submit your verdict via review.submit_verdict ("PASS" | "PARTIAL" | "FAIL").`,
         });
         revSess.state = 'IDLE';
-        const verdictStr = (latestReviewRes.reviewVerdict?.verdict ?? 'PASS').toUpperCase();
+        const parsedProseVerdict = latestReviewRes.replyText.match(
+          /\*\*?\s*Verdict\s*:\s*(PASS|PARTIAL|FAIL|STALE|BLOCKED)\b/i,
+        )?.[1];
+        // INV-12: Never default an unsubmitted review verdict to PASS
+        const verdictStr = (
+          latestReviewRes.reviewVerdict?.verdict ??
+          parsedProseVerdict ??
+          'PARTIAL'
+        ).toUpperCase();
         const verdictSum = latestReviewRes.reviewVerdict?.summary ?? latestReviewRes.replyText.slice(0, 140);
         this.recordSessionEvent(projectId, revId, {
           kind: 'REVIEW',
@@ -3821,6 +4077,31 @@ export class BackendIpcHandler {
       const enabled = hasOverride ? Boolean(ov!.enabledSkills![sk.id]) : appVal;
       return {
         ...sk,
+        enabled,
+        policySource: hasOverride ? ('project-override' as const) : ('app-default' as const),
+      };
+    });
+  }
+
+  private resolveMethodologiesList(projectId?: string) {
+    if (projectId) {
+      try {
+        this.methodologyManager.scanRoot(join(this.appDataRoot, 'project-methodologies', projectId), projectId, {
+          scope: 'project',
+          isBuiltin: false,
+        });
+      } catch {
+        // Optional project methodologies root
+      }
+    }
+    const ov = projectId ? this.projectSettingsOverrides.get(projectId) : undefined;
+    return this.methodologyManager.listMethodologies(projectId).map((m) => {
+      const hasOverride =
+        ov?.enabledMethodologies && Object.prototype.hasOwnProperty.call(ov.enabledMethodologies, m.id);
+      const appVal = this.appEnabledMethodologies[m.id] ?? true;
+      const enabled = hasOverride ? Boolean(ov!.enabledMethodologies![m.id]) : appVal;
+      return {
+        ...m,
         enabled,
         policySource: hasOverride ? ('project-override' as const) : ('app-default' as const),
       };

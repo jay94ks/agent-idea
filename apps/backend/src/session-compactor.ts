@@ -130,11 +130,13 @@ export function shouldCompactContext(params: {
   historyLength: number;
   workingBudgetTokens: number;
   triggerRatio?: number;
+  maxHistoryLength?: number;
 }): boolean {
   const effectiveTokens = Math.max(params.observedInputTokens, params.estimatedInputTokens);
   const ratio = params.triggerRatio ?? 0.8;
   const threshold = Math.max(1, Math.floor(params.workingBudgetTokens * ratio));
-  return effectiveTokens >= threshold || params.historyLength >= 24;
+  const maxLen = params.maxHistoryLength ?? 24;
+  return effectiveTokens >= threshold || params.historyLength >= maxLen;
 }
 
 interface ExtractedSummary {

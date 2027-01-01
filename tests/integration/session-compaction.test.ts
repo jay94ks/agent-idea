@@ -74,6 +74,16 @@ describe('Session Context Compaction & Adaptive Memory Reflection', () => {
 
     expect(
       shouldCompactContext({
+        observedInputTokens: 1000,
+        estimatedInputTokens: 1000,
+        historyLength: 36,
+        workingBudgetTokens: 64_000,
+        maxHistoryLength: 120,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldCompactContext({
         observedInputTokens: 10_000,
         estimatedInputTokens: 10_000,
         historyLength: 6,

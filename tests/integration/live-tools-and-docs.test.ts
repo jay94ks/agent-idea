@@ -420,4 +420,70 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     expect(env.runtime.getState().milestones['ms-old']?.state).toBe('SUPERSEDED');
     expect(env.runtime.getState().milestones['ms-new-1']?.state).toBe('PLANNED');
   });
+
+  it('uses tokenized multi-word matching for file_search and capabilities.list/search with safe fallbacks', async () => {
+    const env = setupRuntime('agent-idea-tok-search');
+    env.registry.register({
+      id: 'builtin:workspace_exec',
+      kind: 'builtin',
+      sourceId: 'test',
+      name: 'Workspace Command Execution',
+      description: 'Run tests in sandbox',
+      revision: '1',
+      availability: 'available',
+      effects: 'write',
+      policyRef: 'test',
+    });
+    writeFileSync(join(env.wsRoot, 'index.html'), '<html></html>', 'utf8');
+    writeFileSync(join(env.wsRoot, 'game.js'), 'export const x = 1;', 'utf8');
+
+    const ctx = {
+      projectId: 'proj-tools',
+      sessionId: 'conv-1',
+      role: 'conversation' as const,
+      workspaceRoot: env.wsRoot,
+      effectiveMode: 'TRUSTED_HOST_EXECUTION' as const,
+      runtime: env.runtime,
+      registry: env.registry,
+      skillManager: env.skillManager,
+      clock: env.clock,
+    };
+
+    const fsHit = await executeLiveToolCall(ctx, {
+      callId: 'f1',
+      name: 'builtin.file_search',
+      argumentsJson: '{}',
+      parsedArguments: { query: 'index.html Minesweeper game implementation' },
+    });
+    expect(fsHit.ok).toBe(true);
+    const hitFiles = JSON.parse(fsHit.output).files as string[];
+    expect(hitFiles).toEqual(expect.arrayContaining(['index.html', 'game.js']));
+
+    const fsFallback = await executeLiveToolCall(ctx, {
+      callId: 'f2',
+      name: 'builtin.file_search',
+      argumentsJson: '{}',
+      parsedArguments: { query: 'nonexistent-xyz-module' },
+    });
+    expect(fsFallback.ok).toBe(true);
+    expect(JSON.parse(fsFallback.output).files.length).toBeGreaterThanOrEqual(2);
+
+    const capHit = await executeLiveToolCall(ctx, {
+      callId: 'c1',
+      name: 'capabilities.list',
+      argumentsJson: '{}',
+      parsedArguments: { filter: 'workspace execution' },
+    });
+    expect(capHit.ok).toBe(true);
+    expect(JSON.parse(capHit.output)[0]?.id).toBe('builtin:workspace_exec');
+
+    const capMiss = await executeLiveToolCall(ctx, {
+      callId: 'c2',
+      name: 'capabilities.search',
+      argumentsJson: '{}',
+      parsedArguments: { query: 'quantum-teleport' },
+    });
+    expect(capMiss.ok).toBe(true);
+    expect(JSON.parse(capMiss.output).availableIds).toContain('builtin:workspace_exec');
+  });
 });

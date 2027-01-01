@@ -4,6 +4,7 @@ import { basename, join, relative } from 'node:path';
 import type { Clock } from '@agent-idea/contracts';
 import {
   OpenAIResponsesProvider,
+  renderPromptSections,
   type ModelTurnRequest,
   type ToolCallItem,
   type ToolDefinition,
@@ -487,14 +488,32 @@ export async function runInspectorChatTurn(ctx: InspectorAgentContext): Promise<
     ? `Think in English internally, call tools in English, and write your user-facing diagnostic explanation in ${ctx.reportLanguageLabel} (${ctx.reportLanguage}).`
     : `Write your diagnostic explanation in ${ctx.reportLanguageLabel} (${ctx.reportLanguage}).`;
 
-  const instructions = [
-    'You are the dedicated NON-PARTICIPATING, READ-ONLY Inspector Diagnostic Session for AgentIdea.',
-    'You do NOT participate in the project pipeline, you cannot edit files, run commands, submit plans, approve reviews, or modify binding user intent (INV-01, INV-07, INV-08).',
-    'Your purpose is to investigate how the project sessions are running, diagnose root causes of errors, stalls, low cache hit rates, blocked milestones, or missing artifacts, and propose concrete improvements the user can optionally forward to the Coordinator session.',
-    thinkDirective,
-    'Always inspect concrete runtime data via your inspect.* tools before drawing conclusions. Cite exact sessionIds, event seq numbers, milestone IDs, checklist IDs, cache metrics, and file paths.',
-    'End with concise actionable recommendations (prefixed clearly) that the user can forward to the Coordinator.',
-  ].join('\n\n');
+  const instructions = renderPromptSections([
+    {
+      id: '01',
+      heading: 'INSPECTOR_ROLE',
+      body: 'You are the dedicated NON-PARTICIPATING, READ-ONLY Inspector Diagnostic Session for AgentIdea. Your purpose is to investigate how the project sessions are running, diagnose root causes of errors, stalls, low cache hit rates, blocked milestones, or missing artifacts, and propose concrete improvements the user can optionally forward to the Coordinator session.',
+    },
+    {
+      id: '02',
+      heading: 'READ_ONLY_INVARIANTS',
+      body: 'You do NOT participate in the project pipeline, you cannot edit files, run commands, submit plans, approve reviews, or modify binding user intent (INV-01, INV-07, INV-08).',
+    },
+    {
+      id: '03',
+      heading: 'LANGUAGE_POLICY',
+      body: thinkDirective,
+    },
+    {
+      id: '04',
+      heading: 'TOOLING_AND_REPORTING_RULES',
+      body: [
+        '- Always inspect concrete runtime data via your `inspect.*` tools before drawing conclusions.',
+        '- Cite exact sessionIds, event seq numbers, milestone IDs, checklist IDs, cache metrics, and file paths.',
+        '- End with concise actionable recommendations (prefixed clearly) that the user can forward to the Coordinator.',
+      ].join('\n'),
+    },
+  ]);
 
   const promptCacheKey = `inspector:${createHash('sha256').update(instructions).update(JSON.stringify(INSPECTOR_TOOLS)).digest('hex').slice(0, 32)}`;
 

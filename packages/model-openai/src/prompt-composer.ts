@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { AssignmentBrief, Role, StatusProjection } from '@agent-idea/contracts';
 import type { InputContentPart, ToolDefinition } from './provider.js';
+import {
+  SYSTEM_PROMPT_SPEC_VERSION,
+  buildToolingAndAccessRulesSection,
+  renderPromptSections,
+} from './prompt-spec.js';
 import { COMMON_CONSTITUTION, COMMON_CONSTITUTION_VERSION, ROLE_CONTRACTS } from './role-templates.js';
 
 export type CanonicalToolProfileId =
@@ -426,6 +431,7 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
 
 export interface PromptManifest {
   role: Role;
+  specVersion: string;
   constitutionVersion: string;
   roleContractVersion: string;
   toolProfileId: CanonicalToolProfileId;
@@ -502,6 +508,20 @@ export interface ComposePromptInput {
     skillMdPath: string;
     revision: string;
   }>;
+  availableMethodologies?: Array<{
+    id: string;
+    title: string;
+    description: string;
+    scope: string;
+    tags: string[];
+    recommendedRoles: string[];
+    revision: string;
+    entryPath: string;
+    fileCount?: number;
+    linkCount?: number;
+    linkedFiles?: Array<{ relPath: string; kind: string }>;
+    links?: Array<{ fromPath: string; label: string; toPath: string; exists: boolean }>;
+  }>;
   effectiveDefaults?: {
     defaultModel: string;
     roleModels: Record<string, string>;
@@ -575,6 +595,34 @@ export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
       },
     });
   }
+  if (input.availableMethodologies && input.availableMethodologies.length > 0) {
+    tools.push({
+      type: 'function',
+      name: 'methodology.list',
+      description: 'List enabled problem-solving methodologies along with their linked example documents and files',
+      parameters: {
+        type: 'object',
+        properties: {
+          tag: { type: 'string' },
+        },
+        additionalProperties: false,
+      },
+    });
+    tools.push({
+      type: 'function',
+      name: 'methodology.read',
+      description: 'Read a METHODOLOGY.md entry or any linked example document/file (returns content and outbound links)',
+      parameters: {
+        type: 'object',
+        properties: {
+          methodologyId: { type: 'string' },
+          relPath: { type: 'string' },
+        },
+        required: ['methodologyId'],
+        additionalProperties: false,
+      },
+    });
+  }
   if (input.availableBuiltinFeatures) {
     for (const feat of input.availableBuiltinFeatures) {
       const roleAllowed =
@@ -592,33 +640,35 @@ export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
     }
   }
 
-  // Stable prefix: Constitution -> Role Contract -> Language Policy -> Project Conventions -> stable Pinned Docs -> static catalogs
+  // Standardized, cache-friendly stable prefix ([01] -> [08])
+  tools.sort((a, b) => a.name.localeCompare(b.name));
+  const toolNames = tools.map((t) => t.name);
+
   const thinkInEnglish = input.thinkInEnglish !== false;
   const reportLanguage = (input.reportLanguage || 'en').toLowerCase();
-  const prefixParts: string[] = [
-    COMMON_CONSTITUTION,
-    contract.text,
-    buildLanguagePolicySection(input.role, thinkInEnglish, reportLanguage),
-  ];
 
-  if (input.projectConventions) {
-    prefixParts.push(`## Project Conventions\n${input.projectConventions}`);
-  }
+  const pinnedBodies: string[] = [];
   if (input.stablePinnedDocs && input.stablePinnedDocs.length > 0) {
     const sortedDocs = [...input.stablePinnedDocs].sort((a, b) => a.ref.localeCompare(b.ref));
     for (const doc of sortedDocs) {
-      prefixParts.push(`## Pinned Document [${doc.ref}]\n${doc.content}`);
+      pinnedBodies.push(`### Pinned Document [${doc.ref}]\n${doc.content}`);
     }
   }
+
+  const defaultsAndGuideBodies: string[] = [];
   if (input.effectiveDefaults) {
-    prefixParts.push(`## PROJECT_EFFECTIVE_DEFAULTS\n${JSON.stringify(input.effectiveDefaults)}`);
+    defaultsAndGuideBodies.push(
+      `### PROJECT_EFFECTIVE_DEFAULTS\n${JSON.stringify(input.effectiveDefaults)}`,
+    );
   }
   if (input.coordinatorModelGuide && input.coordinatorModelGuide.length > 0) {
     const sortedGuide = [...input.coordinatorModelGuide].sort((a, b) => a.id.localeCompare(b.id));
-    prefixParts.push(
-      `## MODEL_CATALOG_DECISION_GUIDE (pros/cons for per-session model assignment)\n${JSON.stringify(sortedGuide)}`,
+    defaultsAndGuideBodies.push(
+      `### MODEL_CATALOG_DECISION_GUIDE (pros/cons for per-session model assignment)\n${JSON.stringify(sortedGuide)}`,
     );
   }
+
+  const catalogBodies: string[] = [];
   if (input.availableBuiltinFeatures) {
     const sortedBuiltins = [...input.availableBuiltinFeatures]
       .sort((a, b) => a.id.localeCompare(b.id))
@@ -629,8 +679,8 @@ export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
         effects: f.effects,
         description: f.description,
       }));
-    prefixParts.push(
-      `## BUILTIN_CAPABILITIES_CATALOG (allowed features for this session)\n${JSON.stringify(sortedBuiltins)}`,
+    catalogBodies.push(
+      `### BUILTIN_CAPABILITIES_CATALOG (allowed features for this session)\n${JSON.stringify(sortedBuiltins)}`,
     );
   }
   if (input.availableSkills && input.availableSkills.length > 0) {
@@ -643,14 +693,64 @@ export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
         skillMdPath: s.skillMdPath,
         revision: s.revision,
       }));
-    prefixParts.push(
-      `## SKILLS_CATALOG_READONLY (accessible read-only via filesystem / skills.read)\n${JSON.stringify(sortedSkills)}`,
+    catalogBodies.push(
+      `### SKILLS_CATALOG_READONLY (accessible read-only via filesystem / skills.read)\n${JSON.stringify(sortedSkills)}`,
+    );
+  }
+  if (input.availableMethodologies && input.availableMethodologies.length > 0) {
+    // Compact index only — full docs & linked example files live on the read-only filesystem
+    const sortedMethods = [...input.availableMethodologies]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((m) => ({
+        id: m.id,
+        title: m.title,
+        description: m.description,
+        scope: m.scope,
+        tags: [...m.tags].sort(),
+        recommendedRoles: [...m.recommendedRoles].sort(),
+        entryPath: m.entryPath,
+        fileCount: m.fileCount ?? m.linkedFiles?.length ?? 0,
+        linkCount: m.linkCount ?? m.links?.length ?? 0,
+        revision: m.revision,
+      }));
+    catalogBodies.push(
+      `### METHODOLOGIES_CATALOG_READONLY (compact index; read linked docs & files via methodology.list / methodology.read)\n${JSON.stringify(sortedMethods)}`,
     );
   }
 
-  tools.sort((a, b) => a.name.localeCompare(b.name));
-
-  const instructions = prefixParts.join('\n\n');
+  const instructions = renderPromptSections([
+    { id: '01', heading: 'CONSTITUTION', body: COMMON_CONSTITUTION },
+    { id: '02', heading: 'ROLE_CONTRACT', body: contract.text },
+    {
+      id: '03',
+      heading: 'LANGUAGE_POLICY',
+      body: buildLanguagePolicySection(input.role, thinkInEnglish, reportLanguage),
+    },
+    {
+      id: '04',
+      heading: 'TOOLING_AND_ACCESS_RULES',
+      body: buildToolingAndAccessRulesSection({
+        role: input.role,
+        toolNames,
+        hasSkills: Boolean(input.availableSkills && input.availableSkills.length > 0),
+        hasMethodologies: Boolean(input.availableMethodologies && input.availableMethodologies.length > 0),
+        hasDeliverableVerify: toolNames.includes('deliverable.verify'),
+        hasUiWidgets: toolNames.includes('ui.render_widget'),
+      }),
+    },
+    ...(input.projectConventions
+      ? [{ id: '05', heading: 'PROJECT_CONVENTIONS', body: input.projectConventions }]
+      : []),
+    ...(pinnedBodies.length > 0
+      ? [{ id: '06', heading: 'PINNED_DOCUMENTS', body: pinnedBodies.join('\n\n') }]
+      : []),
+    ...(defaultsAndGuideBodies.length > 0
+      ? [{ id: '07', heading: 'RUNTIME_DEFAULTS_AND_MODEL_GUIDE', body: defaultsAndGuideBodies.join('\n\n') }]
+      : []),
+    ...(catalogBodies.length > 0
+      ? [{ id: '08', heading: 'CAPABILITIES_AND_KNOWLEDGE_INDEX', body: catalogBodies.join('\n\n') }]
+      : []),
+  ]);
   const stablePrefixHash = createHash('sha256')
     .update(instructions)
     .update(JSON.stringify(tools))
@@ -728,6 +828,7 @@ export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
     tools,
     manifest: {
       role: input.role,
+      specVersion: SYSTEM_PROMPT_SPEC_VERSION,
       constitutionVersion: COMMON_CONSTITUTION_VERSION,
       roleContractVersion: contract.version,
       toolProfileId: profileId,

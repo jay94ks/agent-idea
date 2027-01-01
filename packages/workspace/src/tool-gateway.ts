@@ -21,6 +21,7 @@ export interface ToolGatewayContext {
   executionMode: ExecutionMode;
   workspaceRoot: string;
   readOnlySkillRoots?: string[];
+  readOnlyMethodologyRoots?: string[];
   writable: boolean;
   fenceValid: boolean;
   fenceReason?: string;
@@ -44,6 +45,23 @@ export class ToolGateway {
     const approvedRoots = (ctx.readOnlySkillRoots ?? []).map((r) => resolve(r));
     if (!approvedRoots.includes(targetRoot)) {
       throw new Error(`SKILL_ROOT_NOT_APPROVED:${targetRoot}`);
+    }
+    const safePath = assertPathWithinRoot(targetRoot, relPath);
+    return readFileSync(safePath, 'utf8');
+  }
+
+  readMethodologyFile(
+    ctx: ToolGatewayContext,
+    methodologyRootDir: string,
+    relPath = 'METHODOLOGY.md',
+  ): string {
+    if (!ctx.fenceValid) {
+      throw new Error(`FENCE_DENIED:${ctx.fenceReason ?? 'INVALID'}`);
+    }
+    const targetRoot = resolve(methodologyRootDir);
+    const approvedRoots = (ctx.readOnlyMethodologyRoots ?? []).map((r) => resolve(r));
+    if (!approvedRoots.includes(targetRoot)) {
+      throw new Error(`METHODOLOGY_ROOT_NOT_APPROVED:${targetRoot}`);
     }
     const safePath = assertPathWithinRoot(targetRoot, relPath);
     return readFileSync(safePath, 'utf8');
@@ -119,7 +137,10 @@ export class ToolGateway {
       preferredBackend: ctx.preferredSandboxBackend,
       sandboxRootDir: ctx.sandboxRootDir,
       workspaceRoot: ctx.workspaceRoot,
-      readOnlyMounts: ctx.readOnlySkillRoots,
+      readOnlyMounts: [
+        ...(ctx.readOnlySkillRoots ?? []),
+        ...(ctx.readOnlyMethodologyRoots ?? []),
+      ],
       writable: effectiveWritable,
       allowNetwork: ctx.allowNetwork ?? false,
     });

@@ -315,6 +315,42 @@ export interface SkillCatalogEntry {
   policySource: 'app-default' | 'project-override';
 }
 
+export interface MethodologyLinkEdge {
+  fromPath: string;
+  label: string;
+  toPath: string;
+  exists: boolean;
+}
+
+export interface MethodologyFileNode {
+  relPath: string;
+  kind: 'entry' | 'example-doc' | 'example-file';
+  sizeBytes: number;
+  outboundLinks: Array<{ label: string; targetPath: string; exists: boolean }>;
+}
+
+export interface MethodologyCatalogEntry {
+  id: string;
+  slug: string;
+  name: string;
+  title: string;
+  description: string;
+  tags: string[];
+  recommendedRoles: string[];
+  revision: string;
+  rootDir: string;
+  entryPath: string;
+  body: string;
+  scope: 'builtin' | 'app' | 'project';
+  isBuiltin: boolean;
+  projectId?: string;
+  overridesApp?: boolean;
+  files: MethodologyFileNode[];
+  links: MethodologyLinkEdge[];
+  enabled: boolean;
+  policySource: 'app-default' | 'project-override';
+}
+
 export interface InspectorFinding {
   title: string;
   severity: 'info' | 'warn' | 'critical';
@@ -438,6 +474,7 @@ export interface ProjectSettingsOverride {
   roleModels: Record<string, string>;
   enabledFeatures?: Record<string, boolean>;
   enabledSkills?: Record<string, boolean>;
+  enabledMethodologies?: Record<string, boolean>;
 }
 
 export interface ProjectUiState {

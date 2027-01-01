@@ -66,6 +66,8 @@ describe('Interactive UI Widgets & Deliverable Preview/Verify Pipeline', () => {
     expect(bundle.syntaxErrors).toHaveLength(0);
     expect(bundle.bundledHtml).toContain('window.READY = true;');
     expect(bundle.bundledHtml).toContain('data:image/svg+xml;base64,');
+    expect(bundle.bundledHtml).toContain('__agentAssetMap');
+    expect(bundle.bundledHtml).toContain('hero.svg');
     expect(bundle.bundledHtml).toContain('__agentPreviewLog');
 
     const badBundle = buildSelfContainedPreviewBundle(gw, ws, 'bad.html', readGrant);

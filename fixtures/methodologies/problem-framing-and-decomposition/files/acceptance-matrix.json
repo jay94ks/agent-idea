@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "1.0",
+  "checklistId": "chk-example",
+  "criteria": [
+    {
+      "id": "AC-1",
+      "statement": "Core rules pass deterministic unit tests offline",
+      "verificationMethod": "test",
+      "command": "node game.test.js",
+      "status": "PENDING"
+    },
+    {
+      "id": "AC-2",
+      "statement": "Primary UI renders with zero console errors in sandboxed Chromium",
+      "verificationMethod": "deliverable.verify",
+      "selector": "body",
+      "status": "PENDING"
+    }
+  ]
+}

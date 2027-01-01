@@ -74,6 +74,9 @@ async function verifyHtmlInSandboxedWindow(electron, payload) {
           : 0;
         const canvasCount = document.querySelectorAll('canvas').length;
         const svgCount = document.querySelectorAll('svg').length;
+        const brokenImages = Array.from(document.querySelectorAll('img'))
+          .filter((img) => !img.complete || img.naturalWidth === 0)
+          .map((img) => img.getAttribute('src') || img.alt || 'img');
         const textPreview = (body ? body.innerText || '' : '').replace(/\\s+/g, ' ').trim().slice(0, 400);
         const captured = Array.isArray(window.__agentVerifyErrors) ? window.__agentVerifyErrors.slice(0, 20) : [];
         const assertions = ${JSON.stringify(assertions)};
@@ -113,6 +116,7 @@ async function verifyHtmlInSandboxedWindow(electron, payload) {
           visibleElements,
           canvasCount,
           svgCount,
+          brokenImages,
           textPreview,
           capturedErrors: captured,
           assertionResults,
@@ -121,6 +125,9 @@ async function verifyHtmlInSandboxedWindow(electron, payload) {
         for (const err of evalResult.capturedErrors) {
             if (!consoleErrors.includes(err))
                 pageErrors.push(err);
+        }
+        for (const broken of evalResult.brokenImages ?? []) {
+            pageErrors.push(`Broken image failed to load: ${broken}`);
         }
         let screenshotBase64;
         if (payload.captureScreenshot !== false && !win.isDestroyed()) {

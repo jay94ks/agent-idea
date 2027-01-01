@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
-import type { CapabilityRegistry, SkillManager } from '@agent-idea/capabilities';
+import type { CapabilityRegistry, MethodologyManager, SkillManager } from '@agent-idea/capabilities';
 import type { Clock, Role } from '@agent-idea/contracts';
 import type { ToolCallItem } from '@agent-idea/model-openai';
 import type { ProjectRuntime } from '@agent-idea/runtime';
@@ -41,6 +41,18 @@ export interface LiveToolRunnerContext {
   runtime: ProjectRuntime;
   registry: CapabilityRegistry;
   skillManager: SkillManager;
+  methodologyManager?: MethodologyManager;
+  listEnabledMethodologies?: () => Array<{
+    id: string;
+    title: string;
+    description: string;
+    scope: string;
+    tags: string[];
+    recommendedRoles: string[];
+    revision: string;
+    files: Array<{ relPath: string; kind: string }>;
+    links: Array<{ fromPath: string; label: string; toPath: string; exists: boolean }>;
+  }>;
   clock: Clock;
   listSessions?: () => SessionSummaryRef[];
   onSessionMessage?: (fromSessionId: string, toSessionId: string, kind: string, payload: unknown) => void;
@@ -90,6 +102,9 @@ export async function executeLiveToolCall(
   const args = (call.parsedArguments ?? {}) as Record<string, unknown>;
   const gw = new ToolGateway();
   const skillRoots = ctx.skillManager.getApprovedSkillRoots(ctx.projectId);
+  const methodologyRoots = ctx.methodologyManager
+    ? ctx.methodologyManager.getApprovedMethodologyRoots(ctx.projectId)
+    : [];
   const readGrant = {
     projectId: ctx.projectId,
     preferredSandboxBackend: ctx.sandboxBackend ?? 'auto',
@@ -99,6 +114,7 @@ export async function executeLiveToolCall(
     executionMode: ctx.effectiveMode,
     workspaceRoot: ctx.workspaceRoot,
     readOnlySkillRoots: skillRoots,
+    readOnlyMethodologyRoots: methodologyRoots,
     writable: false,
     fenceValid: true,
   };
@@ -109,24 +125,50 @@ export async function executeLiveToolCall(
 
   try {
     if (call.name === 'capabilities.list') {
-      const filter = typeof args.filter === 'string' ? args.filter.toLowerCase() : '';
-      const list = ctx.registry
-        .list(ctx.projectId)
-        .filter((c) => !filter || c.id.toLowerCase().includes(filter) || c.name.toLowerCase().includes(filter));
-      return { ok: true, output: JSON.stringify(list), summary: `Listed ${list.length} capabilities` };
+      const filter = typeof args.filter === 'string' ? args.filter.trim().toLowerCase() : '';
+      const all = ctx.registry.list(ctx.projectId);
+      const tokens = filter
+        ? filter.split(/[\s,;|/]+/).map((t) => t.replace(/[^a-z0-9_.:-]/g, '')).filter((t) => t.length >= 2)
+        : [];
+      const list = tokens.length === 0
+        ? all
+        : all.filter((c) => {
+            const hay = `${c.id} ${c.name} ${c.description} ${c.kind}`.toLowerCase();
+            return tokens.some((tok) => hay.includes(tok));
+          });
+      return {
+        ok: true,
+        output: JSON.stringify(
+          list.length > 0 || tokens.length === 0
+            ? list
+            : { matches: [], filter, availableIds: all.map((c) => c.id) },
+        ),
+        summary: `Listed ${list.length} capabilities`,
+      };
     }
 
     if (call.name === 'capabilities.search') {
-      const q = String(args.query ?? '').toLowerCase();
-      const matches = ctx.registry
-        .list(ctx.projectId)
-        .filter(
-          (c) =>
-            c.id.toLowerCase().includes(q) ||
-            c.name.toLowerCase().includes(q) ||
-            c.description.toLowerCase().includes(q),
-        );
-      return { ok: true, output: JSON.stringify(matches), summary: `Found ${matches.length} capabilities for "${q}"` };
+      const q = String(args.query ?? '').trim().toLowerCase();
+      const all = ctx.registry.list(ctx.projectId);
+      const tokens = q
+        .split(/[\s,;|/]+/)
+        .map((t) => t.replace(/[^a-z0-9_.:-]/g, ''))
+        .filter((t) => t.length >= 2);
+      const matches = tokens.length === 0
+        ? all
+        : all.filter((c) => {
+            const hay = `${c.id} ${c.name} ${c.description} ${c.kind}`.toLowerCase();
+            return tokens.some((tok) => hay.includes(tok));
+          });
+      return {
+        ok: true,
+        output: JSON.stringify(
+          matches.length > 0 || tokens.length === 0
+            ? matches
+            : { matches: [], query: q, availableIds: all.map((c) => c.id) },
+        ),
+        summary: `Found ${matches.length} capabilities for "${q}"`,
+      };
     }
 
     if (call.name === 'capabilities.describe') {
@@ -139,11 +181,82 @@ export async function executeLiveToolCall(
     }
 
     if (call.name === 'skills.read') {
-      const content = ctx.skillManager.readSkillDocument(
-        String(args.skillId ?? ''),
-        typeof args.relPath === 'string' ? args.relPath : 'SKILL.md',
-      );
-      return { ok: true, output: content, summary: `Read skill ${String(args.skillId ?? '')}` };
+      const skillId = String(args.skillId ?? '');
+      const relPath = typeof args.relPath === 'string' && args.relPath.trim() ? args.relPath.trim() : 'SKILL.md';
+      const pkg = ctx.skillManager.listSkills(ctx.projectId).find((s) => s.id === skillId);
+      const content = pkg
+        ? gw.readSkillFile(readGrant, pkg.rootDir, relPath)
+        : ctx.skillManager.readSkillDocument(skillId, relPath);
+      return { ok: true, output: content, summary: `Read skill ${skillId} (${relPath})` };
+    }
+
+    if (call.name === 'methodology.list') {
+      const tag = typeof args.tag === 'string' ? args.tag.trim().toLowerCase() : '';
+      const all = ctx.listEnabledMethodologies
+        ? ctx.listEnabledMethodologies()
+        : ctx.methodologyManager
+          ? ctx.methodologyManager.listMethodologies(ctx.projectId)
+          : [];
+      const filtered = all.filter((m) => !tag || m.tags.some((t) => t.toLowerCase().includes(tag)));
+      return {
+        ok: true,
+        output: JSON.stringify(
+          filtered.map((m) => ({
+            id: m.id,
+            title: m.title,
+            description: m.description,
+            scope: m.scope,
+            tags: m.tags,
+            recommendedRoles: m.recommendedRoles,
+            revision: m.revision,
+            files: m.files.map((f) => ({ relPath: f.relPath, kind: f.kind })),
+            links: m.links,
+          })),
+        ),
+        summary: `Listed ${filtered.length} methodolog(ies)`,
+      };
+    }
+
+    if (call.name === 'methodology.read') {
+      if (!ctx.methodologyManager) {
+        return {
+          ok: false,
+          output: JSON.stringify({ error: 'METHODOLOGY_MANAGER_UNAVAILABLE' }),
+          summary: 'Methodology manager unavailable',
+        };
+      }
+      const methodologyId = String(args.methodologyId ?? '').trim();
+      const relPath = typeof args.relPath === 'string' && args.relPath.trim() ? args.relPath.trim() : 'METHODOLOGY.md';
+      if (ctx.listEnabledMethodologies) {
+        const enabled = ctx.listEnabledMethodologies();
+        if (!enabled.some((m) => m.id === methodologyId)) {
+          return {
+            ok: false,
+            output: JSON.stringify({
+              error: 'METHODOLOGY_DISABLED_OR_NOT_FOUND',
+              requested: methodologyId,
+              available: enabled.map((m) => m.id),
+            }),
+            summary: `Methodology unavailable: ${methodologyId}`,
+          };
+        }
+      }
+      const pkg = ctx.methodologyManager.resolvePackage(methodologyId, ctx.projectId);
+      if (!pkg) {
+        return {
+          ok: false,
+          output: JSON.stringify({ error: `METHODOLOGY_NOT_FOUND:${methodologyId}` }),
+          summary: `Methodology not found: ${methodologyId}`,
+        };
+      }
+      // Enforce read-only filesystem mediation through ToolGateway
+      const content = gw.readMethodologyFile(readGrant, pkg.rootDir, relPath);
+      const docMeta = ctx.methodologyManager.readDocument(methodologyId, relPath, ctx.projectId);
+      return {
+        ok: true,
+        output: JSON.stringify({ ...docMeta, content }),
+        summary: `Read ${methodologyId}/${docMeta.relPath} (${docMeta.outboundLinks.length} link(s))`,
+      };
     }
 
     if (call.name === 'intake.propose') {
@@ -467,12 +580,42 @@ export async function executeLiveToolCall(
       const files: string[] = [];
       listFilesRecursive(ctx.workspaceRoot, ctx.workspaceRoot, files, 150);
       const prefix = typeof args.prefix === 'string' ? args.prefix : typeof args.pathPrefix === 'string' ? args.pathPrefix : '';
-      const query = typeof args.query === 'string' ? args.query.toLowerCase() : '';
-      const filtered = files.filter((f) => (!prefix || f.startsWith(prefix)) && (!query || f.toLowerCase().includes(query)));
+      const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
+      const scoped = files.filter((f) => !prefix || f.startsWith(prefix));
+      const tokens = query
+        ? query.split(/[\s,;|/]+/).map((t) => t.replace(/^['"]|['"]$/g, '')).filter((t) => t.length >= 2)
+        : [];
+      let filtered = scoped;
+      let fallbackToAll = false;
+      if (tokens.length > 0) {
+        const scored = scoped
+          .map((f) => {
+            const low = f.toLowerCase();
+            const hits = tokens.filter((tok) => low.includes(tok)).length;
+            return { f, hits };
+          })
+          .filter((x) => x.hits > 0)
+          .sort((a, b) => b.hits - a.hits || a.f.localeCompare(b.f));
+        if (scored.length > 0) {
+          filtered = scored.map((x) => x.f);
+        } else {
+          // Never leave an agent falsely believing an existing workspace is empty
+          filtered = scoped.slice(0, 60);
+          fallbackToAll = true;
+        }
+      }
       return {
         ok: true,
-        output: JSON.stringify({ workspaceRoot: ctx.workspaceRoot, files: filtered }),
-        summary: `Found ${filtered.length} workspace file(s)`,
+        output: JSON.stringify({
+          workspaceRoot: ctx.workspaceRoot,
+          files: filtered,
+          ...(fallbackToAll
+            ? { note: `No filename token matched "${query}"; returning available workspace files instead.` }
+            : {}),
+        }),
+        summary: fallbackToAll
+          ? `No exact match; listed ${filtered.length} workspace file(s)`
+          : `Found ${filtered.length} workspace file(s)`,
       };
     }
 
@@ -630,18 +773,36 @@ export async function executeLiveToolCall(
       const cmd = String(args.command ?? '');
       const shellBin = process.platform === 'win32' ? 'cmd.exe' : 'sh';
       const shellArgs = process.platform === 'win32' ? ['/c', cmd] : ['-c', cmd];
-      const execRes = gw.runCommandWithTelemetry(writeGrant, shellBin, shellArgs);
-      return {
-        ok: true,
-        output: JSON.stringify({
-          stdout: execRes.stdout.slice(0, 8000),
-          backend: execRes.backend,
-          networkIsolated: execRes.networkIsolated,
-          filesystemIsolated: execRes.filesystemIsolated,
-          strippedEnvCount: execRes.strippedEnvCount,
-        }),
-        summary: `Executed [${execRes.backend}]: ${cmd.slice(0, 45)}`,
-      };
+      try {
+        const execRes = gw.runCommandWithTelemetry(writeGrant, shellBin, shellArgs);
+        return {
+          ok: true,
+          output: JSON.stringify({
+            exitCode: 0,
+            stdout: execRes.stdout.slice(0, 8000),
+            stderr: '',
+            backend: execRes.backend,
+            networkIsolated: execRes.networkIsolated,
+            filesystemIsolated: execRes.filesystemIsolated,
+            strippedEnvCount: execRes.strippedEnvCount,
+          }),
+          summary: `Executed [${execRes.backend}]: ${cmd.slice(0, 45)}`,
+        };
+      } catch (err) {
+        const e = err as { status?: number; stdout?: Buffer | string; stderr?: Buffer | string; message?: string };
+        const stdout = typeof e.stdout === 'string' ? e.stdout : e.stdout ? e.stdout.toString('utf8') : '';
+        const stderr = typeof e.stderr === 'string' ? e.stderr : e.stderr ? e.stderr.toString('utf8') : '';
+        const exitCode = typeof e.status === 'number' ? e.status : 1;
+        return {
+          ok: false,
+          output: JSON.stringify({
+            exitCode,
+            stdout: stdout.slice(0, 8000),
+            stderr: (stderr || e.message || 'Command failed').slice(0, 4000),
+          }),
+          summary: `Command exited ${exitCode}: ${cmd.slice(0, 40)}`,
+        };
+      }
     }
 
     if (call.name === 'builtin.qemu_emulator') {

@@ -1,0 +1,22 @@
+{
+  "convention": {
+    "handedness": "right-handed",
+    "upAxis": "+Y",
+    "depthRange": "[0,1]",
+    "workingColorSpace": "linear-srgb"
+  },
+  "resources": [
+    { "id": "shadowAtlas", "format": "DEPTH32F", "scale": 1, "size": [2048, 2048] },
+    { "id": "sceneDepth", "format": "DEPTH24_STENCIL8", "scale": 1.0 },
+    { "id": "hdrColor", "format": "RGBA16F", "scale": 1.0 },
+    { "id": "bloomHdr", "format": "RGBA16F", "scale": 0.5 },
+    { "id": "swapchain", "format": "BGRA8_SRGB", "scale": 1.0 }
+  ],
+  "passes": [
+    { "id": "shadow", "reads": [], "writes": ["shadowAtlas"] },
+    { "id": "opaque", "reads": ["shadowAtlas"], "writes": ["hdrColor", "sceneDepth"] },
+    { "id": "transparent", "reads": ["sceneDepth"], "writes": ["hdrColor"] },
+    { "id": "bloom", "reads": ["hdrColor"], "writes": ["bloomHdr"] },
+    { "id": "tonemap", "reads": ["hdrColor", "bloomHdr"], "writes": ["swapchain"] }
+  ]
+}

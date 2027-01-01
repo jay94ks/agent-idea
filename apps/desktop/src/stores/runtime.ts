@@ -25,6 +25,7 @@ import type {
   MdiTabGroup,
   MdiTabKind,
   MemorySummaryState,
+  MethodologyCatalogEntry,
   MilestoneInspectItem,
   ProjectSettingsOverride,
   ProjectUiState,
@@ -240,8 +241,10 @@ export const useRuntimeStore = defineStore('runtime', {
     } as Record<string, string>,
     appEnabledFeatures: {} as Record<string, boolean>,
     appEnabledSkills: {} as Record<string, boolean>,
+    appEnabledMethodologies: {} as Record<string, boolean>,
     builtinFeatures: [] as BuiltinFeatureEntry[],
     skillsCatalog: [] as SkillCatalogEntry[],
+    methodologiesCatalog: [] as MethodologyCatalogEntry[],
     connectionMessage: '' as string,
     projectError: '' as string,
     selectedObserverSessionId: null as string | null,
@@ -366,8 +369,10 @@ export const useRuntimeStore = defineStore('runtime', {
           roleModels?: Record<string, string>;
           enabledFeatures?: Record<string, boolean>;
           enabledSkills?: Record<string, boolean>;
+          enabledMethodologies?: Record<string, boolean>;
           builtinFeatures?: BuiltinFeatureEntry[];
           skills?: SkillCatalogEntry[];
+          methodologies?: MethodologyCatalogEntry[];
         };
         if (a.defaultModel) this.selectedModel = a.defaultModel;
         if (typeof a.sessionCompactThresholdTokens === 'number') {
@@ -406,8 +411,10 @@ export const useRuntimeStore = defineStore('runtime', {
         if (a.activeProjectId) this.activeProjectId = a.activeProjectId;
         if (a.enabledFeatures) this.appEnabledFeatures = { ...a.enabledFeatures };
         if (a.enabledSkills) this.appEnabledSkills = { ...a.enabledSkills };
+        if (a.enabledMethodologies) this.appEnabledMethodologies = { ...a.enabledMethodologies };
         if (a.builtinFeatures) this.builtinFeatures = a.builtinFeatures;
         if (a.skills) this.skillsCatalog = a.skills;
+        if (a.methodologies) this.methodologiesCatalog = a.methodologies;
         if (a.roleModels) {
           for (const role of Object.keys(this.roleModels)) {
             this.roleModels[role] = a.roleModels[role] ?? '';
@@ -456,6 +463,9 @@ export const useRuntimeStore = defineStore('runtime', {
                   : undefined,
                 enabledSkills: p.settingsOverride.enabledSkills
                   ? { ...p.settingsOverride.enabledSkills }
+                  : undefined,
+                enabledMethodologies: p.settingsOverride.enabledMethodologies
+                  ? { ...p.settingsOverride.enabledMethodologies }
                   : undefined,
               };
             }
@@ -571,6 +581,12 @@ export const useRuntimeStore = defineStore('runtime', {
               enabledFeatures: d.effectiveSettings.projectOverrides.enabledFeatures
                 ? { ...d.effectiveSettings.projectOverrides.enabledFeatures }
                 : undefined,
+              enabledSkills: d.effectiveSettings.projectOverrides.enabledSkills
+                ? { ...d.effectiveSettings.projectOverrides.enabledSkills }
+                : undefined,
+              enabledMethodologies: d.effectiveSettings.projectOverrides.enabledMethodologies
+                ? { ...d.effectiveSettings.projectOverrides.enabledMethodologies }
+                : undefined,
             };
           }
           if (d.effectiveSettings?.effective?.executionMode) {
@@ -581,6 +597,7 @@ export const useRuntimeStore = defineStore('runtime', {
       await this.refreshProjectInspector(projectId);
       await this.refreshProjectDocuments(projectId);
       await this.refreshSkills();
+      await this.refreshMethodologies();
     },
 
     applyProjectSnapshot(projectId: string, d: Record<string, unknown>) {
@@ -1893,6 +1910,202 @@ export const useRuntimeStore = defineStore('runtime', {
           enabledSkills: { [skillId]: enabled },
         });
         await this.refreshSkills();
+        await this.refreshCapabilities();
+      }
+    },
+
+    async refreshMethodologies() {
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return;
+      const res = await send({
+        id: `m-ls-${Date.now()}`,
+        type: 'METHODOLOGY_LIST',
+        projectId: this.activeProjectId ?? undefined,
+      });
+      if (res.ok && res.data) {
+        const d = res.data as { methodologies?: MethodologyCatalogEntry[] };
+        if (d.methodologies) this.methodologiesCatalog = d.methodologies;
+      }
+    },
+
+    async readMethodologyFile(methodologyId: string, relPath = 'METHODOLOGY.md'): Promise<{
+      methodologyId: string;
+      relPath: string;
+      kind: 'entry' | 'example-doc' | 'example-file';
+      content: string;
+      revision: string;
+      scope: string;
+      outboundLinks: Array<{ label: string; targetPath: string; exists: boolean }>;
+      availableFiles: Array<{ relPath: string; kind: 'entry' | 'example-doc' | 'example-file' }>;
+    } | null> {
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return null;
+      const res = await send({
+        id: `m-rd-${Date.now()}`,
+        type: 'METHODOLOGY_READ_FILE',
+        methodologyId,
+        relPath,
+        projectId: this.activeProjectId ?? undefined,
+      });
+      if (res.ok && res.data) {
+        return res.data as {
+          methodologyId: string;
+          relPath: string;
+          kind: 'entry' | 'example-doc' | 'example-file';
+          content: string;
+          revision: string;
+          scope: string;
+          outboundLinks: Array<{ label: string; targetPath: string; exists: boolean }>;
+          availableFiles: Array<{ relPath: string; kind: 'entry' | 'example-doc' | 'example-file' }>;
+        };
+      }
+      return null;
+    },
+
+    async upsertMethodology(input: {
+      scope: 'app' | 'project';
+      name: string;
+      title?: string;
+      description: string;
+      tags?: string[];
+      recommendedRoles?: string[];
+      body: string;
+      linkedFiles?: Array<{ relPath: string; content: string }>;
+    }) {
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return;
+      const res = await send({
+        id: `m-up-${Date.now()}`,
+        type: 'METHODOLOGY_UPSERT',
+        scope: input.scope,
+        projectId: input.scope === 'project' ? (this.activeProjectId ?? undefined) : undefined,
+        name: input.name,
+        title: input.title,
+        description: input.description,
+        tags: input.tags ? [...input.tags] : undefined,
+        recommendedRoles: input.recommendedRoles ? [...input.recommendedRoles] : undefined,
+        body: input.body,
+        linkedFiles: input.linkedFiles
+          ? input.linkedFiles.map((f) => ({ relPath: f.relPath, content: f.content }))
+          : undefined,
+      });
+      if (res.ok && res.data) {
+        const d = res.data as { methodologies?: MethodologyCatalogEntry[] };
+        if (d.methodologies) this.methodologiesCatalog = d.methodologies;
+        await this.refreshCapabilities();
+      }
+    },
+
+    async upsertMethodologyFile(input: {
+      scope: 'app' | 'project';
+      methodologyId: string;
+      relPath: string;
+      content: string;
+    }) {
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return;
+      const res = await send({
+        id: `m-uf-${Date.now()}`,
+        type: 'METHODOLOGY_UPSERT_FILE',
+        scope: input.scope,
+        projectId: input.scope === 'project' ? (this.activeProjectId ?? undefined) : undefined,
+        methodologyId: input.methodologyId,
+        relPath: input.relPath,
+        content: input.content,
+      });
+      if (res.ok && res.data) {
+        const d = res.data as { methodologies?: MethodologyCatalogEntry[] };
+        if (d.methodologies) this.methodologiesCatalog = d.methodologies;
+      }
+    },
+
+    async removeMethodologyFile(input: {
+      scope: 'app' | 'project';
+      methodologyId: string;
+      relPath: string;
+    }) {
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return;
+      const res = await send({
+        id: `m-rf-${Date.now()}`,
+        type: 'METHODOLOGY_REMOVE_FILE',
+        scope: input.scope,
+        projectId: input.scope === 'project' ? (this.activeProjectId ?? undefined) : undefined,
+        methodologyId: input.methodologyId,
+        relPath: input.relPath,
+      });
+      if (res.ok && res.data) {
+        const d = res.data as { methodologies?: MethodologyCatalogEntry[] };
+        if (d.methodologies) this.methodologiesCatalog = d.methodologies;
+      }
+    },
+
+    async installMethodologyFromFolder(scope: 'app' | 'project', sourcePath: string) {
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return;
+      const res = await send({
+        id: `m-in-${Date.now()}`,
+        type: 'METHODOLOGY_INSTALL',
+        scope,
+        projectId: scope === 'project' ? (this.activeProjectId ?? undefined) : undefined,
+        sourcePath,
+      });
+      if (res.ok && res.data) {
+        const d = res.data as { methodologies?: MethodologyCatalogEntry[] };
+        if (d.methodologies) this.methodologiesCatalog = d.methodologies;
+        await this.refreshCapabilities();
+      }
+    },
+
+    async removeMethodology(scope: 'app' | 'project', methodologyId: string) {
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return;
+      const res = await send({
+        id: `m-rm-${Date.now()}`,
+        type: 'METHODOLOGY_REMOVE',
+        scope,
+        projectId: scope === 'project' ? (this.activeProjectId ?? undefined) : undefined,
+        methodologyId,
+      });
+      if (res.ok && res.data) {
+        const d = res.data as { methodologies?: MethodologyCatalogEntry[] };
+        if (d.methodologies) this.methodologiesCatalog = d.methodologies;
+        await this.refreshCapabilities();
+      }
+    },
+
+    async setAppMethodologyEnabled(methodologyId: string, enabled: boolean) {
+      this.appEnabledMethodologies[methodologyId] = enabled;
+      const send = getBridgeApi()?.sendCommand;
+      if (send) {
+        const res = await send({
+          id: `app-m-${Date.now()}`,
+          type: 'SET_APP_SETTINGS',
+          enabledMethodologies: { [methodologyId]: enabled },
+        });
+        if (res.ok && res.data) {
+          const d = res.data as { methodologies?: MethodologyCatalogEntry[] };
+          if (d.methodologies) this.methodologiesCatalog = d.methodologies;
+        }
+        await this.refreshCapabilities();
+      }
+    },
+
+    async setProjectMethodologyOverride(methodologyId: string, enabled: boolean | null) {
+      const proj = this.currentProject;
+      if (!proj) return;
+      proj.settingsOverride.enabledMethodologies = proj.settingsOverride.enabledMethodologies ?? {};
+      if (enabled === null) delete proj.settingsOverride.enabledMethodologies[methodologyId];
+      else proj.settingsOverride.enabledMethodologies[methodologyId] = enabled;
+      const send = getBridgeApi()?.sendCommand;
+      if (send) {
+        await send({
+          id: `proj-m-${Date.now()}`,
+          type: 'SET_PROJECT_SETTINGS',
+          projectId: proj.projectId,
+          enabledMethodologies: { [methodologyId]: enabled },
+        });
+        await this.refreshMethodologies();
         await this.refreshCapabilities();
       }
     },

@@ -1,6 +1,6 @@
 import type { Role } from '@agent-idea/contracts';
 
-export type CapabilityKind = 'mcp-tool' | 'mcp-resource' | 'mcp-prompt' | 'skill' | 'builtin';
+export type CapabilityKind = 'mcp-tool' | 'mcp-resource' | 'mcp-prompt' | 'skill' | 'builtin' | 'methodology';
 export type CapabilityAvailability = 'available' | 'disabled' | 'offline' | 'needs-auth' | 'error';
 
 export interface CapabilityDescriptor {

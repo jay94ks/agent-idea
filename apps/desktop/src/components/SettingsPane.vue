@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useI18n, type UiLocale } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
+import MethodologiesSettingsSection from './MethodologiesSettingsSection.vue';
 
 defineProps<{ scope: 'app' | 'project' }>();
 const store = useRuntimeStore();
@@ -11,7 +12,7 @@ const settingsSavedNotice = ref('');
 const skillEditorOpen = ref(false);
 const skillForm = ref({ name: '', description: '', instructionsBody: '' });
 
-type SettingsSection = 'general' | 'models' | 'sandbox' | 'emulator' | 'features' | 'skills';
+type SettingsSection = 'general' | 'models' | 'sandbox' | 'emulator' | 'features' | 'skills' | 'methodologies';
 const activeSection = ref<SettingsSection>('general');
 
 const sections = computed<Array<{ id: SettingsSection; label: string; icon: string }>>(() => [
@@ -21,6 +22,7 @@ const sections = computed<Array<{ id: SettingsSection; label: string; icon: stri
   { id: 'emulator', label: t('settings.navEmulator'), icon: '▤' },
   { id: 'features', label: t('settings.navFeatures'), icon: '✦' },
   { id: 'skills', label: t('settings.navSkills'), icon: '☰' },
+  { id: 'methodologies', label: t('settings.navMethodologies'), icon: '❖' },
 ]);
 
 const emulatorImageFormOpen = ref(false);
@@ -686,6 +688,12 @@ async function saveApiKey() {
             </div>
           </div>
         </section>
+
+        <MethodologiesSettingsSection
+          v-else-if="activeSection === 'methodologies'"
+          scope="app"
+          @saved="flashSaved"
+        />
       </template>
 
       <!-- PROJECT-WIDE SETTINGS (INHERITS APPLICATION-WIDE & OVERRIDES) -->
@@ -1192,6 +1200,12 @@ async function saveApiKey() {
             </div>
           </div>
         </section>
+
+        <MethodologiesSettingsSection
+          v-else-if="activeSection === 'methodologies'"
+          scope="project"
+          @saved="flashSaved"
+        />
       </template>
     </div>
   </div>

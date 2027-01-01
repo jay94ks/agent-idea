@@ -395,6 +395,62 @@ const PREVIEW_TELEMETRY_SNIPPET = `<script>
       }
     } catch (_e) {}
   }
+  function resolveAsset(raw) {
+    var map = window.__agentAssetMap;
+    if (!map || typeof raw !== 'string') return null;
+    var trimmed = raw.trim();
+    if (!trimmed || /^(?:https?:|data:|blob:|#|\\/\\/)/i.test(trimmed)) return null;
+    var clean = trimmed.split('#')[0].split('?')[0].replace(/^\\.\\//, '').replace(/^\\/+/, '');
+    return map[clean] || map[clean.split('/').pop()] || null;
+  }
+  function rewriteImg(el) {
+    if (!el || el.tagName !== 'IMG') return;
+    var raw = el.getAttribute('src');
+    var mapped = resolveAsset(raw);
+    if (mapped && raw !== mapped) {
+      el.setAttribute('src', mapped);
+    }
+  }
+  try {
+    var origSetAttr = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (name, val) {
+      if (this.tagName === 'IMG' && String(name).toLowerCase() === 'src') {
+        var mapped = resolveAsset(String(val));
+        if (mapped) return origSetAttr.call(this, name, mapped);
+      }
+      return origSetAttr.call(this, name, val);
+    };
+    var imgSrcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+    if (imgSrcDesc && imgSrcDesc.set) {
+      Object.defineProperty(HTMLImageElement.prototype, 'src', {
+        configurable: true,
+        get: imgSrcDesc.get,
+        set: function (val) {
+          var mapped = resolveAsset(String(val));
+          return imgSrcDesc.set.call(this, mapped || val);
+        },
+      });
+    }
+    window.addEventListener('DOMContentLoaded', function () {
+      document.querySelectorAll('img').forEach(rewriteImg);
+      if (typeof MutationObserver !== 'undefined') {
+        var mo = new MutationObserver(function (mutations) {
+          for (var i = 0; i < mutations.length; i++) {
+            var m = mutations[i];
+            if (m.type === 'attributes' && m.attributeName === 'src') rewriteImg(m.target);
+            if (m.addedNodes) {
+              for (var j = 0; j < m.addedNodes.length; j++) {
+                var n = m.addedNodes[j];
+                if (n && n.tagName === 'IMG') rewriteImg(n);
+                else if (n && n.querySelectorAll) n.querySelectorAll('img').forEach(rewriteImg);
+              }
+            }
+          }
+        });
+        mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
+      }
+    });
+  } catch (_e) {}
   var origErr = console.error;
   var origWarn = console.warn;
   console.error = function () {
@@ -518,11 +574,44 @@ export function buildSelfContainedPreviewBundle(
     return full;
   });
 
-  // 4. Inject preview telemetry script into <head> (or prepend if no <head>)
+  // 4. Build dynamic asset data-URI map for JS-swapped images (e.g. explorer-luna.svg) & inject preview telemetry
+  const dynamicAssetMap: Record<string, string> = {};
+  const IMAGE_EXTS = new Set(['.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico']);
+  let mappedCount = 0;
+  const collectAssets = (dir: string) => {
+    if (!existsSync(dir) || mappedCount >= 30) return;
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      if (mappedCount >= 30) break;
+      if (ent.name === '.git' || ent.name === 'node_modules' || ent.name === '.agent-idea') continue;
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) {
+        collectAssets(full);
+      } else if (IMAGE_EXTS.has(extname(ent.name).toLowerCase())) {
+        try {
+          const buf = readFileSync(full);
+          if (buf.length <= 512_000) {
+            const rel = full.slice(workspaceRoot.length + 1).replace(/\\/g, '/');
+            const mime = getMimeTypeForAsset(rel);
+            dynamicAssetMap[rel] = `data:${mime};base64,${buf.toString('base64')}`;
+            recordAsset(rel);
+            mappedCount += 1;
+          }
+        } catch {
+          // Best-effort asset map
+        }
+      }
+    }
+  };
+  collectAssets(workspaceRoot);
+  const assetMapScript =
+    Object.keys(dynamicAssetMap).length > 0
+      ? `<script>window.__agentAssetMap = ${JSON.stringify(dynamicAssetMap)};</script>\n`
+      : '';
+  const headInjection = `${assetMapScript}${PREVIEW_TELEMETRY_SNIPPET}`;
   if (/<head\b[^>]*>/i.test(html)) {
-    html = html.replace(/<head\b[^>]*>/i, (m) => `${m}\n${PREVIEW_TELEMETRY_SNIPPET}`);
+    html = html.replace(/<head\b[^>]*>/i, (m) => `${m}\n${headInjection}`);
   } else {
-    html = `${PREVIEW_TELEMETRY_SNIPPET}\n${html}`;
+    html = `${headInjection}\n${html}`;
   }
 
   return {

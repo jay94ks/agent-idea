@@ -230,6 +230,69 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
           reply({ ok: true, previewEntryPath: store.previewEntryPath, workspaceViewMode: store.workspaceViewMode, advancedDeckTab: store.advancedDeckTab });
           return;
         }
+        case 'LIST_METHODOLOGIES': {
+          await store.refreshMethodologies();
+          reply({
+            ok: true,
+            methodologies: store.methodologiesCatalog.map((m) => ({
+              id: m.id,
+              title: m.title,
+              scope: m.scope,
+              isBuiltin: m.isBuiltin,
+              overridesApp: m.overridesApp,
+              enabled: m.enabled,
+              policySource: m.policySource,
+              filesCount: m.files.length,
+              linksCount: m.links.length,
+              files: m.files.map((f) => f.relPath),
+            })),
+          });
+          return;
+        }
+        case 'UPSERT_METHODOLOGY': {
+          await store.upsertMethodology({
+            scope: p.scope === 'project' ? 'project' : 'app',
+            name: String(p.name ?? ''),
+            title: p.title ? String(p.title) : undefined,
+            description: String(p.description ?? ''),
+            tags: Array.isArray(p.tags) ? p.tags.map(String) : undefined,
+            recommendedRoles: Array.isArray(p.recommendedRoles) ? p.recommendedRoles.map(String) : undefined,
+            body: String(p.body ?? ''),
+            linkedFiles: Array.isArray(p.linkedFiles)
+              ? (p.linkedFiles as Array<{ relPath: string; content: string }>)
+              : undefined,
+          });
+          reply({ ok: true, count: store.methodologiesCatalog.length });
+          return;
+        }
+        case 'READ_METHODOLOGY_FILE': {
+          const doc = await store.readMethodologyFile(
+            String(p.methodologyId ?? ''),
+            p.relPath ? String(p.relPath) : 'METHODOLOGY.md',
+          );
+          reply({ ok: Boolean(doc), doc });
+          return;
+        }
+        case 'SET_METHODOLOGY_POLICY': {
+          if (p.scope === 'project') {
+            await store.setProjectMethodologyOverride(
+              String(p.methodologyId ?? ''),
+              p.enabled === null ? null : Boolean(p.enabled),
+            );
+          } else {
+            await store.setAppMethodologyEnabled(String(p.methodologyId ?? ''), Boolean(p.enabled));
+          }
+          reply({ ok: true });
+          return;
+        }
+        case 'REMOVE_METHODOLOGY': {
+          await store.removeMethodology(
+            p.scope === 'project' ? 'project' : 'app',
+            String(p.methodologyId ?? ''),
+          );
+          reply({ ok: true });
+          return;
+        }
         case 'INJECT_DEMO_WIDGET': {
           const cur = store.currentProject;
           if (!cur) {

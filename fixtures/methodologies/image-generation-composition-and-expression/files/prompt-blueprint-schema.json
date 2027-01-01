@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "1.0",
+  "purpose": "character-portrait | hero-banner | concept-art | game-asset",
+  "aspectSize": "1024x1536",
+  "framing": {
+    "shotType": "bust-portrait",
+    "cameraAngle": "eye-level",
+    "lensMood": "50mm natural perspective",
+    "compositionRule": "rule-of-thirds with clean upper margin"
+  },
+  "subject": {
+    "identityAnchor": "consistent hair color, eyes, outfit palette, accessory",
+    "pose": "slight three-quarter turn facing viewer",
+    "expression": "warm encouraging smile, sparkling attentive eyes",
+    "props": ["starry hair clip"]
+  },
+  "depthPlanes": {
+    "foreground": "minimal subtle floating sparkles",
+    "midground": "sharp focal character silhouette",
+    "background": "soft pastel lavender-blue gradient with clean negative space"
+  },
+  "lightingAndColor": {
+    "scheme": "soft key + warm rim light + cool tinted shadow fill",
+    "palette60_30_10": ["#efeefe", "#6b5ca5", "#f7c85c"],
+    "medium": "clean stylized anime illustration with delicate tinted linework"
+  },
+  "constraints": [
+    "no text or watermarks",
+    "no cropped head or hands",
+    "keep background low contrast for UI readability"
+  ]
+}
