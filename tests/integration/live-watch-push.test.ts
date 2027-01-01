@@ -17,7 +17,7 @@ afterAll(() => {
   }
 });
 
-describe('Real-Time Push Updates for Read-Only Inspector & 능동 관찰', () => {
+describe('Real-Time Push Updates for Read-Only Inspector & Active Watch', () => {
   it('emits monotonic RUNTIME_EVENT pushes with full snapshots without polling STATUS_SNAPSHOT', async () => {
     const appDataRoot = makeTempDir('agent-idea-push-data-');
     const targetDir = makeTempDir('agent-idea-push-proj-');
@@ -97,5 +97,27 @@ describe('Real-Time Push Updates for Read-Only Inspector & 능동 관찰', () =>
     expect(Array.isArray(resumeEv.snapshot.checklistsFull)).toBe(true);
     expect(Array.isArray(resumeEv.snapshot.messages)).toBe(true);
     expect(resumeEv.snapshot.memorySummary).toBeDefined();
+  });
+
+  it('defaults UI locale to en and persists ko/en changes across backend restart', async () => {
+    const appDataRoot = makeTempDir('agent-idea-locale-data-');
+    const handler1 = new BackendIpcHandler(appDataRoot);
+
+    const initial = await handler1.handle({ id: 'loc-1', type: 'GET_APP_SETTINGS' });
+    expect(initial.ok).toBe(true);
+    expect((initial.data as { locale: string }).locale).toBe('en');
+
+    const setKo = await handler1.handle({ id: 'loc-2', type: 'SET_APP_SETTINGS', locale: 'ko' });
+    expect(setKo.ok).toBe(true);
+    expect((setKo.data as { locale: string }).locale).toBe('ko');
+
+    const handler2 = new BackendIpcHandler(appDataRoot);
+    const afterRestart = await handler2.handle({ id: 'loc-3', type: 'GET_APP_SETTINGS' });
+    expect(afterRestart.ok).toBe(true);
+    expect((afterRestart.data as { locale: string }).locale).toBe('ko');
+
+    const setEn = await handler2.handle({ id: 'loc-4', type: 'SET_APP_SETTINGS', locale: 'en' });
+    expect(setEn.ok).toBe(true);
+    expect((setEn.data as { locale: string }).locale).toBe('en');
   });
 });

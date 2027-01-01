@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 import type { SessionTimelineEntry } from '../types/runtime';
 
 const store = useRuntimeStore();
+const { t } = useI18n();
 const docFilter = ref<'all' | 'checklist' | 'handoff' | 'report' | 'artifact'>('all');
 
 const proj = computed(() => store.currentProject);
@@ -23,11 +25,11 @@ const stageCards = computed(() => {
     subtitle: string;
     session?: SessionTimelineEntry;
   }> = [
-    { step: 1, role: 'conversation', title: 'Front Desk', subtitle: 'Intake & Checklist' },
-    { step: 2, role: 'coordinator', title: 'Coordinator', subtitle: 'Docs & Milestone Plan' },
-    { step: 3, role: 'executor', title: 'Executor', subtitle: 'Build & HANDOFF' },
-    { step: 4, role: 'reviewer', title: 'Reviewer', subtitle: 'Independent Verdict' },
-    { step: 5, role: 'reporter', title: 'Reporter', subtitle: 'Reconcile & Publish' },
+    { step: 1, role: 'conversation', title: t('pipeline.stage1Title'), subtitle: t('pipeline.stage1Sub') },
+    { step: 2, role: 'coordinator', title: t('pipeline.stage2Title'), subtitle: t('pipeline.stage2Sub') },
+    { step: 3, role: 'executor', title: t('pipeline.stage3Title'), subtitle: t('pipeline.stage3Sub') },
+    { step: 4, role: 'reviewer', title: t('pipeline.stage4Title'), subtitle: t('pipeline.stage4Sub') },
+    { step: 5, role: 'reporter', title: t('pipeline.stage5Title'), subtitle: t('pipeline.stage5Sub') },
   ];
   return stages.map((st) => ({
     ...st,
@@ -76,15 +78,15 @@ watch(
   <div v-if="proj" class="pipeline-pane">
     <div class="pipeline-header">
       <div>
-        <h3 style="margin: 0; font-size: 16px;">Orchestration Pipeline &amp; Milestones</h3>
+        <h3 style="margin: 0; font-size: 16px;">{{ t('pipeline.title') }}</h3>
         <span class="muted-text" style="font-size: 12px;">
-          Live 5-role workflow: Front Desk → Coordinator → Executor → Independent Reviewer → Reporter
+          {{ t('pipeline.subtitle') }}
         </span>
       </div>
       <div style="display: flex; align-items: center; gap: 8px;">
-        <span v-if="store.pipelineRunning" class="pill pill-warn">Pipeline Running</span>
-        <span v-else class="pill pill-muted">Pipeline Idle</span>
-        <button class="btn-secondary btn-sm" @click="refreshAll">Refresh</button>
+        <span v-if="store.pipelineRunning" class="pill pill-warn">{{ t('pipeline.running') }}</span>
+        <span v-else class="pill pill-muted">{{ t('pipeline.idle') }}</span>
+        <button class="btn-secondary btn-sm" @click="refreshAll">{{ t('pipeline.refreshBtn') }}</button>
       </div>
     </div>
 
@@ -109,11 +111,11 @@ watch(
             {{ st.session.events[st.session.events.length - 1]?.title }}
           </div>
           <button class="btn-xs" style="margin-top: 4px;" @click="inspectSession(st.session.sessionId)">
-            Observe {{ st.session.sessionId.slice(0, 14) }}
+            {{ t('pipeline.observeBtn', { id: st.session.sessionId.slice(0, 14) }) }}
           </button>
         </div>
         <div v-else class="muted-text" style="font-size: 11px; margin-top: 6px;">
-          Not yet spawned
+          {{ t('pipeline.notSpawned') }}
         </div>
       </div>
     </section>
@@ -122,7 +124,7 @@ watch(
     <section class="dag-grid">
       <div class="dag-panel">
         <div class="panel-title">
-          Checklists ({{ proj.checklists.filter((c) => c.state === 'DONE').length }}/{{ proj.checklists.length }})
+          {{ t('pipeline.checklistsTitle', { done: proj.checklists.filter((c) => c.state === 'DONE').length, total: proj.checklists.length }) }}
         </div>
         <div v-for="c in proj.checklists" :key="c.id" class="dag-card">
           <div class="dag-card-head">
@@ -140,11 +142,11 @@ watch(
             </button>
           </div>
         </div>
-        <div v-if="proj.checklists.length === 0" class="muted-text">No checklists registered yet.</div>
+        <div v-if="proj.checklists.length === 0" class="muted-text">{{ t('pipeline.noChecklists') }}</div>
       </div>
 
       <div class="dag-panel">
-        <div class="panel-title">Milestones &amp; Review Verdicts ({{ proj.milestones.length }})</div>
+        <div class="panel-title">{{ t('pipeline.milestonesTitle', { count: proj.milestones.length }) }}</div>
         <div v-for="m in proj.milestones" :key="m.id" class="dag-card">
           <div class="dag-card-head">
             <span style="font-weight: 600;">{{ m.title || m.id }} (r{{ m.revision }})</span>
@@ -176,12 +178,12 @@ watch(
             <div v-for="(ac, idx) in m.acceptanceCriteria" :key="idx">• {{ ac }}</div>
           </div>
           <div v-if="m.reviewVerdict" class="verdict-box">
-            <span :class="['pill', stateTone(m.reviewVerdict)]">Verdict: {{ m.reviewVerdict }}</span>
+            <span :class="['pill', stateTone(m.reviewVerdict)]">{{ t('pipeline.verdictPrefix', { verdict: m.reviewVerdict }) }}</span>
             <span v-if="m.reviewSummary" style="font-size: 11px; margin-left: 6px;">{{ m.reviewSummary }}</span>
           </div>
         </div>
         <div v-if="proj.milestones.length === 0" class="muted-text">
-          No milestones planned yet. Coordinator creates milestones after intake.
+          {{ t('pipeline.noMilestones') }}
         </div>
       </div>
     </section>
@@ -189,7 +191,7 @@ watch(
     <!-- Documents & Artifacts Browser -->
     <section class="docs-section">
       <div class="panel-title" style="display: flex; justify-content: space-between; align-items: center;">
-        <span>Documents &amp; Workspace Artifacts ({{ filteredDocs.length }})</span>
+        <span>{{ t('pipeline.docsTitle', { count: filteredDocs.length }) }}</span>
         <div style="display: flex; gap: 4px;">
           <button
             v-for="cat in (['all', 'checklist', 'handoff', 'report', 'artifact'] as const)"
@@ -213,7 +215,7 @@ watch(
             <span class="doc-path">{{ d.path }}</span>
           </div>
           <div v-if="filteredDocs.length === 0" class="muted-text" style="padding: 8px;">
-            No documents or artifacts found yet.
+            {{ t('pipeline.noDocs') }}
           </div>
         </div>
         <div class="docs-preview">
@@ -222,7 +224,7 @@ watch(
           </div>
           <pre v-if="store.selectedDocPath" class="doc-preview-body">{{ store.selectedDocContent }}</pre>
           <div v-else class="muted-text" style="padding: 16px;">
-            Select a checklist doc, HANDOFF, report, or workspace file to preview its contents.
+            {{ t('pipeline.selectDocHint') }}
           </div>
         </div>
       </div>
@@ -231,8 +233,8 @@ watch(
     <!-- Adaptive Memory & Cognitive Signals (ADAPTIVE_MEMORY.md) -->
     <section class="docs-section">
       <div class="panel-title" style="display: flex; justify-content: space-between; align-items: center;">
-        <span>Adaptive Memory &amp; Cognitive Signals (Validity Epoch {{ store.memorySummary.validityEpoch }})</span>
-        <span class="pill pill-info">{{ store.memorySummary.entries.length }} lessons · {{ store.memorySummary.recentSignals.length }} signals</span>
+        <span>{{ t('pipeline.memoryTitle', { epoch: store.memorySummary.validityEpoch }) }}</span>
+        <span class="pill pill-info">{{ t('pipeline.memoryCounts', { lessons: store.memorySummary.entries.length, signals: store.memorySummary.recentSignals.length }) }}</span>
       </div>
       <div v-if="Object.keys(store.memorySummary.heads).length > 0" class="muted-text" style="font-size: 11px; display: flex; flex-wrap: wrap; gap: 8px;">
         <span v-for="(head, agentId) in store.memorySummary.heads" :key="agentId">
@@ -241,7 +243,7 @@ watch(
       </div>
       <div class="dag-grid">
         <div class="dag-panel">
-          <div class="panel-title" style="font-size: 12px;">Committed Memory Entries (Role-Allowlisted)</div>
+          <div class="panel-title" style="font-size: 12px;">{{ t('pipeline.committedMemory') }}</div>
           <div v-for="me in store.memorySummary.entries" :key="me.id" class="dag-card">
             <div class="dag-card-head">
               <span class="pill pill-info">{{ me.kind }}</span>
@@ -253,11 +255,11 @@ watch(
             </div>
           </div>
           <div v-if="store.memorySummary.entries.length === 0" class="muted-text">
-            No memory lessons committed yet.
+            {{ t('pipeline.noMemory') }}
           </div>
         </div>
         <div class="dag-panel">
-          <div class="panel-title" style="font-size: 12px;">Injected Advisory Cognitive Signals</div>
+          <div class="panel-title" style="font-size: 12px;">{{ t('pipeline.cognitiveSignals') }}</div>
           <div v-for="sig in store.memorySummary.recentSignals" :key="sig.id" class="dag-card">
             <div class="dag-card-head">
               <span class="pill pill-warn">{{ sig.type }}</span>
@@ -266,7 +268,7 @@ watch(
             <div style="margin-top: 4px;">{{ sig.content }}</div>
           </div>
           <div v-if="store.memorySummary.recentSignals.length === 0" class="muted-text">
-            No active cognitive signals recalled yet.
+            {{ t('pipeline.noSignals') }}
           </div>
         </div>
       </div>

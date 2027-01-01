@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { translate, type UiLocale } from '../i18n';
 import type {
   BuiltinFeatureEntry,
   CatalogModelEntry,
@@ -82,7 +83,7 @@ function createProjectState(
         groupId: 'grp-main',
         tabs: [
           { id: 'tab-chat', kind: 'chat', title: 'Chat', closable: false },
-          { id: 'tab-watch', kind: 'watch', title: '능동 관찰', closable: true },
+          { id: 'tab-watch', kind: 'watch', title: 'Active Watch', closable: true },
           { id: 'tab-pipeline', kind: 'pipeline', title: 'Pipeline', closable: true },
           { id: 'tab-observer', kind: 'observer', title: 'Session Observer', closable: true },
         ],
@@ -223,6 +224,7 @@ export const useRuntimeStore = defineStore('runtime', {
     selectedObserverSessionId: null as string | null,
     inspectorOpen: true,
     darkMode: false,
+    locale: 'en' as UiLocale,
     openProjectDialogVisible: false,
     trustedHostConfirmVisible: false,
     globalSettingsVisible: false,
@@ -305,6 +307,7 @@ export const useRuntimeStore = defineStore('runtime', {
           emulatorConfig?: EmulatorConfigState;
           emulatorCapabilities?: EmulatorCapabilitiesState;
           darkMode?: boolean;
+          locale?: UiLocale;
           inspectorOpen?: boolean;
           activeProjectId?: string | null;
           roleModels?: Record<string, string>;
@@ -329,6 +332,14 @@ export const useRuntimeStore = defineStore('runtime', {
         }
         if (a.emulatorCapabilities) this.emulatorCapabilities = a.emulatorCapabilities;
         if (typeof a.darkMode === 'boolean') this.darkMode = a.darkMode;
+        if (a.locale === 'en' || a.locale === 'ko') {
+          this.locale = a.locale;
+        } else {
+          this.locale = 'en';
+        }
+        if (typeof document !== 'undefined') {
+          document.documentElement.lang = this.locale;
+        }
         if (typeof a.inspectorOpen === 'boolean') this.inspectorOpen = a.inspectorOpen;
         if (a.activeProjectId) this.activeProjectId = a.activeProjectId;
         if (a.enabledFeatures) this.appEnabledFeatures = { ...a.enabledFeatures };
@@ -403,7 +414,7 @@ export const useRuntimeStore = defineStore('runtime', {
     async openProjectFolder(name: string, targetDir: string) {
       const cleanFolder = targetDir.trim();
       if (!cleanFolder) {
-        this.projectError = '프로젝트를 시작하려면 폴더 경로를 지정해야 합니다.';
+        this.projectError = translate(this.locale, 'errors.folderRequired');
         return;
       }
       this.projectError = '';
@@ -896,6 +907,17 @@ export const useRuntimeStore = defineStore('runtime', {
       const send = getBridgeApi()?.sendCommand;
       if (send) {
         await send({ id: `app-dm-${Date.now()}`, type: 'SET_APP_SETTINGS', darkMode: dark });
+      }
+    },
+
+    async setLocale(locale: UiLocale) {
+      this.locale = locale;
+      if (typeof document !== 'undefined') {
+        document.documentElement.lang = locale;
+      }
+      const send = getBridgeApi()?.sendCommand;
+      if (send) {
+        await send({ id: `app-loc-${Date.now()}`, type: 'SET_APP_SETTINGS', locale });
       }
     },
 

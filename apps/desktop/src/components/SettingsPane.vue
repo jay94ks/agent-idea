@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { useI18n, type UiLocale } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 
 defineProps<{ scope: 'app' | 'project' }>();
 const store = useRuntimeStore();
+const { t } = useI18n();
 const apiKeyInput = ref('');
 const settingsSavedNotice = ref('');
 const skillEditorOpen = ref(false);
@@ -12,14 +14,14 @@ const skillForm = ref({ name: '', description: '', instructionsBody: '' });
 type SettingsSection = 'general' | 'models' | 'sandbox' | 'emulator' | 'features' | 'skills';
 const activeSection = ref<SettingsSection>('general');
 
-const sections: Array<{ id: SettingsSection; label: string; icon: string }> = [
-  { id: 'general', label: 'General & API', icon: '⚙' },
-  { id: 'models', label: 'Role Models', icon: '◈' },
-  { id: 'sandbox', label: 'Sandbox', icon: '▣' },
-  { id: 'emulator', label: 'Emulator & Images', icon: '▤' },
-  { id: 'features', label: 'Built-in Features', icon: '✦' },
-  { id: 'skills', label: 'Skills', icon: '☰' },
-];
+const sections = computed<Array<{ id: SettingsSection; label: string; icon: string }>>(() => [
+  { id: 'general', label: t('settings.navGeneral'), icon: '⚙' },
+  { id: 'models', label: t('settings.navModels'), icon: '◈' },
+  { id: 'sandbox', label: t('settings.navSandbox'), icon: '▣' },
+  { id: 'emulator', label: t('settings.navEmulator'), icon: '▤' },
+  { id: 'features', label: t('settings.navFeatures'), icon: '✦' },
+  { id: 'skills', label: t('settings.navSkills'), icon: '☰' },
+]);
 
 const emulatorImageFormOpen = ref(false);
 const emulatorImageForm = ref<{
@@ -44,7 +46,7 @@ async function submitEmulatorImage(scope: 'app' | 'project') {
   await store.addEmulatorImage({ scope, ...emulatorImageForm.value });
   emulatorImageForm.value = { name: '', arch: 'x86_64', kind: 'kernel', path: '' };
   emulatorImageFormOpen.value = false;
-  flashSaved(`Emulator image added (${scope})`);
+  flashSaved(t('settings.savedEmulatorImage', { scope }));
 }
 
 const effectiveAppSandboxBackend = computed(() =>
@@ -100,21 +102,21 @@ async function submitSkillForm(scope: 'app' | 'project') {
   if (!skillForm.value.name.trim() || !skillForm.value.description.trim()) return;
   await store.upsertSkill({ scope, ...skillForm.value });
   skillEditorOpen.value = false;
-  flashSaved(`Skill "${skillForm.value.name}" saved (${scope})`);
+  flashSaved(t('settings.savedSkill', { name: skillForm.value.name, scope }));
 }
 
 async function installSkillFolder(scope: 'app' | 'project') {
   const picked = await store.pickFolder();
   if (!picked) return;
   await store.installSkillFromFolder(scope, picked);
-  flashSaved(`Skill installed from folder (${scope})`);
+  flashSaved(t('settings.savedSkillInstalled', { scope }));
 }
 
 function onExecutionModeSelect(mode: string) {
   if (mode === 'TRUSTED_HOST_EXECUTION') {
     store.trustedHostConfirmVisible = true;
   } else {
-    void store.setProjectExecutionMode('RESTRICTED').then(() => flashSaved('Project execution mode saved'));
+    void store.setProjectExecutionMode('RESTRICTED').then(() => flashSaved(t('settings.savedProjExecMode')));
   }
 }
 
@@ -129,7 +131,7 @@ async function saveApiKey() {
   <div class="settings-layout">
     <nav class="settings-nav">
       <div class="settings-nav-caption">
-        {{ scope === 'app' ? 'Global Defaults' : 'Project Overrides' }}
+        {{ scope === 'app' ? t('settings.globalDefaults') : t('settings.projectOverrides') }}
       </div>
       <button
         v-for="sec in sections"
@@ -149,14 +151,30 @@ async function saveApiKey() {
       <template v-if="scope === 'app'">
         <div v-if="activeSection === 'general'">
           <section class="settings-card">
-            <h4>OpenAI API Key (BYOK) &amp; Catalog</h4>
+            <h4>{{ t('settings.languageTitle') }}</h4>
+            <p class="muted-text" style="margin-bottom: 8px;">
+              {{ t('settings.languageDesc') }}
+            </p>
+            <select
+              :value="store.locale"
+              @change="store.setLocale(($event.target as HTMLSelectElement).value as UiLocale).then(() => flashSaved(t('settings.languageSaved')))"
+              class="select-light"
+              style="width: 260px;"
+            >
+              <option value="en">{{ t('settings.languageEn') }}</option>
+              <option value="ko">{{ t('settings.languageKo') }}</option>
+            </select>
+          </section>
+
+          <section class="settings-card">
+            <h4>{{ t('settings.openAiTitle') }}</h4>
             <form @submit.prevent="saveApiKey" class="settings-form">
               <label>
-                Application Default Model ({{ store.catalogFromLiveApi ? 'Live OpenAI API' : 'Fallback' }}):
+                {{ t('settings.appDefaultModel') }} ({{ store.catalogFromLiveApi ? 'Live OpenAI API' : 'Fallback' }}):
                 <div class="input-row" style="margin-top: 4px;">
                   <select
                     :value="store.selectedModel"
-                    @change="store.setAppDefaultModel(($event.target as HTMLSelectElement).value).then(() => flashSaved('Default model saved'))"
+                    @change="store.setAppDefaultModel(($event.target as HTMLSelectElement).value).then(() => flashSaved(t('settings.savedDefaultModel')))"
                     class="select-light"
                     style="flex: 1;"
                   >
@@ -164,7 +182,7 @@ async function saveApiKey() {
                       {{ m.id }} [{{ m.tierHint }}{{ m.contextWindowTokens ? ` · ${Math.round(m.contextWindowTokens / 1000)}k` : '' }} · {{ m.modalities.join('/') }}]
                     </option>
                   </select>
-                  <button type="button" class="btn-secondary btn-xs" @click="store.refreshModelCatalog(true)">Refresh Catalog</button>
+                  <button type="button" class="btn-secondary btn-xs" @click="store.refreshModelCatalog(true)">{{ t('settings.refreshCatalog') }}</button>
                 </div>
               </label>
               <label>
@@ -172,12 +190,12 @@ async function saveApiKey() {
                 <input v-model="apiKeyInput" type="password" autocomplete="off" placeholder="sk-..." class="input-light" style="width: 100%; margin-top: 4px;" />
               </label>
               <div class="input-row">
-                <button type="submit" class="btn-primary btn-sm">Save Key</button>
+                <button type="submit" class="btn-primary btn-sm">{{ t('settings.saveKey') }}</button>
                 <button type="button" class="btn-secondary btn-sm" :disabled="!store.apiKeyConfigured" @click="store.testOpenAiConnection()">
-                  Test Connection
+                  {{ t('settings.testConnection') }}
                 </button>
                 <button type="button" class="btn-ghost-dark btn-sm" :disabled="!store.apiKeyConfigured" @click="store.clearOpenAiKey()">
-                  Clear Key
+                  {{ t('settings.clearKey') }}
                 </button>
               </div>
             </form>
@@ -185,10 +203,10 @@ async function saveApiKey() {
           </section>
 
           <section class="settings-card">
-            <h4>Application Default Execution Mode</h4>
+            <h4>{{ t('settings.appExecModeTitle') }}</h4>
             <select
               :value="store.appExecutionMode"
-              @change="store.setAppExecutionMode(($event.target as HTMLSelectElement).value as 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION').then(() => flashSaved('Default execution mode saved'))"
+              @change="store.setAppExecutionMode(($event.target as HTMLSelectElement).value as 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION').then(() => flashSaved(t('settings.savedDefaultExecMode')))"
               class="select-light"
               style="width: 100%;"
             >
@@ -198,9 +216,9 @@ async function saveApiKey() {
           </section>
 
           <section class="settings-card">
-            <h4>Session Context Compaction Budget</h4>
+            <h4>{{ t('settings.compactBudgetTitle') }}</h4>
             <p class="muted-text" style="margin-bottom: 8px;">
-              When a session reaches 80% of this token budget (or 24 context items), it automatically compacts at a safe tool boundary, summarizes the last action, commits lessons to Adaptive Memory, and reflects before continuing.
+              {{ t('settings.compactBudgetDesc') }}
             </p>
             <input
               type="number"
@@ -208,7 +226,7 @@ async function saveApiKey() {
               max="900000"
               step="4000"
               :value="store.appSessionCompactThresholdTokens"
-              @change="store.setAppSessionCompactThresholdTokens(Number(($event.target as HTMLInputElement).value)).then(() => flashSaved('Compaction budget saved'))"
+              @change="store.setAppSessionCompactThresholdTokens(Number(($event.target as HTMLInputElement).value)).then(() => flashSaved(t('settings.savedCompactBudget')))"
               class="input-light"
               style="width: 220px;"
             />
@@ -217,19 +235,19 @@ async function saveApiKey() {
         </div>
 
         <section v-else-if="activeSection === 'models'" class="settings-card">
-          <h4>Application Per-Role Default Models</h4>
+          <h4>{{ t('settings.appRoleModelsTitle') }}</h4>
           <p class="muted-text" style="margin-bottom: 10px;">
-            Assign default models per session role or leave as Coordinator Auto to select dynamically from the OpenAI catalog.
+            {{ t('settings.appRoleModelsDesc') }}
           </p>
           <div class="role-grid">
             <template v-for="role in ['conversation', 'coordinator', 'executor', 'reviewer', 'reporter']" :key="role">
               <strong style="text-transform: capitalize;">{{ role }}</strong>
               <select
                 :value="store.roleModels[role]"
-                @change="store.setRoleModel(role, ($event.target as HTMLSelectElement).value).then(() => flashSaved(`Role ${role} model saved`))"
+                @change="store.setRoleModel(role, ($event.target as HTMLSelectElement).value).then(() => flashSaved(t('settings.savedRoleModel', { role })))"
                 class="select-light"
               >
-                <option value="">Coordinator Auto (from catalog)</option>
+                <option value="">{{ t('settings.coordinatorAuto') }}</option>
                 <option v-for="m in store.modelCatalog" :key="m.id" :value="m.id">
                   {{ m.id }} ({{ m.tierHint }}{{ m.contextWindowTokens ? ` · ${Math.round(m.contextWindowTokens / 1000)}k` : '' }})
                 </option>
@@ -237,7 +255,7 @@ async function saveApiKey() {
             </template>
           </div>
           <div style="margin-top: 12px;">
-            <h5 style="margin: 0 0 6px 0; font-size: 12px;">Model Strengths &amp; Tradeoffs (Coordinator Decision Guide)</h5>
+            <h5 style="margin: 0 0 6px 0; font-size: 12px;">{{ t('settings.modelGuideTitle') }}</h5>
             <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px;">
               <div
                 v-for="m in store.modelCatalog.filter((x) => x.strengths && x.strengths.length > 0).slice(0, 6)"
@@ -564,7 +582,7 @@ async function saveApiKey() {
         </section>
 
         <section v-else-if="activeSection === 'features'" class="settings-card">
-          <h4>Built-in Features</h4>
+          <h4>{{ t('settings.builtinFeaturesTitle') }}</h4>
           <p class="muted-text" style="margin-bottom: 10px;">
             Internal sessions can query available capabilities and invoke allowed features. Disallow any feature here to block it globally by default.
           </p>
@@ -726,7 +744,7 @@ async function saveApiKey() {
         </div>
 
         <section v-else-if="activeSection === 'models'" class="settings-card">
-          <h4>Project Per-Role Model Overrides</h4>
+          <h4>{{ t('settings.projRoleModelsTitle') }}</h4>
           <div class="role-grid">
             <template v-for="role in ['conversation', 'coordinator', 'executor', 'reviewer', 'reporter']" :key="role">
               <strong style="text-transform: capitalize;">{{ role }}</strong>
@@ -1004,7 +1022,7 @@ async function saveApiKey() {
         </section>
 
         <section v-else-if="activeSection === 'features'" class="settings-card">
-          <h4>Project Built-in Feature Overrides</h4>
+          <h4>{{ t('settings.projFeaturesTitle') }}</h4>
           <p class="muted-text" style="margin-bottom: 10px;">
             Inherit Application-Wide Allow/Disallow policy or override per built-in feature for this project.
           </p>

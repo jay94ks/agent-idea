@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 
 const store = useRuntimeStore();
+const { t } = useI18n();
 </script>
 
 <template>
@@ -12,11 +14,11 @@ const store = useRuntimeStore();
         <span>AgentIdea</span>
       </div>
       <button class="btn-primary btn-xs" @click="store.openProjectDialogVisible = true">
-        + Open Project
+        {{ t('sidebar.openProject') }}
       </button>
     </div>
 
-    <div class="section-label">Workspaces ({{ store.projectList.length }})</div>
+    <div class="section-label">{{ t('sidebar.workspaces', { count: store.projectList.length }) }}</div>
     <nav class="project-list">
       <button
         v-for="proj in store.projectList"
@@ -29,18 +31,18 @@ const store = useRuntimeStore();
         <div class="project-badges">
           <span class="pill pill-muted">{{ proj.sourceKind }}</span>
           <span :class="['pill', proj.stopped ? 'pill-danger' : 'pill-ok']">
-            {{ proj.stopped ? 'STOPPED' : 'ACTIVE' }}
+            {{ proj.stopped ? t('sidebar.stopped') : t('sidebar.active') }}
           </span>
         </div>
       </button>
       <div v-if="store.projectList.length === 0" class="empty-hint">
-        No projects open. Click <strong>+ Open Project</strong> to choose a folder.
+        {{ t('sidebar.noProjects') }}
       </div>
     </nav>
 
     <div class="sidebar-footer">
       <button class="btn-ghost btn-sm" style="width: 100%;" @click="store.globalSettingsVisible = !store.globalSettingsVisible">
-        ⚙ Global Settings & API Key
+        {{ t('sidebar.globalSettings') }}
       </button>
     </div>
   </aside>

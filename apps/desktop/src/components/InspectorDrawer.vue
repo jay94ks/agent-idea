@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 
 const store = useRuntimeStore();
+const { t } = useI18n();
 const expandedChecklists = ref<Record<string, boolean>>({});
 const showRawInspectorJson = ref(false);
 
@@ -15,22 +17,22 @@ const activeSessions = computed(() =>
   <aside v-if="store.currentProject" class="orch-inspector">
     <div class="inspector-head">
       <div style="display: flex; align-items: center; gap: 6px;">
-        <strong>Read-Only Inspector</strong>
+        <strong>{{ t('inspector.title') }}</strong>
         <span :class="['live-badge', { running: store.pipelineRunning }]">
           <span class="live-dot"></span>
           {{ store.pipelineRunning ? 'LIVE · RUN' : `LIVE #${store.lastPushSeq}` }}
         </span>
       </div>
       <div style="display: flex; gap: 4px;">
-        <button class="btn-xs" title="능동 관찰 탭 열기" @click="store.openMdiTab('watch', '능동 관찰')">
-          능동 관찰
+        <button class="btn-xs" :title="t('inspector.openWatchTooltip')" @click="store.openMdiTab('watch', t('tabs.watch'))">
+          {{ t('inspector.activeWatchBtn') }}
         </button>
-        <button class="btn-xs" title="Manual fallback sync" @click="store.refreshProjectInspector()">↻</button>
+        <button class="btn-xs" :title="t('inspector.refreshTooltip')" @click="store.refreshProjectInspector()">↻</button>
       </div>
     </div>
 
     <div v-if="activeSessions.length > 0" class="inspector-section">
-      <div class="inspector-label">Live Activity ({{ activeSessions.length }})</div>
+      <div class="inspector-label">{{ t('inspector.liveActivity', { count: activeSessions.length }) }}</div>
       <div
         v-for="s in activeSessions"
         :key="s.sessionId"
@@ -52,7 +54,7 @@ const activeSessions = computed(() =>
 
     <div class="inspector-section">
       <div class="inspector-label">
-        Checklists ({{ store.currentProject.checklists.filter((c) => c.state === 'DONE').length }}/{{ store.currentProject.checklists.length }})
+        {{ t('inspector.checklists', { done: store.currentProject.checklists.filter((c) => c.state === 'DONE').length, total: store.currentProject.checklists.length }) }}
       </div>
       <div v-for="c in store.currentProject.checklists" :key="c.id" class="inspect-card">
         <div class="inspect-card-head" @click="expandedChecklists[c.id] = !expandedChecklists[c.id]">
@@ -70,11 +72,11 @@ const activeSessions = computed(() =>
           </div>
         </div>
       </div>
-      <div v-if="store.currentProject.checklists.length === 0" class="muted-text">No checklists</div>
+      <div v-if="store.currentProject.checklists.length === 0" class="muted-text">{{ t('inspector.noChecklists') }}</div>
     </div>
 
     <div class="inspector-section">
-      <div class="inspector-label">Milestones ({{ store.currentProject.milestones.length }})</div>
+      <div class="inspector-label">{{ t('inspector.milestones', { count: store.currentProject.milestones.length }) }}</div>
       <div v-for="m in store.currentProject.milestones" :key="m.id" class="inspect-card">
         <div class="inspect-card-head">
           <span>{{ m.title || m.id }} (r{{ m.revision }})</span>
@@ -92,23 +94,23 @@ const activeSessions = computed(() =>
           <div v-if="m.reviewVerdict">verdict: <strong>{{ m.reviewVerdict }}</strong></div>
         </div>
       </div>
-      <div v-if="store.currentProject.milestones.length === 0" class="muted-text">No milestones</div>
+      <div v-if="store.currentProject.milestones.length === 0" class="muted-text">{{ t('inspector.noMilestones') }}</div>
     </div>
 
     <div class="inspector-section">
       <div class="inspector-label" style="display: flex; justify-content: space-between;">
-        <span>Runtime State (Read-Only)</span>
+        <span>{{ t('inspector.runtimeState') }}</span>
         <button class="btn-xs" @click="showRawInspectorJson = !showRawInspectorJson">
-          {{ showRawInspectorJson ? 'Summary' : 'JSON' }}
+          {{ showRawInspectorJson ? t('inspector.summaryBtn') : t('inspector.jsonBtn') }}
         </button>
       </div>
       <div v-if="!showRawInspectorJson" class="kv-grid">
-        <span>Journal Seq:</span><code>{{ store.currentProject.internalSnapshot.asOfSeq }}</code>
-        <span>Safety Epoch:</span><code>{{ store.currentProject.internalSnapshot.safetyEpoch }}</code>
-        <span>Pending Mut:</span><code>{{ store.currentProject.internalSnapshot.pendingMutationsCount }}</code>
-        <span>Budget Used:</span><code>{{ store.currentProject.internalSnapshot.budgetUsedTokens }} tok</code>
-        <span>Memory Lessons:</span><code>{{ store.memorySummary.entries.length }}</code>
-        <span>Validity Epoch:</span><code>{{ store.memorySummary.validityEpoch }}</code>
+        <span>{{ t('inspector.journalSeq') }}</span><code>{{ store.currentProject.internalSnapshot.asOfSeq }}</code>
+        <span>{{ t('inspector.safetyEpoch') }}</span><code>{{ store.currentProject.internalSnapshot.safetyEpoch }}</code>
+        <span>{{ t('inspector.pendingMut') }}</span><code>{{ store.currentProject.internalSnapshot.pendingMutationsCount }}</code>
+        <span>{{ t('inspector.budgetUsed') }}</span><code>{{ store.currentProject.internalSnapshot.budgetUsedTokens }} tok</code>
+        <span>{{ t('inspector.memoryLessons') }}</span><code>{{ store.memorySummary.entries.length }}</code>
+        <span>{{ t('inspector.validityEpoch') }}</span><code>{{ store.memorySummary.validityEpoch }}</code>
       </div>
       <pre v-else class="json-pre">{{ JSON.stringify(store.currentProject.internalSnapshot, null, 2) }}</pre>
     </div>

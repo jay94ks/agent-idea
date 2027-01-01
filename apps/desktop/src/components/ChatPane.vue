@@ -1,18 +1,20 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import { useI18n } from '../i18n';
 import { type ChatAttachment, useRuntimeStore } from '../stores/runtime';
 
 const store = useRuntimeStore();
+const { t } = useI18n();
 const checklistOpen = ref(true);
 const pendingAttachments = ref<ChatAttachment[]>([]);
 const expandedMessageSteps = ref<Record<string, boolean>>({});
 const showSlashMenu = ref(false);
 
-const SLASH_COMMANDS = [
-  { cmd: '/plan ', desc: 'Create a reviewed plan without implementing yet' },
-  { cmd: '/status ', desc: 'Check current checklist & milestone status' },
-  { cmd: '/review ', desc: 'Request independent review summary' },
-];
+const slashCommands = computed(() => [
+  { cmd: '/plan ', desc: t('chat.slashPlanDesc') },
+  { cmd: '/status ', desc: t('chat.slashStatusDesc') },
+  { cmd: '/review ', desc: t('chat.slashReviewDesc') },
+]);
 
 function insertSlashCommand(cmd: string) {
   if (!store.currentProject) return;
@@ -69,12 +71,12 @@ function onComposerKeydown(e: KeyboardEvent) {
     <section v-if="store.currentProject.checklists.length > 0 || store.currentProject.milestones.length > 0" class="checklist-bar">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
         <button @click="checklistOpen = !checklistOpen" class="checklist-toggle">
-          Pipeline: {{ store.currentProject.checklists.filter((c) => c.state === 'DONE').length }}/{{ store.currentProject.checklists.length }} Checklists · {{ store.currentProject.milestones.length }} Milestones
-          {{ store.pipelineRunning ? '· Running…' : '' }} {{ checklistOpen ? '▾' : '▸' }}
+          {{ t('chat.pipelineSummary', { done: store.currentProject.checklists.filter((c) => c.state === 'DONE').length, total: store.currentProject.checklists.length, milestones: store.currentProject.milestones.length }) }}
+          {{ store.pipelineRunning ? t('chat.running') : '' }} {{ checklistOpen ? '▾' : '▸' }}
         </button>
         <div style="display: flex; gap: 6px;">
-          <button class="btn-xs" @click="store.openMdiTab('watch', '능동 관찰')">능동 관찰</button>
-          <button class="btn-xs" @click="store.openMdiTab('pipeline', 'Pipeline')">Open Pipeline View</button>
+          <button class="btn-xs" @click="store.openMdiTab('watch', t('tabs.watch'))">{{ t('chat.activeWatchBtn') }}</button>
+          <button class="btn-xs" @click="store.openMdiTab('pipeline', t('tabs.pipeline'))">{{ t('chat.openPipelineBtn') }}</button>
         </div>
       </div>
       <div v-if="checklistOpen" class="checklist-chips">
@@ -110,16 +112,16 @@ function onComposerKeydown(e: KeyboardEvent) {
             <div class="assistant-block">
               <div class="assistant-header">
                 <span class="brand-dot" style="width: 7px; height: 7px;"></span>
-                <strong>{{ m.reportKind ? `Report · ${m.reportKind}` : 'AgentIdea' }}</strong>
+                <strong>{{ m.reportKind ? t('chat.reportLabel', { kind: m.reportKind }) : 'AgentIdea' }}</strong>
                 <button v-if="m.role === 'report'" class="btn-xs" style="margin-left: auto;" @click="store.replyToReportId = m.id">
-                  Reply
+                  {{ t('chat.replyBtn') }}
                 </button>
               </div>
 
               <div v-if="m.steps && m.steps.length > 0" class="steps-accordion">
                 <button type="button" class="steps-toggle" @click="expandedMessageSteps[m.id] = !expandedMessageSteps[m.id]">
                   <span>{{ expandedMessageSteps[m.id] ? '▾' : '▸' }}</span>
-                  <span>{{ m.steps.length }} orchestration steps completed</span>
+                  <span>{{ t('chat.stepsCompleted', { count: m.steps.length }) }}</span>
                 </button>
                 <div v-if="expandedMessageSteps[m.id]" class="steps-list">
                   <div v-for="(st, sIdx) in m.steps" :key="sIdx" class="step-row">
@@ -130,9 +132,9 @@ function onComposerKeydown(e: KeyboardEvent) {
                       type="button"
                       class="btn-xs"
                       style="margin-left: auto;"
-                      @click="store.openMdiTab('observer', `Obs: ${st.sessionId}`, { sessionId: st.sessionId })"
+                      @click="store.openMdiTab('observer', `${t('tabs.observerShort')}: ${st.sessionId}`, { sessionId: st.sessionId })"
                     >
-                      Inspect {{ st.sessionId }}
+                      {{ t('chat.inspectSession', { sessionId: st.sessionId }) }}
                     </button>
                   </div>
                 </div>
@@ -141,7 +143,7 @@ function onComposerKeydown(e: KeyboardEvent) {
               <div class="assistant-prose" v-html="renderMarkdownSafe(m.text)"></div>
 
               <div v-if="m.artifactRefs && m.artifactRefs.length > 0" class="artifact-refs-bar">
-                <span class="muted-text" style="font-size: 11px; font-weight: 600;">Artifacts:</span>
+                <span class="muted-text" style="font-size: 11px; font-weight: 600;">{{ t('chat.artifactsLabel') }}</span>
                 <button
                   v-for="refPath in m.artifactRefs"
                   :key="refPath"
@@ -161,7 +163,7 @@ function onComposerKeydown(e: KeyboardEvent) {
     <div class="composer-wrap">
       <div class="composer-card">
         <div v-if="showSlashMenu" class="slash-popover">
-          <button v-for="sc in SLASH_COMMANDS" :key="sc.cmd" type="button" class="slash-item" @click="insertSlashCommand(sc.cmd)">
+          <button v-for="sc in slashCommands" :key="sc.cmd" type="button" class="slash-item" @click="insertSlashCommand(sc.cmd)">
             <code>{{ sc.cmd.trim() }}</code>
             <span class="muted-text">{{ sc.desc }}</span>
           </button>
@@ -169,7 +171,7 @@ function onComposerKeydown(e: KeyboardEvent) {
 
         <div v-if="store.replyToReportId || pendingAttachments.length > 0" class="composer-chips">
           <span v-if="store.replyToReportId" class="pill pill-info">
-            Replying to {{ store.replyToReportId }}
+            {{ t('chat.replyingTo', { id: store.replyToReportId }) }}
             <button type="button" @click="store.replyToReportId = null" class="chip-close">×</button>
           </span>
           <span v-for="(att, idx) in pendingAttachments" :key="idx" class="pill pill-info">
@@ -183,18 +185,18 @@ function onComposerKeydown(e: KeyboardEvent) {
           rows="2"
           :disabled="store.currentProject.stopped || store.sendingChat"
           @keydown="onComposerKeydown"
-          placeholder="Ask, plan, or describe what to build... (Enter to send, Shift+Enter for newline)"
+          :placeholder="t('chat.composerPlaceholder')"
           class="composer-textarea"
         />
 
         <div class="composer-toolbar">
           <div class="composer-tools-left">
-            <label class="tool-icon-btn" title="Attach image or file">
-              📎 Attach
+            <label class="tool-icon-btn" :title="t('chat.attachTitle')">
+              {{ t('chat.attachBtn') }}
               <input type="file" multiple accept="image/*,.pdf,.txt,.md,.json" @change="onFilesSelected" style="display: none;" />
             </label>
-            <button type="button" class="tool-icon-btn" @click="showSlashMenu = !showSlashMenu" title="Slash commands">
-              / Commands
+            <button type="button" class="tool-icon-btn" @click="showSlashMenu = !showSlashMenu" :title="t('chat.commandsTitle')">
+              {{ t('chat.commandsBtn') }}
             </button>
             <span class="pill pill-muted">{{ store.currentProject.settingsOverride.defaultModel ?? store.selectedModel }}</span>
           </div>
@@ -205,7 +207,7 @@ function onComposerKeydown(e: KeyboardEvent) {
               :disabled="store.currentProject.stopped || store.sendingChat"
               @click="submit()"
             >
-              {{ store.sendingChat ? 'Thinking...' : 'Send ↑' }}
+              {{ store.sendingChat ? t('chat.thinking') : t('chat.sendBtn') }}
             </button>
           </div>
         </div>

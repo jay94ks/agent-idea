@@ -10,11 +10,35 @@ import SessionObserverPane from './components/SessionObserverPane.vue';
 import SettingsPane from './components/SettingsPane.vue';
 import SidebarProjects from './components/SidebarProjects.vue';
 import TopMenuBar from './components/TopMenuBar.vue';
+import { useI18n } from './i18n';
 import { type MdiTab, type MdiTabGroup, useRuntimeStore } from './stores/runtime';
 import { attachUiControlBridge } from './utils/ui-control';
 
 const store = useRuntimeStore();
+const { t } = useI18n();
 const draggedTab = ref<{ fromGroupId: string; tabId: string } | null>(null);
+
+function formatTabTitle(tab: MdiTab): string {
+  if (tab.kind === 'observer' && tab.sessionId) {
+    return `${t('tabs.observerShort')}: ${tab.sessionId.slice(0, 12)}`;
+  }
+  switch (tab.kind) {
+    case 'chat':
+      return t('tabs.chat');
+    case 'watch':
+      return t('tabs.watch');
+    case 'pipeline':
+      return t('tabs.pipeline');
+    case 'observer':
+      return t('tabs.observer');
+    case 'capabilities':
+      return t('tabs.capabilities');
+    case 'settings':
+      return t('tabs.settings');
+    default:
+      return tab.title;
+  }
+}
 
 onMounted(() => {
   attachUiControlBridge(store);
@@ -47,13 +71,13 @@ function onTabDropOnGroup(toGroupId: string) {
         <!-- Empty Project Gate -->
         <main v-if="!store.currentProject" class="empty-workspace">
           <div class="empty-card">
-            <h3>Open a Project Folder to Begin</h3>
+            <h3>{{ t('empty.title') }}</h3>
             <p class="muted-text">
-              Select an empty folder for a new project, or an existing folder/repository for automatic Front-Desk baseline import.
+              {{ t('empty.subtitle') }}
             </p>
             <div style="display: flex; gap: 8px; justify-content: center; margin-top: 16px;">
-              <button class="btn-primary" @click="store.openProjectDialogVisible = true">+ Open Project Folder</button>
-              <button class="btn-secondary" @click="store.globalSettingsVisible = true">Configure API Key</button>
+              <button class="btn-primary" @click="store.openProjectDialogVisible = true">{{ t('empty.openProjectBtn') }}</button>
+              <button class="btn-secondary" @click="store.globalSettingsVisible = true">{{ t('empty.configureKeyBtn') }}</button>
             </div>
           </div>
         </main>
@@ -77,7 +101,7 @@ function onTabDropOnGroup(toGroupId: string) {
                   @click="store.activateMdiTab(group.groupId, tab.id)"
                   :class="['mdi-tab', { active: tab.id === group.activeTabId }]"
                 >
-                  <span>{{ tab.title }}</span>
+                  <span>{{ formatTabTitle(tab) }}</span>
                   <button
                     v-if="tab.closable"
                     type="button"
@@ -92,10 +116,10 @@ function onTabDropOnGroup(toGroupId: string) {
                 v-if="getActiveTab(group)"
                 type="button"
                 class="btn-xs"
-                title="Split active tab right"
+                :title="t('tabs.splitRight')"
                 @click="store.splitMdiTabRight(group.groupId, getActiveTab(group)!.id)"
               >
-                ◫ Split
+                {{ t('tabs.splitBtn') }}
               </button>
             </div>
 

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 import SettingsPane from './SettingsPane.vue';
 
 const store = useRuntimeStore();
+const { t } = useI18n();
 const newProjectName = ref('');
 const newProjectFolder = ref('');
 
@@ -31,26 +33,26 @@ async function confirmTrustedHost() {
   <!-- Modal Dialog: Open / Start Project -->
   <div v-if="store.openProjectDialogVisible" class="modal-backdrop" @click.self="store.openProjectDialogVisible = false">
     <div class="modal-card">
-      <h3 style="margin-top: 0;">Open / Start Project</h3>
+      <h3 style="margin-top: 0;">{{ t('modals.openProjectTitle') }}</h3>
       <p class="muted-text">
-        Empty folders initialize a new project. Non-empty folders are inspected read-only by Front Desk for automatic baseline import.
+        {{ t('modals.openProjectDesc') }}
       </p>
       <form @submit.prevent="handleOpenProject" class="modal-form">
         <label>
-          Project Name (optional):
-          <input v-model="newProjectName" type="text" placeholder="Auto-derived from folder name" class="input-light" style="width: 100%; margin-top: 4px;" />
+          {{ t('modals.projectNameLabel') }}
+          <input v-model="newProjectName" type="text" :placeholder="t('modals.projectNamePlaceholder')" class="input-light" style="width: 100%; margin-top: 4px;" />
         </label>
         <label>
-          Project Folder (required):
+          {{ t('modals.projectFolderLabel') }}
           <div class="input-row" style="margin-top: 4px;">
             <input v-model="newProjectFolder" type="text" placeholder="/path/to/folder" class="input-light" style="flex: 1;" />
-            <button type="button" class="btn-secondary btn-sm" @click="browseNewProjectFolder">Browse...</button>
+            <button type="button" class="btn-secondary btn-sm" @click="browseNewProjectFolder">{{ t('modals.browseBtn') }}</button>
           </div>
         </label>
         <div v-if="store.projectError" class="error-banner">{{ store.projectError }}</div>
         <div class="input-row" style="justify-content: flex-end; margin-top: 8px;">
-          <button type="button" class="btn-ghost-dark btn-sm" @click="store.openProjectDialogVisible = false">Cancel</button>
-          <button type="submit" class="btn-primary btn-sm">Start / Open Project</button>
+          <button type="button" class="btn-ghost-dark btn-sm" @click="store.openProjectDialogVisible = false">{{ t('modals.cancelBtn') }}</button>
+          <button type="submit" class="btn-primary btn-sm">{{ t('modals.startOpenBtn') }}</button>
         </div>
       </form>
     </div>
@@ -59,14 +61,13 @@ async function confirmTrustedHost() {
   <!-- Modal Dialog: TRUSTED_HOST_EXECUTION Opt-In Confirmation -->
   <div v-if="store.trustedHostConfirmVisible" class="modal-backdrop" @click.self="store.trustedHostConfirmVisible = false">
     <div class="modal-card">
-      <h3 style="margin-top: 0; color: var(--danger);">Enable TRUSTED_HOST_EXECUTION?</h3>
+      <h3 style="margin-top: 0; color: var(--danger);">{{ t('modals.trustedHostTitle') }}</h3>
       <p style="font-size: 13px; line-height: 1.5;">
-        Approved build/test commands and local MCP tools for <strong>{{ store.currentProject?.name }}</strong> will execute under your host OS user identity.
-        Even an ordinary build may read or modify user data, Git refs, credentials, or contact networks outside runtime mediation.
+        {{ t('modals.trustedHostDesc', { name: store.currentProject?.name ?? '' }) }}
       </p>
       <div class="input-row" style="justify-content: flex-end; margin-top: 12px;">
-        <button type="button" class="btn-ghost-dark btn-sm" @click="store.trustedHostConfirmVisible = false">Keep RESTRICTED</button>
-        <button type="button" class="btn-stop" @click="confirmTrustedHost">Enable TRUSTED_HOST_EXECUTION</button>
+        <button type="button" class="btn-ghost-dark btn-sm" @click="store.trustedHostConfirmVisible = false">{{ t('modals.keepRestrictedBtn') }}</button>
+        <button type="button" class="btn-stop" @click="confirmTrustedHost">{{ t('modals.enableTrustedBtn') }}</button>
       </div>
     </div>
   </div>
@@ -85,7 +86,7 @@ async function confirmTrustedHost() {
             :class="['scope-pill', { active: store.globalSettingsVisible }]"
             @click="store.globalSettingsVisible = true; store.projectSettingsVisible = false"
           >
-            Application-Wide Settings
+            {{ t('modals.appSettingsTab') }}
           </button>
           <button
             v-if="store.currentProject"
@@ -93,7 +94,7 @@ async function confirmTrustedHost() {
             :class="['scope-pill', { active: store.projectSettingsVisible && !store.globalSettingsVisible }]"
             @click="store.globalSettingsVisible = false; store.projectSettingsVisible = true"
           >
-            Project Settings — {{ store.currentProject.name }}
+            {{ t('modals.projectSettingsTab', { name: store.currentProject.name }) }}
           </button>
         </div>
         <button
@@ -101,7 +102,7 @@ async function confirmTrustedHost() {
           class="btn-ghost-dark btn-xs"
           @click="store.globalSettingsVisible = false; store.projectSettingsVisible = false"
         >
-          ✕ Close
+          {{ t('modals.closeBtn') }}
         </button>
       </div>
       <div class="settings-modal-body">

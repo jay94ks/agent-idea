@@ -6,7 +6,7 @@
 
 - **모노레포 빌드 (`corepack pnpm -r build`):** 9개 워크스페이스 패키지(`contracts`, `persistence`, `model-openai`, `workspace`, `capabilities`, `memory`, `runtime`, `backend`, `desktop`) 모두 빌드 성공
 - **데스크톱 타입체크 (`corepack pnpm --filter @agent-idea/desktop typecheck`):** 오류 0건 통과
-- **자동화 테스트 스위트 (`corepack pnpm test`):** **12개 테스트 파일, 41/41 테스트 통과** (`ScriptedTestProvider`, 실제 SQLite, 임시 Git, stdio/HTTP MCP, 시스템 샌드박스, Windows 어댑터, QEMU 에뮬레이터 검증 포함)
+- **자동화 테스트 스위트 (`corepack pnpm test`):** **15개 테스트 파일, 54/54 테스트 통과** (`ScriptedTestProvider`, 실제 SQLite, 임시 Git, stdio/HTTP MCP, 시스템 샌드박스, Windows 어댑터, QEMU 에뮬레이터, GPT-6 카탈로그 및 장단점, `MemoryStore` 스냅샷 영속화, 세션 컨텍스트 컴팩션, `RUNTIME_EVENT` 실시간 푸시, 역할별 런타임 문서, 실제 `apply_patch` / 샌드박스 `workspace_exec` 검증 포함)
 - **수동 / 대기 항목:** [남은 마일스톤](MILESTONES.md) 참고 (`test:live` 및 Windows 호스트 NSIS `build:win`)
 
 ## 커널 불변식 추적표

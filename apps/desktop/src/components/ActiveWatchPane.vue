@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 import type { SessionEventKind, SessionTimelineEntry } from '../types/runtime';
 
 const store = useRuntimeStore();
+const { t } = useI18n();
 const feedFilter = ref<'ALL' | SessionEventKind>('ALL');
 const followLive = ref(true);
 const nowTick = ref(Date.now());
@@ -17,11 +19,11 @@ const isActiveWork = computed(() => {
 });
 
 const elapsedLabel = computed(() => {
-  if (!store.lastLiveUpdateAt) return '동기화 대기';
+  if (!store.lastLiveUpdateAt) return t('watch.syncWaiting');
   const sec = Math.max(0, Math.floor((nowTick.value - store.lastLiveUpdateAt) / 1000));
-  if (sec < 2) return '방금 갱신';
-  if (sec < 60) return `${sec}초 전`;
-  return `${Math.floor(sec / 60)}분 ${sec % 60}초 전`;
+  if (sec < 2) return t('watch.justUpdated');
+  if (sec < 60) return t('watch.secondsAgo', { sec });
+  return t('watch.minutesAgo', { min: Math.floor(sec / 60), sec: sec % 60 });
 });
 
 const checklistStats = computed(() => {
@@ -55,11 +57,11 @@ const stageColumns = computed(() => {
     activeExecutors.length > 0 ? activeExecutors : executors.slice(-2);
 
   return [
-    { step: 1, title: 'Front Desk', role: 'conversation', sessions: [pickOne('conversation')].filter(Boolean) as SessionTimelineEntry[] },
-    { step: 2, title: 'Coordinator', role: 'coordinator', sessions: [pickOne('coordinator')].filter(Boolean) as SessionTimelineEntry[] },
-    { step: 3, title: 'Executor(s)', role: 'executor', sessions: shownExecutors },
-    { step: 4, title: 'Reviewer', role: 'reviewer', sessions: [pickOne('reviewer')].filter(Boolean) as SessionTimelineEntry[] },
-    { step: 5, title: 'Reporter', role: 'reporter', sessions: [pickOne('reporter')].filter(Boolean) as SessionTimelineEntry[] },
+    { step: 1, title: t('watch.stageFrontDesk'), role: 'conversation', sessions: [pickOne('conversation')].filter(Boolean) as SessionTimelineEntry[] },
+    { step: 2, title: t('watch.stageCoordinator'), role: 'coordinator', sessions: [pickOne('coordinator')].filter(Boolean) as SessionTimelineEntry[] },
+    { step: 3, title: t('watch.stageExecutors'), role: 'executor', sessions: shownExecutors },
+    { step: 4, title: t('watch.stageReviewer'), role: 'reviewer', sessions: [pickOne('reviewer')].filter(Boolean) as SessionTimelineEntry[] },
+    { step: 5, title: t('watch.stageReporter'), role: 'reporter', sessions: [pickOne('reporter')].filter(Boolean) as SessionTimelineEntry[] },
   ];
 });
 
@@ -156,25 +158,25 @@ watch(
     <header class="watch-header">
       <div>
         <div style="display: flex; align-items: center; gap: 10px;">
-          <h3 style="margin: 0; font-size: 17px;">능동 관찰</h3>
+          <h3 style="margin: 0; font-size: 17px;">{{ t('watch.title') }}</h3>
           <span :class="['live-dot-badge', { active: isActiveWork }]">
             <span class="pulse-dot"></span>
-            {{ isActiveWork ? 'LIVE · 작업 진행 중' : 'LIVE · 실시간 대기 중' }}
+            {{ isActiveWork ? t('watch.liveWorking') : t('watch.liveIdle') }}
           </span>
           <span class="pill pill-muted">push #{{ store.lastPushSeq }}</span>
           <span class="muted-text" style="font-size: 11px;">{{ elapsedLabel }}</span>
         </div>
         <div class="muted-text" style="font-size: 12px; margin-top: 3px;">
-          별도 새로고침 없이 에이전트 실행 흐름, 병렬 워커, 활동 피드, 체크리스트/마일스톤, 문서·기억 변화를 실시간으로 추적합니다.
+          {{ t('watch.subtitle') }}
         </div>
       </div>
       <div style="display: flex; align-items: center; gap: 8px;">
         <label class="follow-toggle">
           <input v-model="followLive" type="checkbox" />
-          Follow Live
+          {{ t('watch.followLive') }}
         </label>
-        <button class="btn-secondary btn-xs" @click="store.openMdiTab('pipeline', 'Pipeline')">
-          Pipeline 상세
+        <button class="btn-secondary btn-xs" @click="store.openMdiTab('pipeline', t('tabs.pipeline'))">
+          {{ t('watch.pipelineDetails') }}
         </button>
       </div>
     </header>
@@ -183,7 +185,7 @@ watch(
     <section class="watch-progress-strip">
       <div class="kpi-card">
         <div class="kpi-head">
-          <span>Checklists</span>
+          <span>{{ t('watch.checklists') }}</span>
           <strong>{{ checklistStats.done }}/{{ checklistStats.total }} ({{ checklistStats.pct }}%)</strong>
         </div>
         <div class="progress-track">
@@ -192,7 +194,7 @@ watch(
       </div>
       <div class="kpi-card">
         <div class="kpi-head">
-          <span>Milestones</span>
+          <span>{{ t('watch.milestones') }}</span>
           <strong>{{ milestoneStats.done }}/{{ milestoneStats.total }} ({{ milestoneStats.pct }}%)</strong>
         </div>
         <div class="progress-track">
@@ -200,11 +202,11 @@ watch(
         </div>
       </div>
       <div class="kpi-mini-grid">
-        <div class="mini-stat"><span>Active</span><strong>{{ activeSessionsCount }}</strong></div>
-        <div class="mini-stat"><span>Journal</span><strong>#{{ proj.internalSnapshot.asOfSeq }}</strong></div>
-        <div class="mini-stat"><span>Safety</span><strong>e{{ proj.internalSnapshot.safetyEpoch }}</strong></div>
-        <div class="mini-stat"><span>Memory</span><strong>{{ store.memorySummary.entries.length }}</strong></div>
-        <div class="mini-stat"><span>Files</span><strong>{{ store.projectDocuments.length }}</strong></div>
+        <div class="mini-stat"><span>{{ t('watch.active') }}</span><strong>{{ activeSessionsCount }}</strong></div>
+        <div class="mini-stat"><span>{{ t('watch.journal') }}</span><strong>#{{ proj.internalSnapshot.asOfSeq }}</strong></div>
+        <div class="mini-stat"><span>{{ t('watch.safety') }}</span><strong>e{{ proj.internalSnapshot.safetyEpoch }}</strong></div>
+        <div class="mini-stat"><span>{{ t('watch.memory') }}</span><strong>{{ store.memorySummary.entries.length }}</strong></div>
+        <div class="mini-stat"><span>{{ t('watch.files') }}</span><strong>{{ store.projectDocuments.length }}</strong></div>
       </div>
     </section>
 
@@ -244,7 +246,7 @@ watch(
           </div>
         </div>
         <div v-else class="muted-text" style="font-size: 11px; padding: 6px 2px;">
-          대기 중
+          {{ t('watch.idle') }}
         </div>
       </div>
     </section>
@@ -252,7 +254,7 @@ watch(
     <!-- Live Merged Activity Feed -->
     <section class="watch-panel">
       <div class="watch-panel-head">
-        <strong>실시간 활동 피드 ({{ mergedFeed.length }})</strong>
+        <strong>{{ t('watch.liveFeed', { count: mergedFeed.length }) }}</strong>
         <div style="display: flex; gap: 4px; flex-wrap: wrap;">
           <button
             v-for="k in (['ALL', 'TOOL', 'MESSAGE', 'COMPACT', 'REVIEW', 'STATE'] as const)"
@@ -280,7 +282,7 @@ watch(
           </div>
         </div>
         <div v-if="mergedFeed.length === 0" class="muted-text" style="padding: 12px;">
-          표시할 활동 이벤트가 없습니다.
+          {{ t('watch.noEvents') }}
         </div>
       </div>
     </section>
@@ -289,7 +291,7 @@ watch(
     <section class="watch-bottom-grid">
       <div class="watch-panel">
         <div class="watch-panel-head">
-          <strong>체크리스트 &amp; 마일스톤 진행 상황</strong>
+          <strong>{{ t('watch.checklistMilestoneProgress') }}</strong>
         </div>
         <div class="tracker-list">
           <div v-for="c in proj.checklists" :key="c.id" class="tracker-card">
@@ -324,14 +326,14 @@ watch(
             </div>
           </div>
           <div v-if="proj.checklists.length === 0 && proj.milestones.length === 0" class="muted-text">
-            등록된 체크리스트/마일스톤이 아직 없습니다.
+            {{ t('watch.noChecklistsMilestones') }}
           </div>
         </div>
       </div>
 
       <div class="watch-panel">
         <div class="watch-panel-head">
-          <strong>최근 아티팩트 &amp; 적응 기억</strong>
+          <strong>{{ t('watch.recentArtifactsMemory') }}</strong>
         </div>
         <div class="artifact-quick-list">
           <div
@@ -344,19 +346,19 @@ watch(
             <span class="artifact-path">{{ d.path }}</span>
           </div>
           <div v-if="store.projectDocuments.length === 0" class="muted-text" style="font-size: 12px;">
-            생성된 문서/아티팩트가 아직 없습니다.
+            {{ t('watch.noArtifacts') }}
           </div>
         </div>
         <div class="memory-mini">
           <div class="muted-text" style="font-size: 11px; font-weight: 700; margin-bottom: 4px;">
-            Adaptive Memory (Validity Epoch {{ store.memorySummary.validityEpoch }})
+            {{ t('watch.adaptiveMemoryEpoch', { epoch: store.memorySummary.validityEpoch }) }}
           </div>
           <div v-for="me in store.memorySummary.entries.slice(-3).reverse()" :key="me.id" class="memory-mini-row">
             <span class="pill pill-info" style="font-size: 10px;">{{ me.kind }}</span>
             <span>{{ me.content }}</span>
           </div>
           <div v-if="store.memorySummary.entries.length === 0" class="muted-text" style="font-size: 11px;">
-            커밋된 기억 교훈 없음
+            {{ t('watch.noMemoryLessons') }}
           </div>
         </div>
       </div>

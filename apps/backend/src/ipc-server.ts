@@ -262,6 +262,7 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
     sandboxConfig: SandboxConfigPatchSchema.optional(),
     emulatorProfiles: z.record(z.string(), EmulatorProfilePatchSchema).optional(),
     darkMode: z.boolean().optional(),
+    locale: z.enum(['en', 'ko']).optional(),
     inspectorOpen: z.boolean().optional(),
     activeProjectId: z.string().nullable().optional(),
     roleModels: z.record(z.string(), z.string()).optional(),
@@ -405,6 +406,7 @@ export class BackendIpcHandler {
     images: [],
   };
   private darkMode = false;
+  private locale: 'en' | 'ko' = 'en';
   private inspectorOpen = true;
   private activeProjectId: string | null = null;
   private catalogCache: CatalogModelEntry[] = [];
@@ -541,6 +543,7 @@ export class BackendIpcHandler {
           }>;
         };
         darkMode?: boolean;
+        locale?: 'en' | 'ko';
         inspectorOpen?: boolean;
         activeProjectId?: string | null;
         projectUiLayouts?: Record<string, z.infer<typeof ProjectUiLayoutSchema>>;
@@ -596,6 +599,7 @@ export class BackendIpcHandler {
         }
       }
       if (typeof parsed.darkMode === 'boolean') this.darkMode = parsed.darkMode;
+      if (parsed.locale === 'en' || parsed.locale === 'ko') this.locale = parsed.locale;
       if (typeof parsed.inspectorOpen === 'boolean') this.inspectorOpen = parsed.inspectorOpen;
       if (parsed.activeProjectId !== undefined) this.activeProjectId = parsed.activeProjectId;
       if (parsed.projectUiLayouts) {
@@ -654,6 +658,7 @@ export class BackendIpcHandler {
         appSandboxConfig: this.appSandboxConfig,
         appEmulatorConfig: this.appEmulatorConfig,
         darkMode: this.darkMode,
+        locale: this.locale,
         inspectorOpen: this.inspectorOpen,
         activeProjectId: this.activeProjectId,
         projectUiLayouts: Object.fromEntries(this.projectUiLayouts.entries()),
@@ -1272,6 +1277,7 @@ export class BackendIpcHandler {
               emulatorConfig: this.appEmulatorConfig,
               emulatorCapabilities: detectEmulatorCapabilities(),
               darkMode: this.darkMode,
+              locale: this.locale,
               inspectorOpen: this.inspectorOpen,
               activeProjectId: this.activeProjectId,
               roleModels: Object.fromEntries(this.roleModels.entries()),
@@ -1316,6 +1322,7 @@ export class BackendIpcHandler {
             }
           }
           if (typeof req.darkMode === 'boolean') this.darkMode = req.darkMode;
+          if (req.locale === 'en' || req.locale === 'ko') this.locale = req.locale;
           if (typeof req.inspectorOpen === 'boolean') this.inspectorOpen = req.inspectorOpen;
           if (req.activeProjectId !== undefined) this.activeProjectId = req.activeProjectId;
           if (req.roleModels) {
@@ -1348,6 +1355,7 @@ export class BackendIpcHandler {
               emulatorConfig: this.appEmulatorConfig,
               emulatorCapabilities: detectEmulatorCapabilities(),
               darkMode: this.darkMode,
+              locale: this.locale,
               inspectorOpen: this.inspectorOpen,
               activeProjectId: this.activeProjectId,
               roleModels: Object.fromEntries(this.roleModels.entries()),

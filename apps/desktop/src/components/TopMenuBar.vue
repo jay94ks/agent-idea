@@ -1,32 +1,41 @@
 <script setup lang="ts">
+import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 
 const store = useRuntimeStore();
+const { t } = useI18n();
 </script>
 
 <template>
   <header class="orch-menubar">
     <div class="menu-group">
-      <button class="menu-btn" @click="store.openProjectDialogVisible = true">File: Open Project...</button>
+      <button class="menu-btn" @click="store.openProjectDialogVisible = true">{{ t('menubar.openProject') }}</button>
       <button class="menu-btn" @click="store.projectSettingsVisible = false; store.globalSettingsVisible = true">
-        Settings (App-Wide)
+        {{ t('menubar.appSettings') }}
       </button>
       <button
         v-if="store.currentProject"
         class="menu-btn"
         @click="store.globalSettingsVisible = false; store.projectSettingsVisible = true"
       >
-        Project Settings
+        {{ t('menubar.projectSettings') }}
       </button>
       <button
         v-if="store.currentProject"
         class="menu-btn"
-        @click="store.openMdiTab('capabilities', 'Capabilities'); store.refreshCapabilities()"
+        @click="store.openMdiTab('capabilities', t('tabs.capabilities')); store.refreshCapabilities()"
       >
-        Capabilities
+        {{ t('menubar.capabilities') }}
       </button>
       <button class="menu-btn" @click="store.setDarkMode(!store.darkMode)">
-        {{ store.darkMode ? '☀ Light' : '🌙 Dark' }}
+        {{ store.darkMode ? t('menubar.lightMode') : t('menubar.darkMode') }}
+      </button>
+      <button
+        class="menu-btn"
+        :title="t('menubar.languageToggleTitle')"
+        @click="store.setLocale(store.locale === 'en' ? 'ko' : 'en')"
+      >
+        {{ t('menubar.languageToggle') }}
       </button>
     </div>
     <div class="menu-group">
@@ -47,20 +56,20 @@ const store = useRuntimeStore();
       </span>
     </div>
     <div class="header-actions">
-      <button class="tab-btn" @click="store.openMdiTab('chat', 'Chat')">+ Chat</button>
-      <button class="tab-btn" @click="store.openMdiTab('watch', '능동 관찰')">+ 능동 관찰</button>
-      <button class="tab-btn" @click="store.openMdiTab('pipeline', 'Pipeline')">+ Pipeline</button>
-      <button class="tab-btn" @click="store.openMdiTab('observer', 'Session Observer')">+ Observer</button>
-      <button class="tab-btn" @click="store.openMdiTab('capabilities', 'Capabilities'); store.refreshCapabilities()">+ Capabilities</button>
-      <button class="tab-btn" @click="store.globalSettingsVisible = false; store.projectSettingsVisible = true">Settings</button>
+      <button class="tab-btn" @click="store.openMdiTab('chat', t('tabs.chat'))">{{ t('menubar.addChat') }}</button>
+      <button class="tab-btn" @click="store.openMdiTab('watch', t('tabs.watch'))">{{ t('menubar.addWatch') }}</button>
+      <button class="tab-btn" @click="store.openMdiTab('pipeline', t('tabs.pipeline'))">{{ t('menubar.addPipeline') }}</button>
+      <button class="tab-btn" @click="store.openMdiTab('observer', t('tabs.observer'))">{{ t('menubar.addObserver') }}</button>
+      <button class="tab-btn" @click="store.openMdiTab('capabilities', t('tabs.capabilities')); store.refreshCapabilities()">{{ t('menubar.addCapabilities') }}</button>
+      <button class="tab-btn" @click="store.globalSettingsVisible = false; store.projectSettingsVisible = true">{{ t('menubar.settings') }}</button>
       <button class="tab-btn" @click="store.setInspectorOpen(!store.inspectorOpen)">
-        {{ store.inspectorOpen ? 'Hide Inspector' : 'Inspector' }}
+        {{ store.inspectorOpen ? t('menubar.hideInspector') : t('menubar.inspector') }}
       </button>
       <button v-if="store.currentProject.stopped" @click="store.triggerResume()" class="btn-primary btn-sm">
-        RESUME
+        {{ t('menubar.resume') }}
       </button>
       <button @click="store.triggerDirectStop()" class="btn-stop">
-        {{ store.currentProject.stopped ? `STOPPED (e${store.currentProject.safetyEpoch})` : 'STOP' }}
+        {{ store.currentProject.stopped ? t('menubar.stoppedEpoch', { epoch: store.currentProject.safetyEpoch }) : t('menubar.stop') }}
       </button>
     </div>
   </header>

@@ -33,6 +33,7 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
               providerMode: store.providerMode,
               storageKind: store.storageKind,
               selectedModel: store.selectedModel,
+              locale: store.locale,
               lastPushSeq: store.lastPushSeq,
               livePushConnected: store.livePushConnected,
               lastPushReason: store.lastPushReason,
@@ -116,6 +117,12 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
         case 'SET_APP_MODEL': {
           await store.setAppDefaultModel(String(p.modelId ?? ''));
           reply({ ok: true, selectedModel: store.selectedModel });
+          return;
+        }
+        case 'SET_LOCALE': {
+          const next = p.locale === 'ko' ? 'ko' : 'en';
+          await store.setLocale(next);
+          reply({ ok: true, locale: store.locale });
           return;
         }
         case 'REFRESH_CATALOG': {

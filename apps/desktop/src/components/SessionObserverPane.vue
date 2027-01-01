@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useI18n } from '../i18n';
 import { type SessionEventKind, useRuntimeStore } from '../stores/runtime';
 
 const props = defineProps<{ sessionId?: string }>();
 const store = useRuntimeStore();
+const { t } = useI18n();
 
 const observerKindFilter = ref<'ALL' | SessionEventKind>('ALL');
 const observerArchiveFilter = ref<'ALL' | 'ACTIVE' | 'ARCHIVED'>('ALL');
@@ -66,14 +68,14 @@ function getObserverEvents() {
   <div v-if="store.currentProject" class="observer-layout">
     <div v-if="!props.sessionId" class="observer-list-pane">
       <div class="observer-toolbar">
-        <strong>Sessions ({{ store.currentProject.sessions.length }})</strong>
+        <strong>{{ t('observer.sessionsTitle', { count: store.currentProject.sessions.length }) }}</strong>
         <select v-model="observerArchiveFilter" class="select-light" style="font-size: 12px; padding: 4px 6px;">
-          <option value="ALL">All (Active + Archived)</option>
-          <option value="ACTIVE">Active Only</option>
-          <option value="ARCHIVED">Archived Only</option>
+          <option value="ALL">{{ t('observer.filterAll') }}</option>
+          <option value="ACTIVE">{{ t('observer.filterActive') }}</option>
+          <option value="ARCHIVED">{{ t('observer.filterArchived') }}</option>
         </select>
         <button type="button" class="btn-secondary btn-xs" @click="store.reassignSessionDefaultModels(false)">
-          Reassign Default Models
+          {{ t('observer.reassignBtn') }}
         </button>
       </div>
       <div class="session-cards">
@@ -96,13 +98,13 @@ function getObserverEvents() {
             type="button"
             class="btn-xs"
             style="margin-top: 6px;"
-            @click.stop="store.openMdiTab('observer', `Obs: ${s.sessionId}`, { sessionId: s.sessionId })"
+            @click.stop="store.openMdiTab('observer', `${t('tabs.observerShort')}: ${s.sessionId}`, { sessionId: s.sessionId })"
           >
-            Open in Tab
+            {{ t('observer.openInTabBtn') }}
           </button>
         </div>
         <div v-if="getFilteredSessions().length === 0" class="empty-hint">
-          Sessions are created automatically by the Coordinator when work is requested, and archived upon completion.
+          {{ t('observer.emptyList') }}
         </div>
       </div>
     </div>
@@ -142,20 +144,20 @@ function getObserverEvents() {
               :disabled="compacting || getSessionById()!.archived"
               @click="runCompact(getSessionById()!.sessionId)"
             >
-              {{ compacting ? 'Compacting...' : 'Compact & Reflect' }}
+              {{ compacting ? t('observer.compacting') : t('observer.compactBtn') }}
             </button>
             <button class="btn-secondary btn-xs" @click="store.discussInMainChat(getSessionById()!.sessionId)">
-              Discuss in main chat
+              {{ t('observer.discussBtn') }}
             </button>
           </div>
         </div>
 
         <div class="ctx-status-bar">
           <div class="ctx-status-meta">
-            <span><strong>Epoch #{{ getSessionById()!.contextEpoch ?? 1 }}</strong></span>
-            <span>Compactions: <strong>{{ getSessionById()!.compactionCount ?? 0 }}</strong></span>
+            <span><strong>{{ t('observer.epochLabel', { epoch: getSessionById()!.contextEpoch ?? 1 }) }}</strong></span>
+            <span>{{ t('observer.compactionsLabel') }} <strong>{{ getSessionById()!.compactionCount ?? 0 }}</strong></span>
             <span>
-              Context: <code>{{ (getSessionById()!.lastInputTokens ?? 0).toLocaleString() }}</code>
+              {{ t('observer.contextLabel') }} <code>{{ (getSessionById()!.lastInputTokens ?? 0).toLocaleString() }}</code>
               / <code>{{ (getSessionById()!.workingBudgetTokens ?? store.appSessionCompactThresholdTokens).toLocaleString() }}</code> tok
               <template v-if="getSessionById()!.contextWindowTokens">
                 (Model: {{ Math.round((getSessionById()!.contextWindowTokens ?? 0) / 1000) }}k)
@@ -170,8 +172,7 @@ function getObserverEvents() {
         <div v-if="getSessionById()!.lastCompactionSummary" class="compact-handoff-card">
           <div class="compact-handoff-head" @click="showCompactionCard = !showCompactionCard">
             <strong>
-              Latest Compaction &amp; Memory Reflection
-              (Epoch #{{ getSessionById()!.lastCompactionSummary!.fromContextEpoch }} → #{{ getSessionById()!.lastCompactionSummary!.toContextEpoch }})
+              {{ t('observer.latestCompaction', { from: getSessionById()!.lastCompactionSummary!.fromContextEpoch, to: getSessionById()!.lastCompactionSummary!.toContextEpoch }) }}
             </strong>
             <span class="muted-text">
               {{ getSessionById()!.lastCompactionSummary!.tokensBefore }} → {{ getSessionById()!.lastCompactionSummary!.tokensAfter }} tok
@@ -180,21 +181,21 @@ function getObserverEvents() {
             </span>
           </div>
           <div v-if="showCompactionCard" class="compact-handoff-body">
-            <div><strong>Last Completed Action:</strong> {{ getSessionById()!.lastCompactionSummary!.lastCompletedAction }}</div>
+            <div><strong>{{ t('observer.lastAction') }}</strong> {{ getSessionById()!.lastCompactionSummary!.lastCompletedAction }}</div>
             <div v-if="getSessionById()!.lastCompactionSummary!.completedWork.length > 0">
-              <strong>Completed Work:</strong>
+              <strong>{{ t('observer.completedWork') }}</strong>
               <ul>
                 <li v-for="(w, i) in getSessionById()!.lastCompactionSummary!.completedWork" :key="i">{{ w }}</li>
               </ul>
             </div>
             <div v-if="getSessionById()!.lastCompactionSummary!.pendingNextSteps.length > 0">
-              <strong>Pending Next Steps:</strong>
+              <strong>{{ t('observer.pendingNextSteps') }}</strong>
               <ul>
                 <li v-for="(n, i) in getSessionById()!.lastCompactionSummary!.pendingNextSteps" :key="i">{{ n }}</li>
               </ul>
             </div>
             <div v-if="getSessionById()!.lastCompactionSummary!.recalledMemoryHighlights.length > 0">
-              <strong>Recalled Memories:</strong>
+              <strong>{{ t('observer.recalledMemories') }}</strong>
               <ul>
                 <li v-for="(m, i) in getSessionById()!.lastCompactionSummary!.recalledMemoryHighlights" :key="i">
                   <code>{{ getSessionById()!.lastCompactionSummary!.recalledMemoryIds[i] ?? 'mem' }}</code> {{ m }}
@@ -206,16 +207,16 @@ function getObserverEvents() {
 
         <div class="observer-filter-bar">
           <select v-model="observerKindFilter" class="select-light">
-            <option value="ALL">All Steps</option>
-            <option value="PROCEDURE">Procedures</option>
-            <option value="MESSAGE">Messages</option>
-            <option value="TOOL">Tools</option>
-            <option value="ARTIFACT">Artifacts</option>
-            <option value="REVIEW">Reviews</option>
-            <option value="COMPACT">Compactions</option>
-            <option value="STATE">State</option>
+            <option value="ALL">{{ t('observer.kindAll') }}</option>
+            <option value="PROCEDURE">{{ t('observer.kindProcedure') }}</option>
+            <option value="MESSAGE">{{ t('observer.kindMessage') }}</option>
+            <option value="TOOL">{{ t('observer.kindTool') }}</option>
+            <option value="ARTIFACT">{{ t('observer.kindArtifact') }}</option>
+            <option value="REVIEW">{{ t('observer.kindReview') }}</option>
+            <option value="COMPACT">{{ t('observer.kindCompact') }}</option>
+            <option value="STATE">{{ t('observer.kindState') }}</option>
           </select>
-          <input v-model="observerSearch" type="text" placeholder="Filter session steps..." class="input-light" style="flex: 1;" />
+          <input v-model="observerSearch" type="text" :placeholder="t('observer.searchPlaceholder')" class="input-light" style="flex: 1;" />
         </div>
 
         <div class="timeline-feed">
@@ -231,7 +232,7 @@ function getObserverEvents() {
         </div>
       </template>
       <div v-else class="empty-hint" style="padding: 24px;">
-        Select or open a session to inspect all of its observable procedures and steps.
+        {{ t('observer.emptyDetail') }}
       </div>
     </div>
   </div>

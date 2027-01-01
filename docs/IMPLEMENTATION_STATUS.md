@@ -6,7 +6,7 @@
 
 - **Monorepo Build (`corepack pnpm -r build`):** All 9 workspace packages (`contracts`, `persistence`, `model-openai`, `workspace`, `capabilities`, `memory`, `runtime`, `backend`, `desktop`) build cleanly.
 - **Desktop Typecheck (`corepack pnpm --filter @agent-idea/desktop typecheck`):** Passed with zero errors.
-- **Automated Test Suite (`corepack pnpm test`):** **12 test files, 41/41 tests passing** (deterministic `ScriptedTestProvider` + real SQLite + disposable Git + stdio/HTTP MCP + System Sandbox + Windows adapter + QEMU emulator tests).
+- **Automated Test Suite (`corepack pnpm test`):** **15 test files, 54/54 tests passing** (deterministic `ScriptedTestProvider` + real SQLite + disposable Git + stdio/HTTP MCP + System Sandbox + Windows adapter + QEMU emulator + GPT-6 catalog & pros/cons + `MemoryStore` snapshot persistence + session context compaction + `RUNTIME_EVENT` push + role-scoped runtime docs + real `apply_patch` / sandboxed `workspace_exec` tests).
 - **Manual / Pending Gates:** See [MILESTONES.md](../MILESTONES.md) (`test:live` and Windows host NSIS `build:win`).
 
 ## Kernel Invariant Traceability Matrix

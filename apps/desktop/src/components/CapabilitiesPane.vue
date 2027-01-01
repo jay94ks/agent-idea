@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 
 const store = useRuntimeStore();
+const { t } = useI18n();
 const kindFilter = ref<'all' | 'builtin' | 'skill' | 'mcp-tool'>('all');
 
 const filteredCaps = computed(() => {
@@ -26,7 +28,7 @@ onMounted(() => {
 <template>
   <div class="workspace-pane" style="overflow-y: auto;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; flex-wrap: wrap;">
-      <h3 style="margin: 0;">Capabilities Catalog (MCP, Skills &amp; Built-ins)</h3>
+      <h3 style="margin: 0;">{{ t('capabilities.title') }}</h3>
       <div style="display: flex; gap: 6px; align-items: center;">
         <button
           v-for="k in (['all', 'builtin', 'skill', 'mcp-tool'] as const)"
@@ -36,35 +38,35 @@ onMounted(() => {
         >
           {{ k }}
         </button>
-        <button class="btn-secondary btn-xs" @click="store.refreshCapabilities()">Refresh</button>
+        <button class="btn-secondary btn-xs" @click="store.refreshCapabilities()">{{ t('capabilities.refreshBtn') }}</button>
       </div>
     </div>
     <p class="muted-text">
-      Catalog visibility never grants invocation authority. Calls require role, fence, execution mode, and ToolGateway approval.
+      {{ t('capabilities.disclaimer') }}
     </p>
     <div v-if="store.sandboxCapabilities" class="inspect-card" style="padding: 10px; margin-top: 8px; border-color: var(--accent);">
       <div style="display: flex; justify-content: space-between; align-items: center;">
-        <strong>System Sandbox Backend: <code>{{ store.sandboxCapabilities.backend }}</code></strong>
+        <strong>{{ t('capabilities.sandboxBackend') }} <code>{{ store.sandboxCapabilities.backend }}</code></strong>
         <span class="pill pill-live">{{ store.sandboxCapabilities.platform }}</span>
       </div>
       <div class="muted-text" style="margin-top: 4px;">
-        Network isolation: <code>{{ store.sandboxCapabilities.networkIsolationSupported ? 'active' : 'off' }}</code> ·
-        FS isolation: <code>{{ store.sandboxCapabilities.filesystemIsolationSupported ? 'active' : 'env+cwd' }}</code> ·
-        Resource limits: <code>{{ store.sandboxCapabilities.resourceLimitsSupported ? 'active' : 'timeout/buffer' }}</code>
+        {{ t('capabilities.networkIsolation') }} <code>{{ store.sandboxCapabilities.networkIsolationSupported ? 'active' : 'off' }}</code> ·
+        {{ t('capabilities.fsIsolation') }} <code>{{ store.sandboxCapabilities.filesystemIsolationSupported ? 'active' : 'env+cwd' }}</code> ·
+        {{ t('capabilities.resourceLimits') }} <code>{{ store.sandboxCapabilities.resourceLimitsSupported ? 'active' : 'timeout/buffer' }}</code>
       </div>
     </div>
 
     <div class="inspect-card" style="padding: 10px; margin-top: 10px;">
-      <strong style="display: block; margin-bottom: 6px;">Role Authority Matrix (ToolGateway &amp; Runtime Docs)</strong>
+      <strong style="display: block; margin-bottom: 6px;">{{ t('capabilities.matrixTitle') }}</strong>
       <table class="matrix-table">
         <thead>
           <tr>
-            <th>Role</th>
-            <th>Catalog</th>
-            <th>Skills</th>
-            <th>Workspace</th>
-            <th>Runtime Docs</th>
-            <th>Exec / Verify</th>
+            <th>{{ t('capabilities.colRole') }}</th>
+            <th>{{ t('capabilities.colCatalog') }}</th>
+            <th>{{ t('capabilities.colSkills') }}</th>
+            <th>{{ t('capabilities.colWorkspace') }}</th>
+            <th>{{ t('capabilities.colDocs') }}</th>
+            <th>{{ t('capabilities.colExec') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -94,7 +96,7 @@ onMounted(() => {
         <div class="muted-text" style="margin-top: 4px;">{{ cap.description }}</div>
         <div class="muted-text" style="margin-top: 4px;">effects: <code>{{ cap.effects }}</code> · rev: <code>{{ cap.revision }}</code></div>
       </div>
-      <div v-if="filteredCaps.length === 0" class="empty-hint">No capabilities match the selected filter.</div>
+      <div v-if="filteredCaps.length === 0" class="empty-hint">{{ t('capabilities.empty') }}</div>
     </div>
   </div>
 </template>
