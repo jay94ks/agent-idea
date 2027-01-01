@@ -2,6 +2,16 @@ import type { Role } from '@agent-idea/contracts';
 import { checkRoleMemoryAllowlist } from './allowlist.js';
 import type { MemoryCommit, MemoryEntry, MemoryPatch } from './types.js';
 
+export interface MemoryStoreSnapshot {
+  projectId: string;
+  memoryValidityEpoch: number;
+  heads: Record<string, string>;
+  commits: MemoryCommit[];
+  entries: MemoryEntry[];
+  reverseProvenance: Record<string, string[]>;
+  tombstones: string[];
+}
+
 export class MemoryStore {
   private heads = new Map<string, string>(); // agentId -> commitId
   private commits = new Map<string, MemoryCommit>();
@@ -160,5 +170,92 @@ export class MemoryStore {
 
   diff(commitIdA: string, commitIdB: string): { from: MemoryCommit | undefined; to: MemoryCommit | undefined } {
     return { from: this.commits.get(commitIdA), to: this.commits.get(commitIdB) };
+  }
+
+  listEntries(role?: Role): MemoryEntry[] {
+    return [...this.entries.values()].filter((e) => {
+      if (this.tombstones.has(e.id)) return false;
+      if (e.validity !== 'active') return false;
+      if (role && !checkRoleMemoryAllowlist(role, e).allowed) return false;
+      return true;
+    });
+  }
+
+  exportSnapshot(): MemoryStoreSnapshot {
+    const heads: Record<string, string> = {};
+    for (const [agentId, head] of this.heads.entries()) {
+      heads[agentId] = head;
+    }
+    const reverseProvenance: Record<string, string[]> = {};
+    for (const [parentId, children] of this.reverseProvenance.entries()) {
+      reverseProvenance[parentId] = [...children];
+    }
+    return {
+      projectId: this.projectId,
+      memoryValidityEpoch: this.memoryValidityEpoch,
+      heads,
+      commits: [...this.commits.values()].map((c) => ({
+        ...c,
+        parentIds: [...c.parentIds],
+        relatedExecutionIds: [...c.relatedExecutionIds],
+        sourceRefs: [...c.sourceRefs],
+      })),
+      entries: [...this.entries.values()].map((e) => ({
+        ...e,
+        scope: { ...e.scope },
+        sourceRefs: [...e.sourceRefs],
+        applicableWhen: [...e.applicableWhen],
+        counterexamples: [...e.counterexamples],
+        derivedFromRefs: [...e.derivedFromRefs],
+        falsificationConditions: [...e.falsificationConditions],
+      })),
+      reverseProvenance,
+      tombstones: [...this.tombstones],
+    };
+  }
+
+  importSnapshot(snapshot: MemoryStoreSnapshot): void {
+    if (snapshot.projectId !== this.projectId) {
+      throw new Error(`CROSS_PROJECT_SNAPSHOT_DENIED:${snapshot.projectId}!=${this.projectId}`);
+    }
+    this.memoryValidityEpoch = snapshot.memoryValidityEpoch;
+    this.heads.clear();
+    for (const [agentId, head] of Object.entries(snapshot.heads ?? {})) {
+      this.heads.set(agentId, head);
+    }
+    this.commits.clear();
+    for (const commit of snapshot.commits ?? []) {
+      this.commits.set(commit.id, {
+        ...commit,
+        parentIds: [...(commit.parentIds ?? [])],
+        relatedExecutionIds: [...(commit.relatedExecutionIds ?? [])],
+        sourceRefs: [...(commit.sourceRefs ?? [])],
+      });
+    }
+    this.tombstones.clear();
+    for (const tid of snapshot.tombstones ?? []) {
+      this.tombstones.add(tid);
+    }
+    this.entries.clear();
+    for (const entry of snapshot.entries ?? []) {
+      if (entry.scope?.projectId !== this.projectId) continue;
+      const agentRole = entry.scope.agentId ? this.agentRoles.get(entry.scope.agentId) : undefined;
+      if (agentRole && !checkRoleMemoryAllowlist(agentRole, entry).allowed) {
+        continue;
+      }
+      this.entries.set(entry.id, {
+        ...entry,
+        scope: { ...entry.scope },
+        sourceRefs: [...(entry.sourceRefs ?? [])],
+        applicableWhen: [...(entry.applicableWhen ?? [])],
+        counterexamples: [...(entry.counterexamples ?? [])],
+        derivedFromRefs: [...(entry.derivedFromRefs ?? [])],
+        falsificationConditions: [...(entry.falsificationConditions ?? [])],
+      });
+    }
+    this.reverseProvenance.clear();
+    for (const [parentId, children] of Object.entries(snapshot.reverseProvenance ?? {})) {
+      this.reverseProvenance.set(parentId, new Set(children));
+    }
   }
 }

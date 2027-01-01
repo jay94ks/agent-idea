@@ -1,0 +1,471 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRuntimeStore } from '../stores/runtime';
+import type { SessionTimelineEntry } from '../types/runtime';
+
+const store = useRuntimeStore();
+const docFilter = ref<'all' | 'checklist' | 'handoff' | 'report' | 'artifact'>('all');
+
+const proj = computed(() => store.currentProject);
+
+const stageCards = computed(() => {
+  const sessions = proj.value?.sessions ?? [];
+  const pickLatest = (role: SessionTimelineEntry['role']): SessionTimelineEntry | undefined => {
+    const matching = sessions.filter((s) => s.role === role);
+    if (matching.length === 0) return undefined;
+    const running = matching.find((s) => s.state === 'RUNNING');
+    return running ?? matching[matching.length - 1];
+  };
+  const stages: Array<{
+    step: number;
+    role: SessionTimelineEntry['role'];
+    title: string;
+    subtitle: string;
+    session?: SessionTimelineEntry;
+  }> = [
+    { step: 1, role: 'conversation', title: 'Front Desk', subtitle: 'Intake & Checklist' },
+    { step: 2, role: 'coordinator', title: 'Coordinator', subtitle: 'Docs & Milestone Plan' },
+    { step: 3, role: 'executor', title: 'Executor', subtitle: 'Build & HANDOFF' },
+    { step: 4, role: 'reviewer', title: 'Reviewer', subtitle: 'Independent Verdict' },
+    { step: 5, role: 'reporter', title: 'Reporter', subtitle: 'Reconcile & Publish' },
+  ];
+  return stages.map((st) => ({
+    ...st,
+    session: pickLatest(st.role),
+  }));
+});
+
+const filteredDocs = computed(() => {
+  const list = store.projectDocuments;
+  if (docFilter.value === 'all') return list;
+  return list.filter((d) => d.category === docFilter.value);
+});
+
+function stateTone(state?: string): string {
+  if (!state) return 'pill-muted';
+  if (state === 'RUNNING' || state === 'EXEC' || state === 'VERIFY' || state === 'VERIFYING') return 'pill-warn';
+  if (state === 'DONE' || state === 'SUCCEEDED' || state === 'PASS') return 'pill-live';
+  if (state === 'FAILED' || state === 'FAIL' || state === 'BLOCKED') return 'pill-danger';
+  return 'pill-info';
+}
+
+function refreshAll() {
+  if (!proj.value) return;
+  void store.refreshProjectInspector(proj.value.projectId);
+  void store.refreshProjectDocuments(proj.value.projectId);
+}
+
+function inspectSession(sessionId?: string) {
+  if (!sessionId) return;
+  store.openObserverForSession(sessionId);
+}
+
+onMounted(() => {
+  refreshAll();
+});
+
+watch(
+  () => proj.value?.projectId,
+  () => {
+    refreshAll();
+  },
+);
+</script>
+
+<template>
+  <div v-if="proj" class="pipeline-pane">
+    <div class="pipeline-header">
+      <div>
+        <h3 style="margin: 0; font-size: 16px;">Orchestration Pipeline &amp; Milestones</h3>
+        <span class="muted-text" style="font-size: 12px;">
+          Live 5-role workflow: Front Desk → Coordinator → Executor → Independent Reviewer → Reporter
+        </span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span v-if="store.pipelineRunning" class="pill pill-warn">Pipeline Running</span>
+        <span v-else class="pill pill-muted">Pipeline Idle</span>
+        <button class="btn-secondary btn-sm" @click="refreshAll">Refresh</button>
+      </div>
+    </div>
+
+    <!-- 5-Stage Horizontal Pipeline Flow -->
+    <section class="stage-flow">
+      <div v-for="st in stageCards" :key="st.role" class="stage-card">
+        <div class="stage-card-top">
+          <span class="stage-num">{{ st.step }}</span>
+          <div style="flex: 1; min-width: 0;">
+            <div style="font-weight: 700; font-size: 13px;">{{ st.title }}</div>
+            <div class="muted-text" style="font-size: 11px;">{{ st.subtitle }}</div>
+          </div>
+          <span :class="['pill', stateTone(st.session?.state)]">
+            {{ st.session ? (st.session.archived ? 'ARCHIVED' : st.session.state) : 'PENDING' }}
+          </span>
+        </div>
+        <div v-if="st.session" class="stage-card-meta">
+          <div>model: <code>{{ st.session.modelId }}</code></div>
+          <div>epoch: <code>#{{ st.session.contextEpoch ?? 1 }}</code> · compact: <code>{{ st.session.compactionCount ?? 0 }}</code></div>
+          <div>events: <code>{{ st.session.events.length }}</code></div>
+          <div v-if="st.session.events.length > 0" class="stage-last-ev">
+            {{ st.session.events[st.session.events.length - 1]?.title }}
+          </div>
+          <button class="btn-xs" style="margin-top: 4px;" @click="inspectSession(st.session.sessionId)">
+            Observe {{ st.session.sessionId.slice(0, 14) }}
+          </button>
+        </div>
+        <div v-else class="muted-text" style="font-size: 11px; margin-top: 6px;">
+          Not yet spawned
+        </div>
+      </div>
+    </section>
+
+    <!-- Checklists & Milestones Split Grid -->
+    <section class="dag-grid">
+      <div class="dag-panel">
+        <div class="panel-title">
+          Checklists ({{ proj.checklists.filter((c) => c.state === 'DONE').length }}/{{ proj.checklists.length }})
+        </div>
+        <div v-for="c in proj.checklists" :key="c.id" class="dag-card">
+          <div class="dag-card-head">
+            <span style="font-weight: 600;">{{ c.subject }}</span>
+            <span :class="['pill', stateTone(c.state)]">{{ c.state }}</span>
+          </div>
+          <div class="dag-card-meta">
+            <code>{{ c.id }}</code> · gen {{ c.generation }}
+            <button
+              v-if="c.activeDocumentRef"
+              class="btn-link"
+              @click="store.openDocumentInPipeline(c.activeDocumentRef)"
+            >
+              📄 {{ c.activeDocumentRef }}
+            </button>
+          </div>
+        </div>
+        <div v-if="proj.checklists.length === 0" class="muted-text">No checklists registered yet.</div>
+      </div>
+
+      <div class="dag-panel">
+        <div class="panel-title">Milestones &amp; Review Verdicts ({{ proj.milestones.length }})</div>
+        <div v-for="m in proj.milestones" :key="m.id" class="dag-card">
+          <div class="dag-card-head">
+            <span style="font-weight: 600;">{{ m.title || m.id }} (r{{ m.revision }})</span>
+            <span :class="['pill', stateTone(m.state)]">{{ m.state }}</span>
+          </div>
+          <div v-if="m.description" class="muted-text" style="font-size: 12px; margin-top: 4px;">
+            {{ m.description }}
+          </div>
+          <div class="dag-card-meta" style="margin-top: 6px;">
+            <span>deps: <code>{{ m.dependencyIds.length ? m.dependencyIds.join(', ') : 'none' }}</code></span>
+            <span v-if="m.assignedModel" class="pill pill-info" :title="m.modelSelectionRationale || ''">
+              model: {{ m.assignedModel }}
+            </span>
+            <span
+              v-if="m.sandboxProfile"
+              class="pill pill-muted"
+              :title="m.sandboxProfile.blastRadiusNote || 'Blast-radius containment sandbox'"
+            >
+              sandbox: {{ m.sandboxProfile.backend || 'default' }} · net:{{ m.sandboxProfile.allowNetwork ? 'on' : 'off' }}
+            </span>
+            <button v-if="m.assignedSessionId" class="btn-link" @click="inspectSession(m.assignedSessionId)">
+              exec: {{ m.assignedSessionId }}
+            </button>
+            <button v-if="m.handoffRef" class="btn-link" @click="store.openDocumentInPipeline(m.handoffRef)">
+              📋 {{ m.handoffRef }}
+            </button>
+          </div>
+          <div v-if="m.acceptanceCriteria && m.acceptanceCriteria.length > 0" class="criteria-list">
+            <div v-for="(ac, idx) in m.acceptanceCriteria" :key="idx">• {{ ac }}</div>
+          </div>
+          <div v-if="m.reviewVerdict" class="verdict-box">
+            <span :class="['pill', stateTone(m.reviewVerdict)]">Verdict: {{ m.reviewVerdict }}</span>
+            <span v-if="m.reviewSummary" style="font-size: 11px; margin-left: 6px;">{{ m.reviewSummary }}</span>
+          </div>
+        </div>
+        <div v-if="proj.milestones.length === 0" class="muted-text">
+          No milestones planned yet. Coordinator creates milestones after intake.
+        </div>
+      </div>
+    </section>
+
+    <!-- Documents & Artifacts Browser -->
+    <section class="docs-section">
+      <div class="panel-title" style="display: flex; justify-content: space-between; align-items: center;">
+        <span>Documents &amp; Workspace Artifacts ({{ filteredDocs.length }})</span>
+        <div style="display: flex; gap: 4px;">
+          <button
+            v-for="cat in (['all', 'checklist', 'handoff', 'report', 'artifact'] as const)"
+            :key="cat"
+            :class="['btn-xs', docFilter === cat ? 'btn-active' : '']"
+            @click="docFilter = cat"
+          >
+            {{ cat }}
+          </button>
+        </div>
+      </div>
+      <div class="docs-split">
+        <div class="docs-list">
+          <div
+            v-for="d in filteredDocs"
+            :key="d.path"
+            :class="['doc-row', store.selectedDocPath === d.path ? 'doc-row-active' : '']"
+            @click="store.openDocumentInPipeline(d.path)"
+          >
+            <span class="pill pill-muted" style="font-size: 10px;">{{ d.category }}</span>
+            <span class="doc-path">{{ d.path }}</span>
+          </div>
+          <div v-if="filteredDocs.length === 0" class="muted-text" style="padding: 8px;">
+            No documents or artifacts found yet.
+          </div>
+        </div>
+        <div class="docs-preview">
+          <div v-if="store.selectedDocPath" class="doc-preview-head">
+            <code>{{ store.selectedDocPath }}</code>
+          </div>
+          <pre v-if="store.selectedDocPath" class="doc-preview-body">{{ store.selectedDocContent }}</pre>
+          <div v-else class="muted-text" style="padding: 16px;">
+            Select a checklist doc, HANDOFF, report, or workspace file to preview its contents.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Adaptive Memory & Cognitive Signals (ADAPTIVE_MEMORY.md) -->
+    <section class="docs-section">
+      <div class="panel-title" style="display: flex; justify-content: space-between; align-items: center;">
+        <span>Adaptive Memory &amp; Cognitive Signals (Validity Epoch {{ store.memorySummary.validityEpoch }})</span>
+        <span class="pill pill-info">{{ store.memorySummary.entries.length }} lessons · {{ store.memorySummary.recentSignals.length }} signals</span>
+      </div>
+      <div v-if="Object.keys(store.memorySummary.heads).length > 0" class="muted-text" style="font-size: 11px; display: flex; flex-wrap: wrap; gap: 8px;">
+        <span v-for="(head, agentId) in store.memorySummary.heads" :key="agentId">
+          {{ agentId.split('-')[0] }}: <code>{{ head }}</code>
+        </span>
+      </div>
+      <div class="dag-grid">
+        <div class="dag-panel">
+          <div class="panel-title" style="font-size: 12px;">Committed Memory Entries (Role-Allowlisted)</div>
+          <div v-for="me in store.memorySummary.entries" :key="me.id" class="dag-card">
+            <div class="dag-card-head">
+              <span class="pill pill-info">{{ me.kind }}</span>
+              <span class="pill pill-muted">{{ me.validity }}</span>
+            </div>
+            <div style="margin-top: 4px;">{{ me.content }}</div>
+            <div class="muted-text" style="font-size: 11px; margin-top: 3px;">
+              refs: <code>{{ me.sourceRefs.join(', ') }}</code>
+            </div>
+          </div>
+          <div v-if="store.memorySummary.entries.length === 0" class="muted-text">
+            No memory lessons committed yet.
+          </div>
+        </div>
+        <div class="dag-panel">
+          <div class="panel-title" style="font-size: 12px;">Injected Advisory Cognitive Signals</div>
+          <div v-for="sig in store.memorySummary.recentSignals" :key="sig.id" class="dag-card">
+            <div class="dag-card-head">
+              <span class="pill pill-warn">{{ sig.type }}</span>
+              <code>{{ sig.id.slice(0, 18) }}</code>
+            </div>
+            <div style="margin-top: 4px;">{{ sig.content }}</div>
+          </div>
+          <div v-if="store.memorySummary.recentSignals.length === 0" class="muted-text">
+            No active cognitive signals recalled yet.
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.pipeline-pane {
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: 100%;
+}
+.pipeline-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.stage-flow {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(150px, 1fr));
+  gap: 10px;
+}
+.stage-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.stage-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stage-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-soft, #eef2ff);
+  color: var(--accent, #4f46e5);
+  font-weight: 700;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.stage-card-meta {
+  font-size: 11px;
+  color: var(--ink-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stage-last-ev {
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dag-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.dag-panel {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.panel-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.dag-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--surface-alt);
+  font-size: 12px;
+}
+.dag-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.dag-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-top: 4px;
+}
+.criteria-list {
+  margin-top: 6px;
+  padding-left: 8px;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+.verdict-box {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+.docs-section {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.docs-split {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 10px;
+  min-height: 200px;
+}
+.docs-list {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-y: auto;
+  max-height: 280px;
+}
+.doc-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+}
+.doc-row:hover,
+.doc-row-active {
+  background: var(--surface-alt);
+}
+.doc-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.docs-preview {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+}
+.doc-preview-head {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+}
+.doc-preview-body {
+  margin: 0;
+  padding: 10px;
+  font-size: 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.btn-link {
+  background: none;
+  border: none;
+  color: var(--accent, #4f46e5);
+  cursor: pointer;
+  padding: 0;
+  font-size: 11px;
+  text-decoration: underline;
+}
+.btn-active {
+  background: var(--accent, #4f46e5);
+  color: #fff;
+}
+.pill-warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+.pill-danger {
+  background: #fee2e2;
+  color: #991b1b;
+}
+</style>

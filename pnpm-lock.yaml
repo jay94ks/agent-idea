@@ -35,6 +35,9 @@ importers:
       '@agent-idea/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@agent-idea/memory':
+        specifier: workspace:*
+        version: link:../../packages/memory
       '@agent-idea/model-openai':
         specifier: workspace:*
         version: link:../../packages/model-openai

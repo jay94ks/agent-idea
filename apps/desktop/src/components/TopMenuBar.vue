@@ -48,10 +48,12 @@ const store = useRuntimeStore();
     </div>
     <div class="header-actions">
       <button class="tab-btn" @click="store.openMdiTab('chat', 'Chat')">+ Chat</button>
+      <button class="tab-btn" @click="store.openMdiTab('watch', '능동 관찰')">+ 능동 관찰</button>
+      <button class="tab-btn" @click="store.openMdiTab('pipeline', 'Pipeline')">+ Pipeline</button>
       <button class="tab-btn" @click="store.openMdiTab('observer', 'Session Observer')">+ Observer</button>
       <button class="tab-btn" @click="store.openMdiTab('capabilities', 'Capabilities'); store.refreshCapabilities()">+ Capabilities</button>
       <button class="tab-btn" @click="store.globalSettingsVisible = false; store.projectSettingsVisible = true">Settings</button>
-      <button class="tab-btn" @click="store.inspectorOpen = !store.inspectorOpen">
+      <button class="tab-btn" @click="store.setInspectorOpen(!store.inspectorOpen)">
         {{ store.inspectorOpen ? 'Hide Inspector' : 'Inspector' }}
       </button>
       <button v-if="store.currentProject.stopped" @click="store.triggerResume()" class="btn-primary btn-sm">

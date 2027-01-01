@@ -1,0 +1,306 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { CapabilityRegistry, SkillManager } from '@agent-idea/capabilities';
+import { FakeClock } from '@agent-idea/contracts';
+import { PersistenceWorker, SqliteStore } from '@agent-idea/persistence';
+import { FakeEffectAdapter, ProjectRuntime } from '@agent-idea/runtime';
+import { BackendIpcHandler } from '../../apps/backend/src/ipc-server.js';
+import { executeLiveToolCall } from '../../apps/backend/src/live-tool-runner.js';
+
+const tempDirs: string[] = [];
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterAll(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
+  function setupRuntime(prefix: string) {
+    const dataRoot = makeTempDir(`${prefix}-data-`);
+    const wsRoot = makeTempDir(`${prefix}-ws-`);
+    const clock = new FakeClock(1_700_000_000_000);
+    const store = new SqliteStore(join(dataRoot, 'rt.db'));
+    const persistence = new PersistenceWorker(store, clock);
+    const runtime = new ProjectRuntime(
+      'proj-tools',
+      'ep-1',
+      clock,
+      store,
+      persistence,
+      new FakeEffectAdapter(),
+      {
+        applicationMaxTokens: 500_000,
+        safetyControlReservedTokens: 50_000,
+        maxTotalConcurrency: 4,
+        maxWorkConcurrency: 3,
+        reservedControlPermits: 1,
+        maxActiveSessions: 8,
+      },
+    );
+    const registry = new CapabilityRegistry();
+    const skillManager = new SkillManager(registry);
+    return { dataRoot, wsRoot, clock, runtime, registry, skillManager };
+  }
+
+  it('allows role-scoped documents.write inside .agent-idea/docs while denying source writes for non-executors (INV-07)', async () => {
+    const env = setupRuntime('agent-idea-rt-docs');
+
+    const coordDoc = await executeLiveToolCall(
+      {
+        projectId: 'proj-tools',
+        sessionId: 'coord-proj-tools',
+        role: 'coordinator',
+        workspaceRoot: env.wsRoot,
+        effectiveMode: 'RESTRICTED',
+        runtime: env.runtime,
+        registry: env.registry,
+        skillManager: env.skillManager,
+        clock: env.clock,
+      },
+      {
+        callId: 'c1',
+        name: 'documents.write',
+        argumentsJson: '{}',
+        parsedArguments: {
+          docRef: 'checklists/chk-1.md',
+          content: '# Checklist 1 Spec\n\nAcceptance criteria...',
+        },
+      },
+    );
+    expect(coordDoc.ok).toBe(true);
+    expect(readFileSync(join(env.wsRoot, '.agent-idea/docs/checklists/chk-1.md'), 'utf8')).toContain(
+      'Checklist 1 Spec',
+    );
+
+    const repDoc = await executeLiveToolCall(
+      {
+        projectId: 'proj-tools',
+        sessionId: 'rep-1',
+        role: 'reporter',
+        workspaceRoot: env.wsRoot,
+        effectiveMode: 'RESTRICTED',
+        runtime: env.runtime,
+        registry: env.registry,
+        skillManager: env.skillManager,
+        clock: env.clock,
+      },
+      {
+        callId: 'c2',
+        name: 'documents.write',
+        argumentsJson: '{}',
+        parsedArguments: {
+          docRef: 'reports/rep-1.md',
+          content: '# Final Report',
+        },
+      },
+    );
+    expect(repDoc.ok).toBe(true);
+
+    // Coordinator is still denied workspace.write on project source files (INV-07)
+    const coordSrc = await executeLiveToolCall(
+      {
+        projectId: 'proj-tools',
+        sessionId: 'coord-proj-tools',
+        role: 'coordinator',
+        workspaceRoot: env.wsRoot,
+        effectiveMode: 'RESTRICTED',
+        runtime: env.runtime,
+        registry: env.registry,
+        skillManager: env.skillManager,
+        clock: env.clock,
+      },
+      {
+        callId: 'c3',
+        name: 'workspace.write',
+        argumentsJson: '{}',
+        parsedArguments: { path: 'src/index.ts', content: 'export const x = 1;' },
+      },
+    );
+    expect(coordSrc.ok).toBe(false);
+    expect(coordSrc.output).toContain('WRITE_DENIED_FOR_ROLE:coordinator');
+  });
+
+  it('applies real Codex structured patches and unified diffs via builtin.apply_patch and blocks traversal', async () => {
+    const env = setupRuntime('agent-idea-patch');
+    const baseCtx = {
+      projectId: 'proj-tools',
+      sessionId: 'exec-1',
+      role: 'executor' as const,
+      workspaceRoot: env.wsRoot,
+      effectiveMode: 'RESTRICTED' as const,
+      runtime: env.runtime,
+      registry: env.registry,
+      skillManager: env.skillManager,
+      clock: env.clock,
+    };
+
+    // Codex structured patch: add nested file, update it, delete temp file
+    writeFileSync(join(env.wsRoot, 'obsolete.txt'), 'bye', 'utf8');
+    const codexPatch = [
+      '*** Begin Patch',
+      '*** Add File: src/app.js',
+      '+export const a = 1;',
+      '+export const b = 2;',
+      '*** Delete File: obsolete.txt',
+      '*** End Patch',
+    ].join('\n');
+    const addRes = await executeLiveToolCall(baseCtx, {
+      callId: 'p1',
+      name: 'builtin.apply_patch',
+      argumentsJson: '{}',
+      parsedArguments: { patch: codexPatch },
+    });
+    expect(addRes.ok).toBe(true);
+    expect(readFileSync(join(env.wsRoot, 'src/app.js'), 'utf8')).toBe(
+      'export const a = 1;\nexport const b = 2;',
+    );
+    expect(existsSync(join(env.wsRoot, 'obsolete.txt'))).toBe(false);
+
+    // Unified diff update
+    const udiff = [
+      '--- a/src/app.js',
+      '+++ b/src/app.js',
+      '@@ -1,2 +1,2 @@',
+      ' export const a = 1;',
+      '-export const b = 2;',
+      '+export const b = 42;',
+    ].join('\n');
+    const updRes = await executeLiveToolCall(baseCtx, {
+      callId: 'p2',
+      name: 'builtin.apply_patch',
+      argumentsJson: '{}',
+      parsedArguments: { patch: udiff },
+    });
+    expect(updRes.ok).toBe(true);
+    expect(readFileSync(join(env.wsRoot, 'src/app.js'), 'utf8')).toBe(
+      'export const a = 1;\nexport const b = 42;',
+    );
+
+    // Traversal rejected
+    const badPatch = ['*** Begin Patch', '*** Add File: ../escape.txt', '+evil', '*** End Patch'].join('\n');
+    const badRes = await executeLiveToolCall(baseCtx, {
+      callId: 'p3',
+      name: 'builtin.apply_patch',
+      argumentsJson: '{}',
+      parsedArguments: { patch: badPatch },
+    });
+    expect(badRes.ok).toBe(false);
+    expect(badRes.output).toContain('PATH_TRAVERSAL_BLOCKED');
+  });
+
+  it('routes builtin.workspace_exec through ToolGateway sandbox and blocks RESTRICTED exec/qemu', async () => {
+    const env = setupRuntime('agent-idea-sbx-exec');
+    const restrictedExec = await executeLiveToolCall(
+      {
+        projectId: 'proj-tools',
+        sessionId: 'exec-1',
+        role: 'executor',
+        workspaceRoot: env.wsRoot,
+        effectiveMode: 'RESTRICTED',
+        runtime: env.runtime,
+        registry: env.registry,
+        skillManager: env.skillManager,
+        clock: env.clock,
+      },
+      {
+        callId: 'e1',
+        name: 'builtin.workspace_exec',
+        argumentsJson: '{}',
+        parsedArguments: { command: 'echo hello' },
+      },
+    );
+    expect(restrictedExec.ok).toBe(false);
+    expect(restrictedExec.output).toContain('EXECUTION_MODE_RESTRICTED');
+
+    const restrictedQemu = await executeLiveToolCall(
+      {
+        projectId: 'proj-tools',
+        sessionId: 'exec-1',
+        role: 'executor',
+        workspaceRoot: env.wsRoot,
+        effectiveMode: 'RESTRICTED',
+        runtime: env.runtime,
+        registry: env.registry,
+        skillManager: env.skillManager,
+        clock: env.clock,
+      },
+      {
+        callId: 'q1',
+        name: 'builtin.qemu_emulator',
+        argumentsJson: '{}',
+        parsedArguments: { arch: 'x86_64' },
+      },
+    );
+    expect(restrictedQemu.ok).toBe(false);
+    expect(restrictedQemu.output).toContain('EMULATOR_DENIED_IN_RESTRICTED_MODE');
+
+    const trustedExec = await executeLiveToolCall(
+      {
+        projectId: 'proj-tools',
+        sessionId: 'exec-1',
+        role: 'executor',
+        workspaceRoot: env.wsRoot,
+        effectiveMode: 'TRUSTED_HOST_EXECUTION',
+        sandboxBackend: 'sanitized-env',
+        runtime: env.runtime,
+        registry: env.registry,
+        skillManager: env.skillManager,
+        clock: env.clock,
+      },
+      {
+        callId: 'e2',
+        name: 'builtin.workspace_exec',
+        argumentsJson: '{}',
+        parsedArguments: { command: 'echo sandbox-ok' },
+      },
+    );
+    expect(trustedExec.ok).toBe(true);
+    const parsed = JSON.parse(trustedExec.output) as { stdout: string; backend: string };
+    expect(parsed.stdout).toContain('sandbox-ok');
+    expect(parsed.backend).toBe('sanitized-env');
+  });
+
+  it('persists per-project sessionCompactThresholdTokens override across restart', async () => {
+    const appDataRoot = makeTempDir('agent-idea-proj-budget-data-');
+    const targetDir = makeTempDir('agent-idea-proj-budget-ws-');
+    mkdirSync(targetDir, { recursive: true });
+
+    const h1 = new BackendIpcHandler(appDataRoot);
+    await h1.handle({
+      id: 'o1',
+      type: 'PROJECT_OPEN_FOLDER',
+      projectId: 'proj-b',
+      name: 'budget-demo',
+      targetDir,
+    });
+    const setRes = await h1.handle({
+      id: 's1',
+      type: 'SET_PROJECT_SETTINGS',
+      projectId: 'proj-b',
+      sessionCompactThresholdTokens: 32_000,
+    });
+    expect(setRes.ok).toBe(true);
+
+    const h2 = new BackendIpcHandler(appDataRoot);
+    const effRes = await h2.handle({
+      id: 'e1',
+      type: 'GET_EFFECTIVE_SETTINGS',
+      projectId: 'proj-b',
+    });
+    expect(effRes.ok).toBe(true);
+    const eff = effRes.data as {
+      projectOverrides: { sessionCompactThresholdTokens?: number };
+      effective: { sessionCompactThresholdTokens?: number };
+    };
+    expect(eff.projectOverrides.sessionCompactThresholdTokens).toBe(32_000);
+    expect(eff.effective.sessionCompactThresholdTokens).toBe(32_000);
+  });
+});

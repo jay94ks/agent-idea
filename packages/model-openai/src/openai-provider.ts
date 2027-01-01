@@ -70,7 +70,7 @@ export class OpenAIResponsesProvider implements ModelProvider {
 
       let outputText = '';
       const completedToolCalls: ToolCallItem[] = [];
-      const pendingCallNames = new Map<string, string>();
+      const pendingCalls = new Map<string, { callId: string; name: string }>();
       let responseId = '';
 
       for await (const ev of stream as AsyncIterable<Record<string, unknown>>) {
@@ -86,13 +86,19 @@ export class OpenAIResponsesProvider implements ModelProvider {
         } else if (type === 'response.output_text.done') {
           yield { type: 'text_done', text: outputText };
         } else if (type === 'response.output_item.added') {
-          const item = ev.item as { type?: string; call_id?: string; name?: string } | undefined;
-          if (item?.type === 'function_call' && item.call_id && item.name) {
-            pendingCallNames.set(item.call_id, item.name);
+          const item = ev.item as { type?: string; id?: string; call_id?: string; name?: string } | undefined;
+          if (item?.type === 'function_call' && item.name) {
+            const resolvedCallId = item.call_id ?? item.id ?? '';
+            const info = { callId: resolvedCallId, name: item.name };
+            if (item.id) pendingCalls.set(item.id, info);
+            if (item.call_id) pendingCalls.set(item.call_id, info);
           }
         } else if (type === 'response.function_call_arguments.done') {
-          const callId = (ev.call_id as string) ?? (ev.item_id as string) ?? '';
-          const rawName = (ev.name as string) ?? pendingCallNames.get(callId) ?? '';
+          const itemId = (ev.item_id as string) ?? '';
+          const evCallId = (ev.call_id as string) ?? '';
+          const pending = pendingCalls.get(evCallId) ?? pendingCalls.get(itemId);
+          const callId = evCallId || pending?.callId || itemId;
+          const rawName = (ev.name as string) || pending?.name || '';
           const name = decodeToolName.get(rawName) ?? rawName;
           const argumentsJson = (ev.arguments as string) ?? '{}';
           let parsedArguments: unknown;

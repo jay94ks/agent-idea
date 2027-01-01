@@ -20,12 +20,10 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     },
     {
       type: 'function',
-      name: 'intake.propose',
-      description: 'Submit a canonical IntakeProposal for controller validation',
-      parameters: { type: 'object', properties: { proposal: { type: 'object' } }, required: ['proposal'], additionalProperties: false },
+      name: 'capabilities.search',
+      description: 'Search filtered capabilities by keyword',
+      parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
     },
-  ],
-  'coordinator-plan': [
     {
       type: 'function',
       name: 'capabilities.describe',
@@ -34,9 +32,87 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     },
     {
       type: 'function',
-      name: 'plan.propose',
-      description: 'Submit a revisioned PlanProposal',
+      name: 'documents.read',
+      description: 'Read a versioned project or checklist document',
+      parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'intake.propose',
+      description: 'Submit a canonical IntakeProposal for controller validation',
       parameters: { type: 'object', properties: { proposal: { type: 'object' } }, required: ['proposal'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'sessions.list_relevant',
+      description: 'List active and archived sessions in the current project',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+  ],
+  'coordinator-plan': [
+    {
+      type: 'function',
+      name: 'capabilities.list',
+      description: 'List filtered capability metadata and availability',
+      parameters: { type: 'object', properties: { filter: { type: 'string' } }, additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'capabilities.search',
+      description: 'Search filtered capabilities by keyword',
+      parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'capabilities.describe',
+      description: 'Describe a capability descriptor by ID',
+      parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'documents.read',
+      description: 'Read a versioned project or checklist document',
+      parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'documents.write',
+      description: 'Create or update a per-checklist requirement/plan specification document',
+      parameters: {
+        type: 'object',
+        properties: {
+          docRef: { type: 'string' },
+          checklistId: { type: 'string' },
+          title: { type: 'string' },
+          content: { type: 'string' },
+        },
+        required: ['docRef', 'content'],
+        additionalProperties: false,
+      },
+    },
+    {
+      type: 'function',
+      name: 'workspace.read',
+      description: 'Read an existing workspace file for planning-only inspection',
+      parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'plan.propose',
+      description: 'Submit a revisioned PlanProposal with milestones and assignment briefs',
+      parameters: { type: 'object', properties: { proposal: { type: 'object' } }, required: ['proposal'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'memory.recall',
+      description: 'Intentionally search authorized experiential memory entries for this role',
+      parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'sessions.list_relevant',
+      description: 'List active and archived sessions in the current project',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
       type: 'function',
@@ -46,6 +122,40 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     },
   ],
   'executor-workspace-rw': [
+    {
+      type: 'function',
+      name: 'capabilities.list',
+      description: 'List filtered capability metadata and availability',
+      parameters: { type: 'object', properties: { filter: { type: 'string' } }, additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'capabilities.describe',
+      description: 'Describe a capability descriptor by ID',
+      parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'documents.read',
+      description: 'Read a versioned checklist or design document',
+      parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'documents.write',
+      description: 'Write a HANDOFF or execution documentation artifact',
+      parameters: {
+        type: 'object',
+        properties: {
+          docRef: { type: 'string' },
+          checklistId: { type: 'string' },
+          title: { type: 'string' },
+          content: { type: 'string' },
+        },
+        required: ['docRef', 'content'],
+        additionalProperties: false,
+      },
+    },
     {
       type: 'function',
       name: 'workspace.read',
@@ -60,12 +170,63 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     },
     {
       type: 'function',
+      name: 'artifacts.lookup',
+      description: 'List artifacts and files currently produced in the workspace',
+      parameters: { type: 'object', properties: { prefix: { type: 'string' } }, additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'memory.recall',
+      description: 'Intentionally search authorized experiential memory entries for this role',
+      parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'execution.checkpoint',
+      description: 'Record a durable progress checkpoint and touched-file summary',
+      parameters: {
+        type: 'object',
+        properties: {
+          summary: { type: 'string' },
+          touchedFiles: { type: 'array', items: { type: 'string' } },
+          handoffRef: { type: 'string' },
+        },
+        required: ['summary'],
+        additionalProperties: false,
+      },
+    },
+    {
+      type: 'function',
+      name: 'sessions.list_relevant',
+      description: 'List active and archived sessions in the current project',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+    {
+      type: 'function',
       name: 'sessions.send',
       description: 'Send a typed peer or coordinator message via the router',
       parameters: { type: 'object', properties: { to: { type: 'string' }, kind: { type: 'string' }, payload: { type: 'object' } }, required: ['to', 'kind', 'payload'], additionalProperties: false },
     },
   ],
   'reviewer-readonly': [
+    {
+      type: 'function',
+      name: 'capabilities.list',
+      description: 'List filtered capability metadata and availability',
+      parameters: { type: 'object', properties: { filter: { type: 'string' } }, additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'documents.read',
+      description: 'Read a versioned checklist or HANDOFF document',
+      parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'artifacts.lookup',
+      description: 'List artifacts and files currently produced in the workspace',
+      parameters: { type: 'object', properties: { prefix: { type: 'string' } }, additionalProperties: false },
+    },
     {
       type: 'function',
       name: 'workspace.read',
@@ -80,6 +241,46 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     },
   ],
   'reporter-readonly': [
+    {
+      type: 'function',
+      name: 'capabilities.list',
+      description: 'List filtered capability metadata and availability',
+      parameters: { type: 'object', properties: { filter: { type: 'string' } }, additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'documents.read',
+      description: 'Read a versioned checklist, HANDOFF, or review document',
+      parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'documents.write',
+      description: 'Write a reconciled report document',
+      parameters: {
+        type: 'object',
+        properties: {
+          docRef: { type: 'string' },
+          checklistId: { type: 'string' },
+          title: { type: 'string' },
+          content: { type: 'string' },
+        },
+        required: ['docRef', 'content'],
+        additionalProperties: false,
+      },
+    },
+    {
+      type: 'function',
+      name: 'artifacts.lookup',
+      description: 'List artifacts and files currently produced in the workspace',
+      parameters: { type: 'object', properties: { prefix: { type: 'string' } }, additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'workspace.read',
+      description: 'Read an artifact or file in the workspace for verification',
+      parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+    },
     {
       type: 'function',
       name: 'report.submit',
@@ -167,6 +368,25 @@ export interface ComposePromptInput {
     skillMdPath: string;
     revision: string;
   }>;
+  effectiveDefaults?: {
+    defaultModel: string;
+    roleModels: Record<string, string>;
+    executionMode: string;
+    sandboxBackend: string;
+    allowNetwork: boolean;
+    sessionCompactThresholdTokens: number;
+    emulatorSummary?: string;
+  };
+  coordinatorModelGuide?: Array<{
+    id: string;
+    tierHint: string;
+    contextWindowTokens: number;
+    costTier: string;
+    latencyTier: string;
+    recommendedFor: string[];
+    strengths: string[];
+    tradeoffs: string[];
+  }>;
 }
 
 export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
@@ -251,6 +471,20 @@ export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
     suffixMessages.push({
       role: 'developer',
       content: `WORKING_CONTEXT:\n${input.workingContext}`,
+    });
+  }
+
+  if (input.effectiveDefaults) {
+    suffixMessages.push({
+      role: 'developer',
+      content: `PROJECT_EFFECTIVE_DEFAULTS:\n${JSON.stringify(input.effectiveDefaults)}`,
+    });
+  }
+
+  if (input.coordinatorModelGuide && input.coordinatorModelGuide.length > 0) {
+    suffixMessages.push({
+      role: 'developer',
+      content: `MODEL_CATALOG_DECISION_GUIDE (pros/cons for per-session model assignment):\n${JSON.stringify(input.coordinatorModelGuide)}`,
     });
   }
 

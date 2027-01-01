@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   CapabilityRegistry,
@@ -7,25 +7,46 @@ import {
   registerCodexBuiltinFeatures,
   resolveEffectiveBuiltinFeatures,
 } from '@agent-idea/capabilities';
-import { RealClock, RiskTierSchema, RoleSchema } from '@agent-idea/contracts';
+import { RealClock, RiskTierSchema, type Role, RoleSchema } from '@agent-idea/contracts';
 import {
   type CatalogModelEntry,
+  DEFAULT_MODEL_ID,
+  DEFAULT_ROLE_MODELS,
+  FALLBACK_MODELS,
   type ModelTurnRequest,
   OpenAIResponsesProvider,
   type ToolCallItem,
   composeRolePrompt,
   fetchOpenAIModelCatalog,
+  formatModelCatalogForCoordinator,
+  getDefaultModelForRole,
+  getModelContextLimits,
   selectModelFromCatalog,
 } from '@agent-idea/model-openai';
 import { PersistenceWorker, SqliteStore } from '@agent-idea/persistence';
+import {
+  type CognitiveSignal,
+  type MemoryEntry,
+  MemoryStore,
+  type MemoryStoreSnapshot,
+  RecallEngine,
+} from '@agent-idea/memory';
 import { FakeEffectAdapter, ProjectRuntime, RecoveryManager } from '@agent-idea/runtime';
 import {
+  type SandboxBackendPreference,
   detectEmulatorCapabilities,
   detectSystemSandbox,
   runFirmwareInQemuSandbox,
 } from '@agent-idea/workspace';
 import { executeLiveToolCall } from './live-tool-runner.js';
 import { OnboardingManager } from './onboarding.js';
+import {
+  type SessionCompactionSummary,
+  compactSessionContext,
+  estimateInputTokens,
+  isSafeCompactionBoundary,
+  shouldCompactContext,
+} from './session-compactor.js';
 
 const SandboxConfigPatchSchema = z.object({
   backend: z.string().optional(),
@@ -72,6 +93,26 @@ const EmulatorProfilePatchSchema = z.object({
   defaultImageId: z.string().nullable().optional(),
 });
 
+const ProjectUiLayoutSchema = z.object({
+  mdiGroups: z.array(
+    z.object({
+      groupId: z.string(),
+      tabs: z.array(
+        z.object({
+          id: z.string(),
+          kind: z.enum(['chat', 'observer', 'pipeline', 'watch', 'capabilities', 'settings', 'inspector']),
+          title: z.string(),
+          closable: z.boolean(),
+          sessionId: z.string().optional(),
+        }),
+      ),
+      activeTabId: z.string().nullable(),
+    }),
+  ),
+  activeGroupId: z.string(),
+  composerDraft: z.string().optional(),
+});
+
 export const IpcRequestSchema = z.discriminatedUnion('type', [
   z.object({ id: z.string(), type: z.literal('PROJECT_LIST') }),
   z.object({
@@ -92,6 +133,8 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
   }),
   z.object({ id: z.string(), type: z.literal('PROJECT_REOPEN'), projectId: z.string() }),
   z.object({ id: z.string(), type: z.literal('STATUS_SNAPSHOT'), projectId: z.string() }),
+  z.object({ id: z.string(), type: z.literal('PROJECT_DOCUMENTS_LIST'), projectId: z.string() }),
+  z.object({ id: z.string(), type: z.literal('PROJECT_DOCUMENT_READ'), projectId: z.string(), path: z.string().min(1) }),
   z.object({
     id: z.string(),
     type: z.literal('SET_EXECUTION_MODE'),
@@ -199,22 +242,44 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     id: z.string(),
+    type: z.literal('SESSION_COMPACT'),
+    projectId: z.string(),
+    sessionId: z.string(),
+  }),
+  z.object({
+    id: z.string(),
+    type: z.literal('SESSIONS_REASSIGN_DEFAULT_MODELS'),
+    projectId: z.string(),
+    includeExplicitOverrides: z.boolean().optional(),
+  }),
+  z.object({
+    id: z.string(),
     type: z.literal('SET_APP_SETTINGS'),
     defaultModel: z.string().optional(),
+    sessionCompactThresholdTokens: z.number().int().min(4000).max(900_000).optional(),
     executionMode: z.enum(['RESTRICTED', 'TRUSTED_HOST_EXECUTION']).optional(),
     sandboxBackend: z.string().optional(),
     sandboxConfig: SandboxConfigPatchSchema.optional(),
     emulatorProfiles: z.record(z.string(), EmulatorProfilePatchSchema).optional(),
     darkMode: z.boolean().optional(),
+    inspectorOpen: z.boolean().optional(),
+    activeProjectId: z.string().nullable().optional(),
     roleModels: z.record(z.string(), z.string()).optional(),
     enabledFeatures: z.record(z.string(), z.boolean()).optional(),
     enabledSkills: z.record(z.string(), z.boolean()).optional(),
   }),
   z.object({
     id: z.string(),
+    type: z.literal('SET_PROJECT_UI_LAYOUT'),
+    projectId: z.string(),
+    layout: ProjectUiLayoutSchema,
+  }),
+  z.object({
+    id: z.string(),
     type: z.literal('SET_PROJECT_SETTINGS'),
     projectId: z.string(),
     defaultModel: z.string().nullable().optional(),
+    sessionCompactThresholdTokens: z.number().int().min(4000).max(900_000).nullable().optional(),
     executionMode: z.enum(['RESTRICTED', 'TRUSTED_HOST_EXECUTION']).nullable().optional(),
     sandboxBackend: z.string().nullable().optional(),
     sandboxConfig: ProjectSandboxConfigPatchSchema.optional(),
@@ -235,6 +300,26 @@ export interface IpcResponse {
   error?: string;
 }
 
+export interface RuntimePushEvent {
+  kind: 'RUNTIME_EVENT';
+  seq: number;
+  projectId: string;
+  reason: string;
+  timestamp: number;
+  snapshot: Record<string, unknown>;
+}
+
+interface PersistedChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'report';
+  text: string;
+  steps?: Array<{ label: string; role: string; sessionId?: string; status: 'done' | 'running' | 'failed' }>;
+  attachments?: Array<{ name: string; mimeType: string; sizeBytes: number }>;
+  artifactRefs?: string[];
+  reportKind?: 'PROGRESS' | 'REVIEW' | 'BLOCKED' | 'FINAL';
+  timestamp: number;
+}
+
 interface ManagedSessionRecord {
   sessionId: string;
   projectId: string;
@@ -243,12 +328,24 @@ interface ManagedSessionRecord {
   archived: boolean;
   archivedAt?: number;
   modelId: string;
-  modelSource: 'coordinator-auto' | 'explicit-override';
+  modelSource: 'coordinator-auto' | 'coordinator-plan' | 'explicit-override';
   modelRationale: string;
+  sandboxProfile?: {
+    backend: string;
+    allowNetwork: boolean;
+    blastRadiusNote?: string;
+  };
   ownershipEpoch: number;
+  contextEpoch?: number;
+  compactionCount?: number;
+  lastInputTokens?: number;
+  contextWindowTokens?: number;
+  workingBudgetTokens?: number;
+  lastCompactionSummary?: SessionCompactionSummary;
+  workingDigest?: string[];
   events: Array<{
     seq: number;
-    kind: 'PROCEDURE' | 'MESSAGE' | 'TOOL' | 'ARTIFACT' | 'REVIEW' | 'STATE';
+    kind: 'PROCEDURE' | 'MESSAGE' | 'TOOL' | 'ARTIFACT' | 'REVIEW' | 'STATE' | 'COMPACT';
     title: string;
     summary: string;
     detail?: unknown;
@@ -263,7 +360,8 @@ export class BackendIpcHandler {
   private readonly registry = new CapabilityRegistry();
   private readonly skillManager = new SkillManager(this.registry);
   private openAiApiKey: string | null = null;
-  private selectedModel = 'gpt-4.1-mini';
+  private selectedModel = DEFAULT_MODEL_ID;
+  private sessionCompactThresholdTokens = 64_000;
   private appExecutionMode: 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION' = 'RESTRICTED';
   private appSandboxBackend = 'auto';
   private appSandboxConfig = {
@@ -307,14 +405,18 @@ export class BackendIpcHandler {
     images: [],
   };
   private darkMode = false;
+  private inspectorOpen = true;
+  private activeProjectId: string | null = null;
   private catalogCache: CatalogModelEntry[] = [];
   private roleModels = new Map<string, string>();
   private appEnabledFeatures: Record<string, boolean> = {};
   private appEnabledSkills: Record<string, boolean> = {};
+  private projectUiLayouts = new Map<string, z.infer<typeof ProjectUiLayoutSchema>>();
   private projectSettingsOverrides = new Map<
     string,
     {
       defaultModel?: string;
+      sessionCompactThresholdTokens?: number;
       executionMode?: 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION';
       sandboxBackend?: string;
       sandboxConfig?: {
@@ -356,11 +458,31 @@ export class BackendIpcHandler {
   >();
   private sessionModels = new Map<string, { modelId: string; rationale: string; source: string }>();
   private projectSessions = new Map<string, ManagedSessionRecord[]>();
+  private projectMessages = new Map<string, PersistedChatMessage[]>();
+  private runningPipelines = new Set<string>();
+  private pendingChecklistNotices = new Map<string, string[]>();
+  private projectMemories = new Map<
+    string,
+    {
+      store: MemoryStore;
+      recall: RecallEngine;
+      agentRoles: Map<string, Role>;
+      recentSignals: CognitiveSignal[];
+      entriesList: MemoryEntry[];
+    }
+  >();
   private readonly settingsPath: string;
+  private eventSeq = 0;
 
-  constructor(private readonly appDataRoot: string) {
+  constructor(
+    private readonly appDataRoot: string,
+    private readonly onEvent?: (ev: RuntimePushEvent) => void,
+  ) {
     this.onboarding = new OnboardingManager(appDataRoot);
     this.settingsPath = join(appDataRoot, 'settings.json');
+    for (const [role, modelId] of Object.entries(DEFAULT_ROLE_MODELS)) {
+      this.roleModels.set(role, modelId);
+    }
     registerCodexBuiltinFeatures(this.registry);
     this.loadPersistedSettings();
     try {
@@ -387,6 +509,7 @@ export class BackendIpcHandler {
       const raw = readFileSync(this.settingsPath, 'utf8');
       const parsed = JSON.parse(raw) as {
         selectedModel?: string;
+        sessionCompactThresholdTokens?: number;
         appExecutionMode?: 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION';
         appSandboxBackend?: string;
         appSandboxConfig?: {
@@ -418,6 +541,9 @@ export class BackendIpcHandler {
           }>;
         };
         darkMode?: boolean;
+        inspectorOpen?: boolean;
+        activeProjectId?: string | null;
+        projectUiLayouts?: Record<string, z.infer<typeof ProjectUiLayoutSchema>>;
         roleModels?: Record<string, string>;
         enabledFeatures?: Record<string, boolean>;
         enabledSkills?: Record<string, boolean>;
@@ -425,6 +551,7 @@ export class BackendIpcHandler {
           string,
           {
             defaultModel?: string;
+            sessionCompactThresholdTokens?: number;
             executionMode?: 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION';
             sandboxBackend?: string;
             sandboxConfig?: {
@@ -442,8 +569,12 @@ export class BackendIpcHandler {
           }
         >;
         projectSessions?: Record<string, ManagedSessionRecord[]>;
+        projectMessages?: Record<string, PersistedChatMessage[]>;
       };
       if (parsed.selectedModel) this.selectedModel = parsed.selectedModel;
+      if (typeof parsed.sessionCompactThresholdTokens === 'number' && parsed.sessionCompactThresholdTokens >= 4000) {
+        this.sessionCompactThresholdTokens = parsed.sessionCompactThresholdTokens;
+      }
       if (parsed.appExecutionMode) this.appExecutionMode = parsed.appExecutionMode;
       if (parsed.appSandboxBackend) {
         this.appSandboxBackend = parsed.appSandboxBackend;
@@ -465,6 +596,13 @@ export class BackendIpcHandler {
         }
       }
       if (typeof parsed.darkMode === 'boolean') this.darkMode = parsed.darkMode;
+      if (typeof parsed.inspectorOpen === 'boolean') this.inspectorOpen = parsed.inspectorOpen;
+      if (parsed.activeProjectId !== undefined) this.activeProjectId = parsed.activeProjectId;
+      if (parsed.projectUiLayouts) {
+        for (const [pid, layout] of Object.entries(parsed.projectUiLayouts)) {
+          this.projectUiLayouts.set(pid, layout);
+        }
+      }
       if (parsed.enabledFeatures) {
         this.appEnabledFeatures = { ...parsed.enabledFeatures };
       }
@@ -480,6 +618,7 @@ export class BackendIpcHandler {
         for (const [pid, ov] of Object.entries(parsed.projectSettingsOverrides)) {
           this.projectSettingsOverrides.set(pid, {
             defaultModel: ov.defaultModel,
+            sessionCompactThresholdTokens: ov.sessionCompactThresholdTokens,
             executionMode: ov.executionMode,
             sandboxBackend: ov.sandboxBackend,
             sandboxConfig: ov.sandboxConfig ? { ...ov.sandboxConfig } : undefined,
@@ -494,6 +633,11 @@ export class BackendIpcHandler {
           if (Array.isArray(list)) this.projectSessions.set(pid, list);
         }
       }
+      if (parsed.projectMessages) {
+        for (const [pid, msgs] of Object.entries(parsed.projectMessages)) {
+          if (Array.isArray(msgs)) this.projectMessages.set(pid, msgs);
+        }
+      }
     } catch {
       // Ignore corrupt settings file
     }
@@ -504,16 +648,21 @@ export class BackendIpcHandler {
       mkdirSync(this.appDataRoot, { recursive: true });
       const data = {
         selectedModel: this.selectedModel,
+        sessionCompactThresholdTokens: this.sessionCompactThresholdTokens,
         appExecutionMode: this.appExecutionMode,
         appSandboxBackend: this.appSandboxBackend,
         appSandboxConfig: this.appSandboxConfig,
         appEmulatorConfig: this.appEmulatorConfig,
         darkMode: this.darkMode,
+        inspectorOpen: this.inspectorOpen,
+        activeProjectId: this.activeProjectId,
+        projectUiLayouts: Object.fromEntries(this.projectUiLayouts.entries()),
         roleModels: Object.fromEntries(this.roleModels.entries()),
         enabledFeatures: this.appEnabledFeatures,
         enabledSkills: this.appEnabledSkills,
         projectSettingsOverrides: Object.fromEntries(this.projectSettingsOverrides.entries()),
         projectSessions: Object.fromEntries(this.projectSessions.entries()),
+        projectMessages: Object.fromEntries(this.projectMessages.entries()),
       };
       writeFileSync(this.settingsPath, JSON.stringify(data, null, 2), 'utf8');
     } catch {
@@ -558,6 +707,14 @@ export class BackendIpcHandler {
           const result = this.onboarding.openProjectFolder(req.projectId, req.name, req.targetDir);
           this.ensureRuntime(result.project.projectId, result.project.dbPath);
           await this.ensureCoreSessions(result.project.projectId, result.action, result.deskSummary);
+          this.activeProjectId = result.project.projectId;
+          const initMsg: PersistedChatMessage = {
+            id: `desk-init-${this.clock.now()}`,
+            role: 'assistant',
+            text: result.deskSummary,
+            timestamp: this.clock.now(),
+          };
+          this.projectMessages.set(result.project.projectId, [initMsg]);
           this.savePersistedSettings();
           return {
             id: req.id,
@@ -565,6 +722,8 @@ export class BackendIpcHandler {
             data: {
               ...result,
               sessions: this.projectSessions.get(result.project.projectId) ?? [],
+              messages: this.projectMessages.get(result.project.projectId) ?? [],
+              uiLayout: this.projectUiLayouts.get(result.project.projectId),
             },
           };
         }
@@ -572,40 +731,99 @@ export class BackendIpcHandler {
           const rec = this.onboarding.reopenProject(req.projectId);
           this.ensureRuntime(rec.projectId, rec.dbPath);
           await this.ensureCoreSessions(rec.projectId, 'NEW', `Reopened project at ${rec.source.canonicalIdentity}.`);
+          const legacyAliases = new Set(['chat-latest', 'gpt-4.1-mini', 'gpt-4.1', 'o4-mini']);
+          const eff = this.getEffectiveSettings(rec.projectId);
+          const sessList = this.projectSessions.get(rec.projectId) ?? [];
+          for (const s of sessList) {
+            if (!s.archived && s.modelSource !== 'explicit-override' && legacyAliases.has(s.modelId)) {
+              const target =
+                eff.effective.roleModels[s.role] ??
+                getDefaultModelForRole(s.role, this.catalogCache).modelId;
+              const limits = getModelContextLimits(target);
+              s.modelId = target;
+              s.modelSource = 'coordinator-auto';
+              s.modelRationale = `Auto-upgraded legacy alias to role default ${target}`;
+              s.contextWindowTokens = limits.contextWindowTokens;
+              s.workingBudgetTokens = Math.min(
+                this.sessionCompactThresholdTokens,
+                Math.floor((limits.contextWindowTokens - limits.maxOutputTokens) * 0.75),
+              );
+            }
+          }
+          this.activeProjectId = rec.projectId;
+          this.savePersistedSettings();
           return {
             id: req.id,
             ok: true,
             data: {
               ...rec,
-              effectiveSettings: this.getEffectiveSettings(rec.projectId),
-              sessions: this.projectSessions.get(rec.projectId) ?? [],
+              effectiveSettings: eff,
+              sessions: sessList,
+              messages: this.projectMessages.get(rec.projectId) ?? [],
+              uiLayout: this.projectUiLayouts.get(rec.projectId),
             },
           };
         }
         case 'STATUS_SNAPSHOT': {
-          const entry = this.runtimes.get(req.projectId);
-          if (!entry) return { id: req.id, ok: false, error: 'PROJECT_RUNTIME_NOT_LOADED' };
-          const state = entry.runtime.getState();
-          const projRec = this.onboarding.getProject(req.projectId);
+          const snapshot = this.buildProjectSnapshot(req.projectId);
+          if (!snapshot) return { id: req.id, ok: false, error: 'PROJECT_RUNTIME_NOT_LOADED' };
           return {
             id: req.id,
             ok: true,
-            data: {
-              ...entry.runtime.getStatusProjection(),
-              executionMode: projRec?.executionMode ?? 'RESTRICTED',
-              safetyEpoch: state.safetyEpoch,
-              ownershipEpochs: state.ownershipEpochs,
-              milestones: Object.values(state.milestones),
-              checklistsFull: Object.values(state.checklists),
-              attempts: Object.values(state.attempts),
-              sessions: this.projectSessions.get(req.projectId) ?? [],
-              budgetUsedTokens: entry.runtime.budget.getUsedTokens(req.projectId, 'WORK'),
-              persistenceMetrics: entry.persistence.getMetrics(),
-            },
+            data: snapshot,
           };
+        }
+        case 'PROJECT_DOCUMENTS_LIST': {
+          const proj = this.onboarding.getProject(req.projectId);
+          if (!proj) return { id: req.id, ok: false, error: 'PROJECT_NOT_FOUND' };
+          const root = proj.source.managedWorkspaceRef;
+          const files: Array<{ path: string; category: 'checklist' | 'handoff' | 'report' | 'artifact' }> = [];
+          const walk = (dir: string) => {
+            if (!existsSync(dir) || files.length >= 200) return;
+            for (const ent of readdirSync(dir, { withFileTypes: true })) {
+              if (files.length >= 200) break;
+              if (ent.name === '.git' || ent.name === 'node_modules') continue;
+              const full = join(dir, ent.name);
+              if (ent.isDirectory()) {
+                walk(full);
+              } else {
+                const rel = full.slice(root.length + 1).replace(/\\/g, '/');
+                const category = rel.startsWith('.agent-idea/docs/checklists/')
+                  ? 'checklist'
+                  : rel.startsWith('.agent-idea/docs/handoffs/')
+                    ? 'handoff'
+                    : rel.startsWith('.agent-idea/docs/reports/')
+                      ? 'report'
+                      : 'artifact';
+                files.push({ path: rel, category });
+              }
+            }
+          };
+          walk(root);
+          return { id: req.id, ok: true, data: { workspaceRoot: root, files } };
+        }
+        case 'PROJECT_DOCUMENT_READ': {
+          const proj = this.onboarding.getProject(req.projectId);
+          if (!proj) return { id: req.id, ok: false, error: 'PROJECT_NOT_FOUND' };
+          const { ToolGateway } = await import('@agent-idea/workspace');
+          const gw = new ToolGateway();
+          const content = gw.readWorkspaceFile(
+            {
+              projectId: req.projectId,
+              role: 'reviewer',
+              executionMode: 'RESTRICTED',
+              workspaceRoot: proj.source.managedWorkspaceRef,
+              readOnlySkillRoots: [],
+              writable: false,
+              fenceValid: true,
+            },
+            req.path,
+          );
+          return { id: req.id, ok: true, data: { path: req.path, content } };
         }
         case 'SET_EXECUTION_MODE': {
           const rec = this.onboarding.setExecutionMode(req.projectId, req.executionMode);
+          this.emitProjectUpdate(req.projectId, 'EXECUTION_MODE_CHANGED');
           return {
             id: req.id,
             ok: true,
@@ -616,6 +834,7 @@ export class BackendIpcHandler {
           const entry = this.runtimes.get(req.projectId);
           if (!entry) return { id: req.id, ok: false, error: 'PROJECT_RUNTIME_NOT_LOADED' };
           await entry.runtime.admitStopControl(req.scopeId ?? '*');
+          this.emitProjectUpdate(req.projectId, 'CONTROL_STOP');
           return { id: req.id, ok: true, data: { safetyEpoch: entry.runtime.getState().safetyEpoch } };
         }
         case 'CONTROL_RESUME': {
@@ -628,6 +847,7 @@ export class BackendIpcHandler {
             'controller',
             { scopeId: req.scopeId ?? '*' },
           );
+          this.emitProjectUpdate(req.projectId, 'CONTROL_RESUME');
           return { id: req.id, ok: true, data: { safetyEpoch: entry.runtime.getState().safetyEpoch } };
         }
         case 'CHAT_SEND': {
@@ -639,6 +859,21 @@ export class BackendIpcHandler {
           }
           const proj = this.onboarding.getProject(req.projectId);
           const projection = entry.runtime.getStatusProjection();
+          const history = this.projectMessages.get(req.projectId) ?? [];
+          history.push({
+            id: `u-${this.clock.now()}`,
+            role: 'user',
+            text: req.replyToReportId ? `[Reply to ${req.replyToReportId}] ${req.text}` : req.text,
+            attachments: req.attachments?.map((a) => ({
+              name: a.name,
+              mimeType: a.mimeType,
+              sizeBytes: a.dataUrl?.length ?? 0,
+            })),
+            timestamp: this.clock.now(),
+          });
+          this.projectMessages.set(req.projectId, history);
+          this.savePersistedSettings();
+          this.emitProjectUpdate(req.projectId, 'MESSAGE_ADDED');
 
           if (!this.openAiApiKey) {
             const autoResult = await this.runDeterministicTurnLifecycle(
@@ -646,6 +881,15 @@ export class BackendIpcHandler {
               req.text,
               entry.runtime,
             );
+            history.push({
+              id: `fd-${this.clock.now()}`,
+              role: 'assistant',
+              text: autoResult.replyText,
+              steps: autoResult.steps,
+              timestamp: this.clock.now(),
+            });
+            this.savePersistedSettings();
+            this.emitProjectUpdate(req.projectId, 'MESSAGE_ADDED');
             return {
               id: req.id,
               ok: true,
@@ -659,143 +903,60 @@ export class BackendIpcHandler {
             };
           }
 
-          const projOverride = this.projectSettingsOverrides.get(req.projectId);
-          const effectiveFeatures = resolveEffectiveBuiltinFeatures(
-            this.appEnabledFeatures,
-            projOverride?.enabledFeatures,
-          );
-          const allowedBuiltins = effectiveFeatures.filter((f) => f.enabled);
-          const allowedSkills = this.resolveSkillsList(req.projectId).filter((s) => s.enabled);
-          const modelId =
-            projOverride?.roleModels.conversation ??
-            this.roleModels.get('conversation') ??
-            projOverride?.defaultModel ??
-            this.selectedModel;
-          const composed = composeRolePrompt({
+          const fdRes = await this.runLiveRoleSession({
+            projectId: req.projectId,
+            sessionId: `conv-${req.projectId}`,
             role: 'conversation',
-            contextEpoch: 1,
-            ownershipEpoch: proj?.onboarding.ownershipEpoch ?? 1,
-            generationVector: {},
-            statusProjection: projection,
             latestTurn: req.text,
-            availableBuiltinFeatures: allowedBuiltins,
-            availableSkills: allowedSkills,
-            attachments: req.attachments?.map((a, i) => ({
-              id: `att-${i}`,
-              filename: a.name,
-              mimeType: a.mimeType,
-              dataUrl: a.dataUrl,
-              policyAllowedForOpenAI: true,
-            })),
+            maxRounds: 6,
+            attachments: req.attachments,
           });
-          const provider = new OpenAIResponsesProvider({ apiKey: this.openAiApiKey });
-          const liveSteps: Array<{ label: string; role: string; sessionId: string; status: 'done' | 'running' | 'failed' }> = [];
-          const inputHistory: ModelTurnRequest['input'] = [...composed.suffixMessages];
-          let replyText = '';
-          let totalCachedTokens = 0;
-          let totalInputTokens = 0;
+          if (fdRes.error) {
+            return { id: req.id, ok: false, error: fdRes.error };
+          }
+          const replyText = fdRes.replyText;
+          const finalSteps =
+            fdRes.steps.length > 0
+              ? fdRes.steps
+              : [
+                  {
+                    label: `Front Desk (${fdRes.modelId})`,
+                    role: 'conversation',
+                    sessionId: `conv-${req.projectId}`,
+                    status: 'done' as const,
+                  },
+                ];
 
-          for (let round = 0; round < 6; round++) {
-            let roundToolCalls: ToolCallItem[] = [];
-            let roundText = '';
-            for await (const ev of provider.runTurn(
-              {
-                model: modelId,
-                instructions: composed.instructions,
-                input: inputHistory,
-                tools: composed.tools,
-                promptCacheKey: composed.manifest.promptCacheKey,
-                store: false,
-              },
-              new AbortController().signal,
-            )) {
-              if (ev.type === 'usage') {
-                totalCachedTokens += ev.cachedTokens;
-                totalInputTokens += ev.inputTokens;
-              } else if (ev.type === 'completed') {
-                roundText = ev.outputText;
-                roundToolCalls = ev.toolCalls;
-              } else if (ev.type === 'error') {
-                return { id: req.id, ok: false, error: `${ev.code}: ${ev.message}` };
-              }
-            }
-
-            if (roundToolCalls.length === 0) {
-              replyText = roundText;
-              break;
-            }
-
-            for (const call of roundToolCalls) {
-              inputHistory.push({
-                type: 'function_call',
-                call_id: call.callId,
-                name: call.name,
-                arguments: call.argumentsJson,
-              });
-              const toolResult = await executeLiveToolCall(
-                {
-                  projectId: req.projectId,
-                  workspaceRoot: proj?.source.managedWorkspaceRef ?? process.cwd(),
-                  effectiveMode: projOverride?.executionMode ?? this.appExecutionMode,
-                  runtime: entry.runtime,
-                  registry: this.registry,
-                  skillManager: this.skillManager,
-                  clock: this.clock,
-                },
-                call,
-              );
-              liveSteps.push({
-                label: `${call.name}`,
-                role: 'conversation',
-                sessionId: `conv-${req.projectId}`,
-                status: toolResult.ok ? 'done' : 'failed',
-              });
-              this.recordSessionEvent(req.projectId, `conv-${req.projectId}`, {
-                kind: 'TOOL',
-                title: `Tool Call: ${call.name}`,
-                summary: toolResult.summary,
-                detail: { args: call.parsedArguments, ok: toolResult.ok },
-              });
-              inputHistory.push({
-                type: 'function_call_output',
-                call_id: call.callId,
-                output: toolResult.output,
-              });
-            }
-            if (roundText) replyText = roundText;
+          const openChecklists = Object.values(entry.runtime.getState().checklists).filter(
+            (c) => c.state !== 'DONE' && c.state !== 'CANCELLED' && c.state !== 'ARCHIVED',
+          );
+          if (
+            openChecklists.length > 0 &&
+            !this.runningPipelines.has(req.projectId) &&
+            !entry.runtime.getState().stoppedScopes.includes('*')
+          ) {
+            void this.runLiveProjectPipeline(req.projectId);
           }
 
-          this.recordSessionEvent(req.projectId, `conv-${req.projectId}`, {
-            kind: 'MESSAGE',
-            title: 'Front Desk Turn (OpenAI Live)',
-            summary: `Processed prompt (${req.text.slice(0, 60)}) via ${modelId} [cache: ${totalCachedTokens}/${totalInputTokens} tok]`,
-            detail: {
-              modelId,
-              promptCacheKey: composed.manifest.promptCacheKey,
-              cachedTokens: totalCachedTokens,
-              inputTokens: totalInputTokens,
-              replyPreview: replyText.slice(0, 120),
-            },
+          history.push({
+            id: `fd-${this.clock.now()}`,
+            role: 'assistant',
+            text: replyText || '(No text output)',
+            steps: finalSteps,
+            timestamp: this.clock.now(),
           });
+          this.savePersistedSettings();
+          this.emitProjectUpdate(req.projectId, 'MESSAGE_ADDED');
           return {
             id: req.id,
             ok: true,
             data: {
-              providerUsed: `OpenAIResponsesProvider (${modelId})`,
+              providerUsed: `OpenAIResponsesProvider (${fdRes.modelId})`,
               replyText: replyText || '(No text output)',
-              steps:
-                liveSteps.length > 0
-                  ? liveSteps
-                  : [
-                      {
-                        label: `Front Desk (${modelId})`,
-                        role: 'conversation',
-                        sessionId: `conv-${req.projectId}`,
-                        status: 'done',
-                      },
-                    ],
-              projection,
+              steps: finalSteps,
+              projection: entry.runtime.getStatusProjection(),
               sessions: this.projectSessions.get(req.projectId) ?? [],
+              pipelineRunning: this.runningPipelines.has(req.projectId),
             },
           };
         }
@@ -984,12 +1145,126 @@ export class BackendIpcHandler {
             data: req.projectId ? this.getEffectiveSettings(req.projectId) : { emulatorConfig: this.appEmulatorConfig },
           };
         }
+        case 'SESSIONS_REASSIGN_DEFAULT_MODELS': {
+          const list = this.projectSessions.get(req.projectId) ?? [];
+          const projOverride = this.projectSettingsOverrides.get(req.projectId);
+          const includeExplicit = Boolean(req.includeExplicitOverrides);
+          for (const s of list) {
+            if (s.archived) continue;
+            if (s.modelSource === 'explicit-override' && !includeExplicit) continue;
+            const roleDefault =
+              projOverride?.roleModels[s.role] ??
+              this.roleModels.get(s.role) ??
+              getDefaultModelForRole(s.role, this.catalogCache).modelId;
+            const limits = getModelContextLimits(roleDefault);
+            s.modelId = roleDefault;
+            s.modelSource = 'coordinator-auto';
+            s.modelRationale = `Reassigned to effective role default ${roleDefault}`;
+            s.contextWindowTokens = limits.contextWindowTokens;
+            s.workingBudgetTokens = Math.min(
+              this.sessionCompactThresholdTokens,
+              Math.floor((limits.contextWindowTokens - limits.maxOutputTokens) * 0.75),
+            );
+            this.recordSessionEvent(req.projectId, s.sessionId, {
+              kind: 'STATE',
+              title: 'Session Model Reassigned to Role Default',
+              summary: `Assigned ${roleDefault} (${Math.round(limits.contextWindowTokens / 1000)}k ctx)`,
+              detail: { modelId: roleDefault },
+            });
+          }
+          this.savePersistedSettings();
+          this.emitProjectUpdate(req.projectId, 'SESSIONS_REASSIGNED');
+          return { id: req.id, ok: true, data: { sessions: list } };
+        }
+        case 'SESSION_COMPACT': {
+          const entry = this.runtimes.get(req.projectId);
+          if (!entry) return { id: req.id, ok: false, error: 'PROJECT_RUNTIME_NOT_LOADED' };
+          const list = this.projectSessions.get(req.projectId) ?? [];
+          const sess = list.find((s) => s.sessionId === req.sessionId);
+          if (!sess) return { id: req.id, ok: false, error: 'SESSION_NOT_FOUND' };
+          const memBundle = this.ensureProjectMemory(req.projectId);
+          const limits = getModelContextLimits(sess.modelId);
+          const workingBudgetTokens =
+            sess.workingBudgetTokens ??
+            Math.min(
+              this.sessionCompactThresholdTokens,
+              Math.floor((limits.contextWindowTokens - limits.maxOutputTokens) * 0.75),
+            );
+          const projection = entry.runtime.getStatusProjection();
+          const composed = composeRolePrompt({
+            role: sess.role,
+            contextEpoch: sess.contextEpoch ?? 1,
+            ownershipEpoch: sess.ownershipEpoch,
+            generationVector: {},
+            statusProjection: projection,
+            latestTurn: 'Manual session compaction & memory reflection',
+          });
+          const syntheticHistory: ModelTurnRequest['input'] = [
+            ...composed.suffixMessages,
+            ...sess.events.slice(-16).map((ev) => ({
+              role: 'developer' as const,
+              content: `[#${ev.seq} ${ev.kind}] ${ev.title}: ${ev.summary}`,
+            })),
+          ];
+          const compactRes = await compactSessionContext({
+            projectId: req.projectId,
+            sessionId: sess.sessionId,
+            role: sess.role,
+            modelId: sess.modelId,
+            currentContextEpoch: sess.contextEpoch ?? 1,
+            inputHistory: syntheticHistory,
+            instructions: composed.instructions,
+            tools: composed.tools,
+            workingDigest: sess.workingDigest ?? [],
+            observedInputTokens: sess.lastInputTokens ?? 0,
+            triggerReason: 'manual',
+            statusProjection: projection,
+            memoryStore: memBundle.store,
+            recallEngine: memBundle.recall,
+            clock: this.clock,
+            openAiApiKey: this.openAiApiKey,
+          });
+          if (!compactRes.compacted) {
+            return { id: req.id, ok: false, error: compactRes.reason };
+          }
+          for (const e of compactRes.committedEntries) {
+            memBundle.entriesList.push(e);
+          }
+          if (compactRes.recalledSignals.length > 0) {
+            memBundle.recentSignals = [...compactRes.recalledSignals, ...memBundle.recentSignals].slice(0, 12);
+          }
+          this.saveProjectMemory(req.projectId);
+          sess.contextEpoch = compactRes.nextContextEpoch;
+          sess.compactionCount = (sess.compactionCount ?? 0) + 1;
+          sess.lastCompactionSummary = compactRes.summary;
+          sess.lastInputTokens = compactRes.summary.tokensAfter;
+          sess.contextWindowTokens = limits.contextWindowTokens;
+          sess.workingBudgetTokens = workingBudgetTokens;
+          sess.workingDigest = [compactRes.summary.lastCompletedAction];
+          this.recordSessionEvent(req.projectId, sess.sessionId, {
+            kind: 'COMPACT',
+            title: `Context Compacted (Epoch #${compactRes.summary.fromContextEpoch} -> #${compactRes.summary.toContextEpoch})`,
+            summary: `${compactRes.summary.tokensBefore} -> ${compactRes.summary.tokensAfter} tok · ${compactRes.summary.lessonsCommitted} lesson(s) committed · ${compactRes.summary.recalledMemoryIds.length} recalled`,
+            detail: compactRes.summary,
+          });
+          this.savePersistedSettings();
+          return {
+            id: req.id,
+            ok: true,
+            data: {
+              session: sess,
+              summary: compactRes.summary,
+              memorySummary: this.getProjectMemorySummary(req.projectId),
+            },
+          };
+        }
         case 'GET_APP_SETTINGS': {
           return {
             id: req.id,
             ok: true,
             data: {
               defaultModel: this.selectedModel,
+              sessionCompactThresholdTokens: this.sessionCompactThresholdTokens,
               executionMode: this.appExecutionMode,
               sandboxBackend: this.appSandboxBackend,
               sandboxConfig: this.appSandboxConfig,
@@ -997,6 +1272,8 @@ export class BackendIpcHandler {
               emulatorConfig: this.appEmulatorConfig,
               emulatorCapabilities: detectEmulatorCapabilities(),
               darkMode: this.darkMode,
+              inspectorOpen: this.inspectorOpen,
+              activeProjectId: this.activeProjectId,
               roleModels: Object.fromEntries(this.roleModels.entries()),
               enabledFeatures: this.appEnabledFeatures,
               enabledSkills: this.appEnabledSkills,
@@ -1007,6 +1284,9 @@ export class BackendIpcHandler {
         }
         case 'SET_APP_SETTINGS': {
           if (req.defaultModel) this.selectedModel = req.defaultModel;
+          if (typeof req.sessionCompactThresholdTokens === 'number') {
+            this.sessionCompactThresholdTokens = req.sessionCompactThresholdTokens;
+          }
           if (req.executionMode) this.appExecutionMode = req.executionMode;
           if (req.sandboxBackend) {
             this.appSandboxBackend = req.sandboxBackend;
@@ -1036,6 +1316,8 @@ export class BackendIpcHandler {
             }
           }
           if (typeof req.darkMode === 'boolean') this.darkMode = req.darkMode;
+          if (typeof req.inspectorOpen === 'boolean') this.inspectorOpen = req.inspectorOpen;
+          if (req.activeProjectId !== undefined) this.activeProjectId = req.activeProjectId;
           if (req.roleModels) {
             for (const [r, m] of Object.entries(req.roleModels)) {
               if (m) this.roleModels.set(r, m);
@@ -1058,6 +1340,7 @@ export class BackendIpcHandler {
             ok: true,
             data: {
               defaultModel: this.selectedModel,
+              sessionCompactThresholdTokens: this.sessionCompactThresholdTokens,
               executionMode: this.appExecutionMode,
               sandboxBackend: this.appSandboxBackend,
               sandboxConfig: this.appSandboxConfig,
@@ -1065,6 +1348,8 @@ export class BackendIpcHandler {
               emulatorConfig: this.appEmulatorConfig,
               emulatorCapabilities: detectEmulatorCapabilities(),
               darkMode: this.darkMode,
+              inspectorOpen: this.inspectorOpen,
+              activeProjectId: this.activeProjectId,
               roleModels: Object.fromEntries(this.roleModels.entries()),
               enabledFeatures: this.appEnabledFeatures,
               enabledSkills: this.appEnabledSkills,
@@ -1073,10 +1358,20 @@ export class BackendIpcHandler {
             },
           };
         }
+        case 'SET_PROJECT_UI_LAYOUT': {
+          this.projectUiLayouts.set(req.projectId, req.layout);
+          this.savePersistedSettings();
+          return { id: req.id, ok: true, data: { projectId: req.projectId } };
+        }
         case 'SET_PROJECT_SETTINGS': {
           const cur = this.projectSettingsOverrides.get(req.projectId) ?? { roleModels: {} };
           if (req.defaultModel === null) delete cur.defaultModel;
           else if (req.defaultModel !== undefined) cur.defaultModel = req.defaultModel;
+
+          if (req.sessionCompactThresholdTokens === null) delete cur.sessionCompactThresholdTokens;
+          else if (req.sessionCompactThresholdTokens !== undefined) {
+            cur.sessionCompactThresholdTokens = req.sessionCompactThresholdTokens;
+          }
 
           if (req.executionMode === null) {
             delete cur.executionMode;
@@ -1274,6 +1569,7 @@ export class BackendIpcHandler {
             });
           }
           this.savePersistedSettings();
+          this.emitProjectUpdate(req.projectId, 'SESSION_MODEL_CHANGED');
           return { id: req.id, ok: true, data: { sessionId: req.sessionId, ...info } };
         }
         case 'OPEN_SESSION_WITH_AUTO_MODEL': {
@@ -1385,6 +1681,982 @@ export class BackendIpcHandler {
     this.projectSessions.set(projectId, [convSession, coordSession]);
   }
 
+  private getProjectMemoryPath(projectId: string): string {
+    return join(this.appDataRoot, 'memory', `${projectId}.json`);
+  }
+
+  private saveProjectMemory(projectId: string): void {
+    const bundle = this.projectMemories.get(projectId);
+    if (!bundle) return;
+    try {
+      const memDir = join(this.appDataRoot, 'memory');
+      mkdirSync(memDir, { recursive: true });
+      writeFileSync(
+        this.getProjectMemoryPath(projectId),
+        JSON.stringify(bundle.store.exportSnapshot(), null, 2),
+        'utf8',
+      );
+      this.emitProjectUpdate(projectId, 'MEMORY_UPDATED');
+    } catch {
+      // Best-effort memory snapshot persistence
+    }
+  }
+
+  private ensureProjectMemory(projectId: string) {
+    let existing = this.projectMemories.get(projectId);
+    if (!existing) {
+      const agentRoles = new Map<string, Role>([
+        [`conversation-${projectId}`, 'conversation'],
+        [`coordinator-${projectId}`, 'coordinator'],
+        [`executor-${projectId}`, 'executor'],
+        [`reviewer-${projectId}`, 'reviewer'],
+        [`reporter-${projectId}`, 'reporter'],
+      ]);
+      const store = new MemoryStore(projectId, agentRoles);
+      const memPath = this.getProjectMemoryPath(projectId);
+      if (existsSync(memPath)) {
+        try {
+          const parsed = JSON.parse(readFileSync(memPath, 'utf8')) as MemoryStoreSnapshot;
+          if (parsed && parsed.projectId === projectId) {
+            store.importSnapshot(parsed);
+          }
+        } catch {
+          // Ignore corrupt memory snapshot
+        }
+      }
+      const recall = new RecallEngine(store, this.clock);
+      existing = { store, recall, agentRoles, recentSignals: [], entriesList: store.listEntries() };
+      this.projectMemories.set(projectId, existing);
+    }
+    return existing;
+  }
+
+  private getProjectMemorySummary(projectId: string) {
+    const bundle = this.ensureProjectMemory(projectId);
+    const heads: Record<string, string> = {};
+    for (const agentId of bundle.agentRoles.keys()) {
+      heads[agentId] = bundle.store.getHead(agentId);
+    }
+    return {
+      validityEpoch: bundle.store.getValidityEpoch(),
+      heads,
+      entries: bundle.entriesList.slice(-20),
+      recentSignals: bundle.recentSignals.slice(0, 8),
+    };
+  }
+
+  private recordRoleMemoryLesson(
+    projectId: string,
+    role: Role,
+    kind: MemoryEntry['kind'],
+    content: string,
+    sourceRefs: string[],
+  ): void {
+    const bundle = this.ensureProjectMemory(projectId);
+    const agentId = `${role}-${projectId}`;
+    const baseHead = bundle.store.getHead(agentId);
+    const now = this.clock.now();
+    const entry: MemoryEntry = {
+      id: `mem-${role}-${now}-${bundle.entriesList.length + 1}`,
+      kind,
+      content: content.slice(0, 280),
+      scope: { projectId, agentId },
+      sourceRefs,
+      evidenceKind: 'observed',
+      validity: 'active',
+      confidence: 0.85,
+      significance: 0.75,
+      retentionClass: 'session-lesson',
+      createdAt: now,
+      applicableWhen: [role],
+      counterexamples: [],
+      memoryRevision: 1,
+      derivedFromRefs: [],
+      falsificationConditions: [],
+    };
+    const res = bundle.store.applyPatch({
+      id: `patch-${now}`,
+      agentId,
+      baseHead,
+      contextEpoch: 1,
+      generationVector: {},
+      observedThrough: `seq-${now}`,
+      operations: [{ op: 'ADD', targetIds: [entry.id], entry, sourceRefs }],
+    });
+    if (res.committed) {
+      bundle.entriesList.push(entry);
+      this.saveProjectMemory(projectId);
+    }
+  }
+
+  private async runLiveRoleSession(params: {
+    projectId: string;
+    sessionId: string;
+    role: Role;
+    latestTurn: string;
+    maxRounds?: number;
+    overrideModelId?: string;
+    workingContext?: string;
+    attachments?: Array<{ name: string; mimeType: string; dataUrl?: string }>;
+  }): Promise<{
+    modelId: string;
+    replyText: string;
+    steps: Array<{ label: string; role: string; sessionId: string; status: 'done' | 'running' | 'failed' }>;
+    totalCachedTokens: number;
+    totalInputTokens: number;
+    reviewVerdict?: { verdict: string; summary: string; findings?: unknown[] };
+    reportSubmitted?: { kind: string; summary: string; checklistIds?: string[]; verdict?: string };
+    error?: string;
+  }> {
+    const entry = this.runtimes.get(params.projectId);
+    const proj = this.onboarding.getProject(params.projectId);
+    if (!entry || !this.openAiApiKey) {
+      return {
+        modelId: this.selectedModel,
+        replyText: '',
+        steps: [],
+        totalCachedTokens: 0,
+        totalInputTokens: 0,
+        error: 'RUNTIME_OR_API_KEY_MISSING',
+      };
+    }
+
+    const projOverride = this.projectSettingsOverrides.get(params.projectId);
+    const effectiveFeatures = resolveEffectiveBuiltinFeatures(
+      this.appEnabledFeatures,
+      projOverride?.enabledFeatures,
+    );
+    const allowedBuiltins = effectiveFeatures.filter((f) => f.enabled);
+    const allowedSkills = this.resolveSkillsList(params.projectId).filter((s) => s.enabled);
+
+    const sess = (this.projectSessions.get(params.projectId) ?? []).find(
+      (s) => s.sessionId === params.sessionId,
+    );
+    const sessionOverride =
+      this.sessionModels.get(`${params.projectId}:${params.sessionId}`)?.modelId ??
+      (sess?.modelSource === 'explicit-override' ? sess.modelId : undefined);
+    const explicitModel =
+      sessionOverride ??
+      params.overrideModelId ??
+      projOverride?.roleModels[params.role] ??
+      this.roleModels.get(params.role) ??
+      projOverride?.defaultModel;
+    const modelDecision = selectModelFromCatalog(this.catalogCache, {
+      role: params.role,
+      riskTier: params.role === 'reviewer' || params.role === 'coordinator' ? 'HIGH_ASSURANCE' : 'STANDARD',
+      explicitOverride: explicitModel,
+    });
+    const modelId = explicitModel ?? (this.catalogCache.length > 0 ? modelDecision.modelId : this.selectedModel);
+    const limits = getModelContextLimits(modelId);
+    const effectiveCompactBudget =
+      projOverride?.sessionCompactThresholdTokens ?? this.sessionCompactThresholdTokens;
+    const workingBudgetTokens = Math.min(
+      effectiveCompactBudget,
+      Math.floor((limits.contextWindowTokens - limits.maxOutputTokens) * 0.75),
+    );
+    if (sess) {
+      sess.modelId = modelId;
+      sess.contextWindowTokens = limits.contextWindowTokens;
+      sess.workingBudgetTokens = workingBudgetTokens;
+      sess.contextEpoch = sess.contextEpoch ?? 1;
+      sess.compactionCount = sess.compactionCount ?? 0;
+    }
+
+    const memBundle = this.ensureProjectMemory(params.projectId);
+    const logicalAgentId = `${params.role}-${params.projectId}`;
+    const candidates = memBundle.recall.retrieveCandidates(logicalAgentId, params.role, params.latestTurn);
+    const signals =
+      candidates.length > 0
+        ? memBundle.recall.evaluateSpontaneousRecall(
+            logicalAgentId,
+            params.role,
+            sess?.contextEpoch ?? 1,
+            {},
+            candidates.map((c) => ({
+              memoryId: c.id,
+              relevance: 'MEDIUM' as const,
+              expectedUtility: 'MEDIUM' as const,
+              confidence: c.evidenceKind === 'observed' ? ('HIGH' as const) : ('MEDIUM' as const),
+              cueFamily: c.kind,
+            })),
+          )
+        : [];
+    if (signals.length > 0) {
+      memBundle.recentSignals = [...signals, ...memBundle.recentSignals].slice(0, 12);
+    }
+    memBundle.recall.recordPrimaryTurn(logicalAgentId);
+
+    const priorHandoffContext = sess?.lastCompactionSummary
+      ? `\n\nPREVIOUS_COMPACTION_HANDOFF (epoch #${sess.lastCompactionSummary.fromContextEpoch} -> #${sess.lastCompactionSummary.toContextEpoch}):\n- Last Completed: ${sess.lastCompactionSummary.lastCompletedAction}\n- Pending Next: ${sess.lastCompactionSummary.pendingNextSteps.join('; ')}\n- Recalled: ${sess.lastCompactionSummary.recalledMemoryHighlights.join(' | ')}`
+      : '';
+    const digestContext =
+      sess?.workingDigest && sess.workingDigest.length > 0
+        ? `\n\nRECENT_SESSION_DIGEST:\n${sess.workingDigest.slice(-8).map((d) => `- ${d}`).join('\n')}`
+        : '';
+    const notices = this.pendingChecklistNotices.get(params.projectId) ?? [];
+    const memoryContext =
+      signals.length > 0
+        ? `\n\nADVISORY_COGNITIVE_SIGNALS (ADAPTIVE_MEMORY.md):\n${signals.map((s) => `- [${s.type}] ${s.content} (refs: ${s.sourceRefs.join(', ')})`).join('\n')}`
+        : '';
+    const noticeContext =
+      notices.length > 0 ? `\n\nCHECKLIST_REVISION_NOTICES:\n${notices.join('\n')}` : '';
+
+    const projection = entry.runtime.getStatusProjection();
+    const effSettings = params.role === 'coordinator' ? this.getEffectiveSettings(params.projectId) : undefined;
+    const composed = composeRolePrompt({
+      role: params.role,
+      contextEpoch: sess?.contextEpoch ?? 1,
+      ownershipEpoch: proj?.onboarding.ownershipEpoch ?? 1,
+      generationVector: {},
+      statusProjection: projection,
+      workingContext: `${params.workingContext ?? ''}${priorHandoffContext}${digestContext}${memoryContext}${noticeContext}`.trim() || undefined,
+      latestTurn: params.latestTurn,
+      availableBuiltinFeatures: allowedBuiltins,
+      availableSkills: allowedSkills,
+      effectiveDefaults: effSettings
+        ? {
+            defaultModel: effSettings.effective.defaultModel,
+            roleModels: effSettings.effective.roleModels,
+            executionMode: effSettings.effective.executionMode,
+            sandboxBackend: effSettings.effective.sandboxBackend,
+            allowNetwork: effSettings.effective.sandboxConfig.allowNetwork,
+            sessionCompactThresholdTokens: this.sessionCompactThresholdTokens,
+          }
+        : undefined,
+      coordinatorModelGuide:
+        params.role === 'coordinator' ? formatModelCatalogForCoordinator(this.catalogCache) : undefined,
+      attachments: params.attachments?.map((a, i) => ({
+        id: `att-${i}`,
+        filename: a.name,
+        mimeType: a.mimeType,
+        dataUrl: a.dataUrl,
+        policyAllowedForOpenAI: true,
+      })),
+    });
+
+    const provider = new OpenAIResponsesProvider({ apiKey: this.openAiApiKey });
+    const steps: Array<{ label: string; role: string; sessionId: string; status: 'done' | 'running' | 'failed' }> = [];
+    let inputHistory: ModelTurnRequest['input'] = [...composed.suffixMessages];
+    let replyText = '';
+    let totalCachedTokens = 0;
+    let totalInputTokens = 0;
+    let latestRoundInputTokens = 0;
+    let reviewVerdict: { verdict: string; summary: string; findings?: unknown[] } | undefined;
+    let reportSubmitted: { kind: string; summary: string; checklistIds?: string[]; verdict?: string } | undefined;
+    const maxRounds = params.maxRounds ?? 8;
+
+    for (let round = 0; round < maxRounds; round++) {
+      let roundToolCalls: ToolCallItem[] = [];
+      let roundText = '';
+      for await (const ev of provider.runTurn(
+        {
+          model: modelId,
+          instructions: composed.instructions,
+          input: inputHistory,
+          tools: composed.tools,
+          promptCacheKey: composed.manifest.promptCacheKey,
+          store: false,
+        },
+        new AbortController().signal,
+      )) {
+        if (ev.type === 'usage') {
+          totalCachedTokens += ev.cachedTokens;
+          totalInputTokens += ev.inputTokens;
+          latestRoundInputTokens = ev.inputTokens;
+          if (sess) sess.lastInputTokens = ev.inputTokens;
+        } else if (ev.type === 'completed') {
+          roundText = ev.outputText;
+          roundToolCalls = ev.toolCalls;
+        } else if (ev.type === 'error') {
+          this.recordSessionEvent(params.projectId, params.sessionId, {
+            kind: 'STATE',
+            title: 'Model Error',
+            summary: `${ev.code}: ${ev.message}`,
+          });
+          return {
+            modelId,
+            replyText,
+            steps,
+            totalCachedTokens,
+            totalInputTokens,
+            error: `${ev.code}: ${ev.message}`,
+          };
+        }
+      }
+
+      if (roundToolCalls.length === 0) {
+        replyText = roundText;
+        break;
+      }
+
+      for (const call of roundToolCalls) {
+        inputHistory.push({
+          type: 'function_call',
+          call_id: call.callId,
+          name: call.name,
+          arguments: call.argumentsJson,
+        });
+        const effForTool = this.getEffectiveSettings(params.projectId).effective;
+        const toolResult = await executeLiveToolCall(
+          {
+            projectId: params.projectId,
+            sessionId: params.sessionId,
+            role: params.role,
+            workspaceRoot: proj?.source.managedWorkspaceRef ?? process.cwd(),
+            effectiveMode: projOverride?.executionMode ?? this.appExecutionMode,
+            sandboxBackend: (sess?.sandboxProfile?.backend ?? effForTool.sandboxBackend) as SandboxBackendPreference,
+            sandboxAllowNetwork: sess?.sandboxProfile?.allowNetwork ?? effForTool.sandboxConfig.allowNetwork,
+            sandboxRootDir: join(this.appDataRoot, 'sandboxes', params.projectId),
+            openAiApiKey: this.openAiApiKey,
+            runtime: entry.runtime,
+            registry: this.registry,
+            skillManager: this.skillManager,
+            clock: this.clock,
+            listSessions: () =>
+              (this.projectSessions.get(params.projectId) ?? []).map((s) => ({
+                sessionId: s.sessionId,
+                role: s.role,
+                state: s.state,
+                archived: s.archived,
+              })),
+            onSessionMessage: (from, to, kind, payload) => {
+              this.recordSessionEvent(params.projectId, from, {
+                kind: 'MESSAGE',
+                title: `Sent ${kind} -> ${to}`,
+                summary: JSON.stringify(payload).slice(0, 120),
+              });
+              this.recordSessionEvent(params.projectId, to, {
+                kind: 'MESSAGE',
+                title: `Received ${kind} <- ${from}`,
+                summary: JSON.stringify(payload).slice(0, 120),
+              });
+            },
+            onChecklistChanged: (checklistId, generation, subject) => {
+              const notice = `Checklist ${checklistId} updated to gen=${generation}: ${subject}`;
+              const arr = this.pendingChecklistNotices.get(params.projectId) ?? [];
+              arr.push(notice);
+              this.pendingChecklistNotices.set(params.projectId, arr.slice(-10));
+              for (const s of this.projectSessions.get(params.projectId) ?? []) {
+                if (!s.archived && s.sessionId !== params.sessionId) {
+                  this.recordSessionEvent(params.projectId, s.sessionId, {
+                    kind: 'STATE',
+                    title: 'Checklist Updated',
+                    summary: notice,
+                  });
+                }
+              }
+            },
+            onMemoryRecall: (query) =>
+              memBundle.recall.retrieveCandidates(logicalAgentId, params.role, query).map((e) => ({
+                id: e.id,
+                kind: e.kind,
+                content: e.content,
+                sourceRefs: e.sourceRefs,
+                validity: e.validity,
+              })),
+            onReviewVerdict: (v) => {
+              reviewVerdict = v;
+            },
+            onReportSubmitted: (r) => {
+              reportSubmitted = r;
+            },
+          },
+          call,
+        );
+        steps.push({
+          label: `${call.name}`,
+          role: params.role,
+          sessionId: params.sessionId,
+          status: toolResult.ok ? 'done' : 'failed',
+        });
+        this.recordSessionEvent(params.projectId, params.sessionId, {
+          kind: 'TOOL',
+          title: `Tool Call: ${call.name}`,
+          summary: toolResult.summary,
+          detail: { args: call.parsedArguments, ok: toolResult.ok },
+        });
+        inputHistory.push({
+          type: 'function_call_output',
+          call_id: call.callId,
+          output: toolResult.output,
+        });
+      }
+      if (roundText) replyText = roundText;
+
+      // Auto-compact safely after all tool outputs for the round are matched
+      const estTokens = estimateInputTokens(composed.instructions, composed.tools, inputHistory);
+      if (
+        isSafeCompactionBoundary(inputHistory) &&
+        shouldCompactContext({
+          observedInputTokens: latestRoundInputTokens,
+          estimatedInputTokens: estTokens,
+          historyLength: inputHistory.length,
+          workingBudgetTokens,
+        })
+      ) {
+        const triggerReason =
+          Math.max(latestRoundInputTokens, estTokens) >= Math.floor(workingBudgetTokens * 0.8)
+            ? 'auto-threshold'
+            : 'round-limit';
+        const compactRes = await compactSessionContext({
+          projectId: params.projectId,
+          sessionId: params.sessionId,
+          role: params.role,
+          modelId,
+          currentContextEpoch: sess?.contextEpoch ?? 1,
+          inputHistory,
+          instructions: composed.instructions,
+          tools: composed.tools,
+          workingDigest: sess?.workingDigest ?? [],
+          observedInputTokens: latestRoundInputTokens,
+          triggerReason,
+          statusProjection: entry.runtime.getStatusProjection(),
+          memoryStore: memBundle.store,
+          recallEngine: memBundle.recall,
+          clock: this.clock,
+          openAiApiKey: this.openAiApiKey,
+        });
+        if (compactRes.compacted) {
+          inputHistory = compactRes.rebuiltInput;
+          latestRoundInputTokens = compactRes.summary.tokensAfter;
+          for (const e of compactRes.committedEntries) memBundle.entriesList.push(e);
+          if (compactRes.recalledSignals.length > 0) {
+            memBundle.recentSignals = [...compactRes.recalledSignals, ...memBundle.recentSignals].slice(0, 12);
+          }
+          this.saveProjectMemory(params.projectId);
+          if (sess) {
+            sess.contextEpoch = compactRes.nextContextEpoch;
+            sess.compactionCount = (sess.compactionCount ?? 0) + 1;
+            sess.lastCompactionSummary = compactRes.summary;
+            sess.lastInputTokens = compactRes.summary.tokensAfter;
+            sess.workingDigest = [compactRes.summary.lastCompletedAction];
+          }
+          this.recordSessionEvent(params.projectId, params.sessionId, {
+            kind: 'COMPACT',
+            title: `Auto-Compacted (${triggerReason}) Epoch #${compactRes.summary.fromContextEpoch} -> #${compactRes.summary.toContextEpoch}`,
+            summary: `${compactRes.summary.tokensBefore} -> ${compactRes.summary.tokensAfter} tok · ${compactRes.summary.lessonsCommitted} lesson(s) · ${compactRes.summary.recalledMemoryIds.length} recalled`,
+            detail: compactRes.summary,
+          });
+        }
+      }
+    }
+
+    if (sess) {
+      const digestEntry = `Turn: ${params.latestTurn.slice(0, 120)} -> ${(replyText || '(tool actions)').slice(0, 180)}`;
+      sess.workingDigest = [...(sess.workingDigest ?? []), digestEntry].slice(-16);
+      const digestTokens = Math.ceil(sess.workingDigest.join('\n').length / 3.5);
+      if (digestTokens >= Math.floor(workingBudgetTokens * 0.8) && isSafeCompactionBoundary(inputHistory)) {
+        const turnCompact = await compactSessionContext({
+          projectId: params.projectId,
+          sessionId: params.sessionId,
+          role: params.role,
+          modelId,
+          currentContextEpoch: sess.contextEpoch ?? 1,
+          inputHistory,
+          instructions: composed.instructions,
+          tools: composed.tools,
+          workingDigest: sess.workingDigest,
+          observedInputTokens: latestRoundInputTokens,
+          triggerReason: 'turn-boundary',
+          statusProjection: entry.runtime.getStatusProjection(),
+          memoryStore: memBundle.store,
+          recallEngine: memBundle.recall,
+          clock: this.clock,
+          openAiApiKey: this.openAiApiKey,
+        });
+        if (turnCompact.compacted) {
+          for (const e of turnCompact.committedEntries) memBundle.entriesList.push(e);
+          if (turnCompact.recalledSignals.length > 0) {
+            memBundle.recentSignals = [...turnCompact.recalledSignals, ...memBundle.recentSignals].slice(0, 12);
+          }
+          this.saveProjectMemory(params.projectId);
+          sess.contextEpoch = turnCompact.nextContextEpoch;
+          sess.compactionCount = (sess.compactionCount ?? 0) + 1;
+          sess.lastCompactionSummary = turnCompact.summary;
+          sess.lastInputTokens = turnCompact.summary.tokensAfter;
+          sess.workingDigest = [turnCompact.summary.lastCompletedAction];
+          this.recordSessionEvent(params.projectId, params.sessionId, {
+            kind: 'COMPACT',
+            title: `Turn-Boundary Compact Epoch #${turnCompact.summary.fromContextEpoch} -> #${turnCompact.summary.toContextEpoch}`,
+            summary: `${turnCompact.summary.tokensBefore} -> ${turnCompact.summary.tokensAfter} tok · ${turnCompact.summary.lessonsCommitted} lesson(s) · ${turnCompact.summary.recalledMemoryIds.length} recalled`,
+            detail: turnCompact.summary,
+          });
+        }
+      }
+    }
+
+    this.recordSessionEvent(params.projectId, params.sessionId, {
+      kind: 'MESSAGE',
+      title: `${params.role} Turn (OpenAI Live)`,
+      summary: `Completed turn via ${modelId} [cache: ${totalCachedTokens}/${totalInputTokens} tok]`,
+      detail: {
+        modelId,
+        promptCacheKey: composed.manifest.promptCacheKey,
+        cachedTokens: totalCachedTokens,
+        inputTokens: totalInputTokens,
+        replyPreview: replyText.slice(0, 140),
+      },
+    });
+
+    return {
+      modelId,
+      replyText,
+      steps,
+      totalCachedTokens,
+      totalInputTokens,
+      reviewVerdict,
+      reportSubmitted,
+    };
+  }
+
+  private async runLiveProjectPipeline(projectId: string): Promise<void> {
+    if (this.runningPipelines.has(projectId)) return;
+    const entry = this.runtimes.get(projectId);
+    if (!entry || !this.openAiApiKey) return;
+    this.runningPipelines.add(projectId);
+    this.emitProjectUpdate(projectId, 'PIPELINE_STARTED');
+
+    try {
+      const openChecklists = Object.values(entry.runtime.getState().checklists).filter(
+        (c) => c.state !== 'DONE' && c.state !== 'CANCELLED' && c.state !== 'ARCHIVED',
+      );
+      if (openChecklists.length === 0) return;
+
+      const projOverride = this.projectSettingsOverrides.get(projectId);
+      const list = this.projectSessions.get(projectId) ?? [];
+      const coordId = `coord-${projectId}`;
+      const coordSess = list.find((s) => s.sessionId === coordId);
+      if (coordSess) {
+        coordSess.state = 'RUNNING';
+        this.recordSessionEvent(projectId, coordId, {
+          kind: 'STATE',
+          title: 'Coordinator Woke Up',
+          summary: `Elaborating ${openChecklists.length} open checklist(s)`,
+        });
+      }
+
+      const checklistSummary = openChecklists
+        .map((c) => `- ${c.id} (gen=${c.generation}, state=${c.state}, doc=${c.activeDocumentRef ?? 'none'}): ${c.subject}`)
+        .join('\n');
+
+      // 1. Coordinator: Elaborate per-checklist spec documents & plan milestones
+      const coordRes = await this.runLiveRoleSession({
+        projectId,
+        sessionId: coordId,
+        role: 'coordinator',
+        maxRounds: 8,
+        latestTurn: `Elaborate the following open checklists:\n${checklistSummary}\n\nSteps:\n1) Inspect available capabilities/skills via capabilities.list.\n2) Review PROJECT_EFFECTIVE_DEFAULTS and MODEL_CATALOG_DECISION_GUIDE (model pros & cons).\n3) For EACH checklist, write a structured requirement & design specification document using documents.write (passing checklistId and docRef=".agent-idea/docs/checklists/<id>.md").\n4) Propose a concrete PlanProposal with fine-grained milestones, dependencyIds, acceptanceCriteria, assignedModel, modelSelectionRationale, and sandboxProfile ({ backend, allowNetwork, blastRadiusNote }) via plan.propose.`,
+      });
+      if (coordSess) {
+        coordSess.state = 'WAITING';
+        this.recordSessionEvent(projectId, coordId, {
+          kind: 'STATE',
+          title: 'Coordinator Plan Ready',
+          summary: coordRes.error ? `Error: ${coordRes.error}` : 'Elaborated checklists and dispatched executor',
+        });
+      }
+      if (coordRes.error || entry.runtime.getState().stoppedScopes.includes('*')) {
+        this.savePersistedSettings();
+        return;
+      }
+
+      // 2. DAG Parallel Milestone Wave Scheduler (Executor waves -> Reviewer verification)
+      const transitionChecklists = async (targetState: 'DOC' | 'EXEC' | 'VERIFY' | 'DONE') => {
+        for (const c of Object.values(entry.runtime.getState().checklists)) {
+          if (c.state !== 'DONE' && c.state !== 'CANCELLED' && c.state !== 'ARCHIVED') {
+            await entry.runtime.commitDurableMutation(
+              `chk-${targetState}-${c.id}-${this.clock.now()}`,
+              c.id,
+              'CHECKLIST_COMMITTED',
+              'controller',
+              { checklist: { ...c, state: targetState } },
+            );
+          }
+        }
+        this.emitProjectUpdate(projectId, 'PIPELINE_PROGRESS');
+      };
+
+      const handoffRefs: string[] = [];
+      const milestoneAttempts = new Map<string, number>();
+      let seenNoticeCount = (this.pendingChecklistNotices.get(projectId) ?? []).length;
+      let latestExecSteps: Array<{ label: string; role: string; sessionId: string; status: 'done' | 'running' | 'failed' }> = [];
+      let latestReviewRes: Awaited<ReturnType<BackendIpcHandler['runLiveRoleSession']>> | null = null;
+      const seqBase = list.length + 1;
+      let waveIdx = 0;
+
+      while (waveIdx < 5) {
+        waveIdx += 1;
+
+        // Mid-pipeline scoped REFORM if any checklist revision notice arrived during prior wave
+        const currentNotices = this.pendingChecklistNotices.get(projectId) ?? [];
+        if (waveIdx > 1 && currentNotices.length > seenNoticeCount) {
+          const freshNotices = currentNotices.slice(seenNoticeCount);
+          seenNoticeCount = currentNotices.length;
+          if (coordSess) {
+            coordSess.state = 'RUNNING';
+            this.recordSessionEvent(projectId, coordId, {
+              kind: 'STATE',
+              title: 'Scoped REFORM Triggered',
+              summary: `Replanning for ${freshNotices.length} checklist revision notice(s)`,
+            });
+          }
+          await this.runLiveRoleSession({
+            projectId,
+            sessionId: coordId,
+            role: 'coordinator',
+            maxRounds: 6,
+            latestTurn: `Checklist changes arrived during execution:\n${freshNotices.join('\n')}\n\nPerform SCOPED REFORM: preserve unaffected SUCCEEDED milestones, update affected checklist docs (documents.write), and replan only affected milestones (plan.propose).`,
+          });
+          if (coordSess) {
+            coordSess.state = 'WAITING';
+          }
+        }
+
+        const allMilestones = Object.values(entry.runtime.getState().milestones);
+        if (allMilestones.length === 0) break;
+
+        // Cap corrective retries at 2 attempts per milestone; mark exhausted FAILED milestones BLOCKED
+        for (const m of allMilestones) {
+          if (m.state === 'FAILED' && (milestoneAttempts.get(m.id) ?? 0) >= 2) {
+            await entry.runtime.commitDurableMutation(
+              `ms-blk-${m.id}-${this.clock.now()}`,
+              m.id,
+              'MILESTONE_UPSERTED',
+              'controller',
+              { milestone: { ...m, state: 'BLOCKED' } },
+            );
+          }
+        }
+
+        const readyMilestones = Object.values(entry.runtime.getState().milestones).filter((m) => {
+          if (m.state !== 'PLANNED' && m.state !== 'READY' && m.state !== 'FAILED') return false;
+          if ((milestoneAttempts.get(m.id) ?? 0) >= 2) return false;
+          return m.dependencyIds.every((depId) => entry.runtime.getState().milestones[depId]?.state === 'SUCCEEDED');
+        });
+        if (readyMilestones.length === 0) break;
+
+        for (const m of readyMilestones) {
+          milestoneAttempts.set(m.id, (milestoneAttempts.get(m.id) ?? 0) + 1);
+        }
+
+        await transitionChecklists('EXEC');
+
+        // Dispatch all ready milestones concurrently in separate scoped Executor sessions
+        const waveResults = await Promise.all(
+          readyMilestones.map(async (ms, mIdx) => {
+            const execId = `exec-w${waveIdx}-${mIdx + 1}-${this.clock.now() % 10000}`;
+            const effSettings = this.getEffectiveSettings(projectId);
+            const catalogPool = this.catalogCache.length > 0 ? this.catalogCache : FALLBACK_MODELS;
+            const roleOverride = projOverride?.roleModels.executor ?? this.roleModels.get('executor');
+            const planModelValid =
+              ms.assignedModel && catalogPool.some((m) => m.id === ms.assignedModel);
+            const chosenModelId = planModelValid
+              ? ms.assignedModel!
+              : selectModelFromCatalog(catalogPool, {
+                  role: 'executor',
+                  riskTier: 'STANDARD',
+                  explicitOverride: roleOverride,
+                }).modelId;
+            const chosenSource: ManagedSessionRecord['modelSource'] = planModelValid
+              ? 'coordinator-plan'
+              : roleOverride
+                ? 'explicit-override'
+                : 'coordinator-auto';
+            const chosenRationale = planModelValid
+              ? (ms.modelSelectionRationale ?? `Coordinator plan assigned ${ms.assignedModel} for ${ms.id}`)
+              : `Role default / auto-selected ${chosenModelId} for executor`;
+            const execLimits = getModelContextLimits(chosenModelId);
+            const execSandboxProfile = {
+              backend: ms.sandboxProfile?.backend ?? effSettings.effective.sandboxBackend,
+              allowNetwork:
+                ms.sandboxProfile?.allowNetwork ?? effSettings.effective.sandboxConfig.allowNetwork,
+              blastRadiusNote:
+                ms.sandboxProfile?.blastRadiusNote ??
+                'Isolated workspace/sandbox to limit agent mistake blast radius',
+            };
+            const execSess: ManagedSessionRecord = {
+              sessionId: execId,
+              projectId,
+              role: 'executor',
+              state: 'RUNNING',
+              archived: false,
+              modelId: chosenModelId,
+              modelSource: chosenSource,
+              modelRationale: chosenRationale,
+              sandboxProfile: execSandboxProfile,
+              contextEpoch: 1,
+              compactionCount: 0,
+              contextWindowTokens: execLimits.contextWindowTokens,
+              workingBudgetTokens: Math.min(
+                this.sessionCompactThresholdTokens,
+                Math.floor((execLimits.contextWindowTokens - execLimits.maxOutputTokens) * 0.75),
+              ),
+              ownershipEpoch: 1,
+              events: [
+                {
+                  seq: 1,
+                  kind: 'STATE',
+                  title: `Assigned Milestone ${ms.id}`,
+                  summary: `${ms.title ?? ms.description ?? ms.id} · model=${chosenModelId} (${chosenSource}) · sandbox=${execSandboxProfile.backend} (net=${execSandboxProfile.allowNetwork ? 'on' : 'off'})`,
+                  detail: {
+                    modelId: chosenModelId,
+                    modelSource: chosenSource,
+                    modelRationale: chosenRationale,
+                    sandboxProfile: execSandboxProfile,
+                  },
+                  timestamp: this.clock.now(),
+                },
+              ],
+            };
+            list.push(execSess);
+            this.projectSessions.set(projectId, list);
+            await entry.runtime.commitDurableMutation(
+              `ms-run-${ms.id}-${this.clock.now()}`,
+              ms.id,
+              'MILESTONE_UPSERTED',
+              'controller',
+              {
+                milestone: {
+                  ...ms,
+                  state: 'RUNNING',
+                  assignedSessionId: execId,
+                  assignedModel: chosenModelId,
+                  modelSelectionRationale: chosenRationale,
+                  sandboxProfile: execSandboxProfile,
+                },
+              },
+            );
+
+            const msHandoffRef = `.agent-idea/docs/handoffs/${execId}.md`;
+            const upstreamHandoffs = ms.dependencyIds
+              .map((depId) => entry.runtime.getState().milestones[depId]?.handoffRef)
+              .filter(Boolean);
+            const attemptNum = milestoneAttempts.get(ms.id) ?? 1;
+            const correctiveFeedback =
+              ms.state === 'FAILED' && ms.reviewSummary
+                ? `\n\nCORRECTIVE ATTEMPT (${attemptNum}/2) — Previous Reviewer Verdict (${ms.reviewVerdict ?? 'FAIL'}): ${ms.reviewSummary}. Address every finding before submitting HANDOFF.`
+                : '';
+            const execRes = await this.runLiveRoleSession({
+              projectId,
+              sessionId: execId,
+              role: 'executor',
+              overrideModelId: chosenModelId,
+              maxRounds: 12,
+              workingContext: `Assigned Milestone: ${ms.id} (${ms.title ?? ''})\nDescription: ${ms.description ?? ''}\nAcceptance Criteria: ${JSON.stringify(ms.acceptanceCriteria ?? [])}\nUpstream HANDOFF refs: ${JSON.stringify(upstreamHandoffs)}\nTarget Checklists:\n${checklistSummary}${correctiveFeedback}`,
+              latestTurn: `Implement ONLY your assigned milestone "${ms.title ?? ms.id}" (${ms.id}).\n1) Read relevant checklist docs (documents.read) and upstream HANDOFFs if any.\n2) Use workspace.write / allowed tools to build your milestone's deliverables.\n3) Write your milestone HANDOFF to "${msHandoffRef}" via documents.write and call execution.checkpoint.\n4) You may coordinate with parallel peers via sessions.list_relevant / sessions.send.`,
+            });
+
+            execSess.state = 'CLOSED';
+            execSess.archived = true;
+            execSess.archivedAt = this.clock.now();
+            this.recordSessionEvent(projectId, execId, {
+              kind: 'STATE',
+              title: 'Session Archived',
+              summary: execRes.error ? `Error: ${execRes.error}` : `Milestone ${ms.id} HANDOFF submitted & archived`,
+            });
+
+            if (!execRes.error) {
+              handoffRefs.push(msHandoffRef);
+              latestExecSteps = [...latestExecSteps, ...execRes.steps];
+              const curMs = entry.runtime.getState().milestones[ms.id] ?? ms;
+              await entry.runtime.commitDurableMutation(
+                `ms-ho-${ms.id}-${this.clock.now()}`,
+                ms.id,
+                'MILESTONE_UPSERTED',
+                'controller',
+                { milestone: { ...curMs, state: 'HANDOFF', assignedSessionId: execId, handoffRef: msHandoffRef } },
+              );
+              this.recordRoleMemoryLesson(
+                projectId,
+                'executor',
+                'procedural',
+                `Completed milestone ${ms.id} (${ms.title ?? ''}): ${execRes.replyText.slice(0, 160)}`,
+                [ms.id, msHandoffRef],
+              );
+            }
+            return { ms, execId, msHandoffRef, execRes };
+          }),
+        );
+
+        if (entry.runtime.getState().stoppedScopes.includes('*') || waveResults.some((w) => w.execRes.error)) {
+          this.savePersistedSettings();
+          return;
+        }
+
+        // Independent Reviewer verifies the wave's HANDOFFs & artifacts
+        await transitionChecklists('VERIFY');
+        const revId = `rev-w${waveIdx}-${this.clock.now() % 10000}`;
+        const revDecision = selectModelFromCatalog(this.catalogCache, {
+          role: 'reviewer',
+          riskTier: 'HIGH_ASSURANCE',
+          explicitOverride: projOverride?.roleModels.reviewer ?? this.roleModels.get('reviewer'),
+        });
+        const revSess: ManagedSessionRecord = {
+          sessionId: revId,
+          projectId,
+          role: 'reviewer',
+          state: 'RUNNING',
+          archived: false,
+          modelId: revDecision.modelId,
+          modelSource: revDecision.source,
+          modelRationale: revDecision.rationale,
+          ownershipEpoch: 1,
+          events: [
+            {
+              seq: 1,
+              kind: 'STATE',
+              title: `Wave ${waveIdx} Review Started`,
+              summary: `Verifying milestones: ${waveResults.map((w) => w.ms.id).join(', ')}`,
+              timestamp: this.clock.now(),
+            },
+          ],
+        };
+        list.push(revSess);
+        for (const w of waveResults) {
+          const curMs = entry.runtime.getState().milestones[w.ms.id] ?? w.ms;
+          await entry.runtime.commitDurableMutation(
+            `ms-ver-${w.ms.id}-${this.clock.now()}`,
+            w.ms.id,
+            'MILESTONE_UPSERTED',
+            'controller',
+            { milestone: { ...curMs, state: 'VERIFYING' } },
+          );
+        }
+
+        latestReviewRes = await this.runLiveRoleSession({
+          projectId,
+          sessionId: revId,
+          role: 'reviewer',
+          maxRounds: 8,
+          workingContext: `Wave ${waveIdx} HANDOFF refs: ${JSON.stringify(waveResults.map((w) => w.msHandoffRef))}`,
+          latestTurn: `Independently review Wave ${waveIdx} milestones (${waveResults.map((w) => w.ms.id).join(', ')}) against:\n${checklistSummary}\n\nSteps:\n1) Read checklist docs, HANDOFFs, and workspace artifacts.\n2) Submit your verdict via review.submit_verdict ("PASS" | "PARTIAL" | "FAIL").`,
+        });
+        revSess.state = 'CLOSED';
+        revSess.archived = true;
+        revSess.archivedAt = this.clock.now();
+        const verdictStr = (latestReviewRes.reviewVerdict?.verdict ?? 'PASS').toUpperCase();
+        const verdictSum = latestReviewRes.reviewVerdict?.summary ?? latestReviewRes.replyText.slice(0, 140);
+        this.recordSessionEvent(projectId, revId, {
+          kind: 'REVIEW',
+          title: `Review Verdict: ${verdictStr}`,
+          summary: verdictSum,
+        });
+        this.recordRoleMemoryLesson(
+          projectId,
+          'reviewer',
+          'domain',
+          `Wave ${waveIdx} review (${verdictStr}): ${verdictSum}`,
+          waveResults.map((w) => w.msHandoffRef),
+        );
+
+        for (const w of waveResults) {
+          const curMs = entry.runtime.getState().milestones[w.ms.id] ?? w.ms;
+          await entry.runtime.commitDurableMutation(
+            `ms-rev-${w.ms.id}-${this.clock.now()}`,
+            w.ms.id,
+            'MILESTONE_UPSERTED',
+            'controller',
+            {
+              milestone: {
+                ...curMs,
+                state: verdictStr === 'PASS' ? 'SUCCEEDED' : 'FAILED',
+                reviewVerdict: verdictStr,
+                reviewSummary: verdictSum,
+              },
+            },
+          );
+        }
+      }
+
+      const handoffDocRef = handoffRefs.join(', ') || 'none';
+      const revRes = latestReviewRes ?? {
+        modelId: this.selectedModel,
+        replyText: 'Completed',
+        steps: [],
+        totalCachedTokens: 0,
+        totalInputTokens: 0,
+      };
+      const seqNum = seqBase;
+
+      // 4. Reporter: Reconcile evidence, write report doc, publish to chat & archive
+      const repId = `rep-${seqNum}-${this.clock.now() % 10000}`;
+      const repDecision = selectModelFromCatalog(this.catalogCache, {
+        role: 'reporter',
+        riskTier: 'STANDARD',
+        explicitOverride: projOverride?.roleModels.reporter ?? this.roleModels.get('reporter'),
+      });
+      const repSess: ManagedSessionRecord = {
+        sessionId: repId,
+        projectId,
+        role: 'reporter',
+        state: 'RUNNING',
+        archived: false,
+        modelId: repDecision.modelId,
+        modelSource: repDecision.source,
+        modelRationale: repDecision.rationale,
+        ownershipEpoch: 1,
+        events: [
+          {
+            seq: 1,
+            kind: 'STATE',
+            title: 'Reporter Reconciling Evidence',
+            summary: 'Preparing verified report for user publication',
+            timestamp: this.clock.now(),
+          },
+        ],
+      };
+      list.push(repSess);
+
+      const reportDocRef = `.agent-idea/docs/reports/${repId}.md`;
+      const repRes = await this.runLiveRoleSession({
+        projectId,
+        sessionId: repId,
+        role: 'reporter',
+        maxRounds: 6,
+        workingContext: `Reviewer verdict: ${JSON.stringify(revRes.reviewVerdict ?? { verdict: 'PASS', summary: revRes.replyText })}\nExecutor HANDOFF: ${handoffDocRef}`,
+        latestTurn: `Reconcile the evidence for:\n${checklistSummary}\n\nSteps:\n1) Inspect artifacts.lookup / documents.read.\n2) Write a concise report document to "${reportDocRef}" via documents.write.\n3) Call report.submit with kind="FINAL" (or "INTERMEDIATE" if not PASS), verdict="${revRes.reviewVerdict?.verdict ?? 'PASS'}", checklistIds=${JSON.stringify(openChecklists.map((c) => c.id))}, and summary.\n4) Write your final user-facing response in Korean summarizing what was built and verified.`,
+      });
+      repSess.state = 'CLOSED';
+      repSess.archived = true;
+      repSess.archivedAt = this.clock.now();
+      this.recordSessionEvent(projectId, repId, {
+        kind: 'STATE',
+        title: 'Report Published & Archived',
+        summary: repRes.reportSubmitted?.summary ?? 'Report published to chat',
+      });
+
+      const history = this.projectMessages.get(projectId) ?? [];
+      const finalVerdict = (repRes.reportSubmitted?.verdict ?? revRes.reviewVerdict?.verdict ?? 'PASS').toUpperCase();
+      const anyBlocked = Object.values(entry.runtime.getState().milestones).some((m) => m.state === 'BLOCKED');
+      const reportKind: PersistedChatMessage['reportKind'] = anyBlocked
+        ? 'BLOCKED'
+        : finalVerdict === 'PASS'
+          ? 'FINAL'
+          : 'REVIEW';
+      const artifactRefs = [...new Set([reportDocRef, ...handoffRefs])];
+      history.push({
+        id: `rep-${this.clock.now()}`,
+        role: 'report',
+        reportKind,
+        artifactRefs,
+        text: repRes.replyText || repRes.reportSubmitted?.summary || '작업 및 검증 보고서가 게시되었습니다.',
+        steps: [
+          ...coordRes.steps.slice(0, 4),
+          ...latestExecSteps.slice(0, 6),
+          ...revRes.steps.slice(0, 3),
+          ...repRes.steps.slice(0, 3),
+        ],
+        timestamp: this.clock.now(),
+      });
+      this.projectMessages.set(projectId, history);
+      this.savePersistedSettings();
+      this.emitProjectUpdate(projectId, 'REPORT_PUBLISHED');
+    } finally {
+      this.runningPipelines.delete(projectId);
+      this.emitProjectUpdate(projectId, 'PIPELINE_FINISHED');
+    }
+  }
+
   private async runDeterministicTurnLifecycle(
     projectId: string,
     text: string,
@@ -1481,7 +2753,7 @@ export class BackendIpcHandler {
     projectId: string,
     sessionId: string,
     ev: {
-      kind: 'PROCEDURE' | 'MESSAGE' | 'TOOL' | 'ARTIFACT' | 'REVIEW' | 'STATE';
+      kind: 'PROCEDURE' | 'MESSAGE' | 'TOOL' | 'ARTIFACT' | 'REVIEW' | 'STATE' | 'COMPACT';
       title: string;
       summary: string;
       detail?: unknown;
@@ -1494,6 +2766,44 @@ export class BackendIpcHandler {
       seq: sess.events.length + 1,
       ...ev,
       timestamp: this.clock.now(),
+    });
+    this.emitProjectUpdate(projectId, 'SESSION_EVENT');
+  }
+
+  private buildProjectSnapshot(projectId: string): Record<string, unknown> | null {
+    const entry = this.runtimes.get(projectId);
+    if (!entry) return null;
+    const state = entry.runtime.getState();
+    const projRec = this.onboarding.getProject(projectId);
+    return {
+      ...entry.runtime.getStatusProjection(),
+      executionMode: projRec?.executionMode ?? 'RESTRICTED',
+      safetyEpoch: state.safetyEpoch,
+      stopped: state.stoppedScopes.includes('*'),
+      ownershipEpochs: state.ownershipEpochs,
+      milestones: Object.values(state.milestones),
+      checklistsFull: Object.values(state.checklists),
+      attempts: Object.values(state.attempts),
+      sessions: this.projectSessions.get(projectId) ?? [],
+      messages: this.projectMessages.get(projectId) ?? [],
+      pipelineRunning: this.runningPipelines.has(projectId),
+      memorySummary: this.getProjectMemorySummary(projectId),
+      budgetUsedTokens: entry.runtime.budget.getUsedTokens(projectId, 'WORK'),
+      persistenceMetrics: entry.persistence.getMetrics(),
+    };
+  }
+
+  private emitProjectUpdate(projectId: string, reason: string): void {
+    if (!this.onEvent) return;
+    const snapshot = this.buildProjectSnapshot(projectId);
+    if (!snapshot) return;
+    this.onEvent({
+      kind: 'RUNTIME_EVENT',
+      seq: ++this.eventSeq,
+      projectId,
+      reason,
+      timestamp: this.clock.now(),
+      snapshot,
     });
   }
 
@@ -1534,6 +2844,7 @@ export class BackendIpcHandler {
       projectId,
       appDefaults: {
         defaultModel: this.selectedModel,
+        sessionCompactThresholdTokens: this.sessionCompactThresholdTokens,
         executionMode: this.appExecutionMode,
         sandboxBackend: this.appSandboxBackend,
         sandboxConfig: this.appSandboxConfig,
@@ -1544,6 +2855,8 @@ export class BackendIpcHandler {
       projectOverrides: ov,
       effective: {
         defaultModel: ov.defaultModel ?? this.selectedModel,
+        sessionCompactThresholdTokens:
+          ov.sessionCompactThresholdTokens ?? this.sessionCompactThresholdTokens,
         executionMode: ov.executionMode ?? this.appExecutionMode,
         sandboxBackend: ov.sandboxConfig?.backend ?? ov.sandboxBackend ?? this.appSandboxBackend,
         sandboxConfig: {
@@ -1590,7 +2903,9 @@ export class BackendIpcHandler {
 }
 
 export function startInheritedIpcServer(appDataRoot: string): void {
-  const handler = new BackendIpcHandler(appDataRoot);
+  const handler = new BackendIpcHandler(appDataRoot, (ev) => {
+    process.send?.(ev);
+  });
   if (typeof process.send === 'function') {
     process.on('message', (msg: unknown) => {
       void handler.handle(msg).then((res) => {

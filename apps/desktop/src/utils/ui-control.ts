@@ -10,7 +10,16 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
   if (!api?.onUiControl || !api.sendUiControlResult) return;
 
   api.onUiControl(async (req) => {
-    const reply = (result: unknown) => api.sendUiControlResult!(req.requestId, result);
+    const reply = (result: unknown) => {
+      try {
+        api.sendUiControlResult!(req.requestId, JSON.parse(JSON.stringify(result)));
+      } catch (err) {
+        api.sendUiControlResult!(req.requestId, {
+          ok: false,
+          error: err instanceof Error ? err.message : 'SERIALIZE_ERROR',
+        });
+      }
+    };
     const p = req.payload ?? {};
 
     try {
@@ -24,6 +33,9 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
               providerMode: store.providerMode,
               storageKind: store.storageKind,
               selectedModel: store.selectedModel,
+              lastPushSeq: store.lastPushSeq,
+              livePushConnected: store.livePushConnected,
+              lastPushReason: store.lastPushReason,
               catalogFromLiveApi: store.catalogFromLiveApi,
               catalogCount: store.modelCatalog.length,
               sampleModels: store.modelCatalog.slice(0, 10).map((m) => m.id),
@@ -117,8 +129,31 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
           return;
         }
         case 'OPEN_TAB': {
-          store.openMdiTab(p.kind as 'chat' | 'observer' | 'capabilities' | 'settings' | 'inspector', String(p.title ?? 'Tab'));
+          store.openMdiTab(p.kind as 'chat' | 'observer' | 'pipeline' | 'watch' | 'capabilities' | 'settings' | 'inspector', String(p.title ?? 'Tab'));
           reply({ ok: true });
+          return;
+        }
+        case 'SELECT_OBSERVER_SESSION': {
+          store.selectedObserverSessionId = String(p.sessionId ?? '');
+          reply({ ok: true, selectedObserverSessionId: store.selectedObserverSessionId });
+          return;
+        }
+        case 'REASSIGN_DEFAULT_MODELS': {
+          const sessions = await store.reassignSessionDefaultModels(Boolean(p.includeExplicitOverrides));
+          reply({
+            ok: Boolean(sessions),
+            sessions: (sessions ?? []).map((s) => ({
+              sessionId: s.sessionId,
+              role: s.role,
+              modelId: s.modelId,
+              modelSource: s.modelSource,
+            })),
+          });
+          return;
+        }
+        case 'COMPACT_SESSION': {
+          const result = await store.compactSession(String(p.sessionId ?? ''));
+          reply({ ok: Boolean(result), result });
           return;
         }
         case 'STOP': {

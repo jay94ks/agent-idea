@@ -18,11 +18,28 @@ export interface ChatItem {
   text: string;
   steps?: ChatStepSummary[];
   attachments?: ChatAttachment[];
+  artifactRefs?: string[];
   reportKind?: 'PROGRESS' | 'REVIEW' | 'BLOCKED' | 'FINAL';
   timestamp: number;
 }
 
-export type SessionEventKind = 'PROCEDURE' | 'MESSAGE' | 'TOOL' | 'ARTIFACT' | 'REVIEW' | 'STATE';
+export type SessionEventKind = 'PROCEDURE' | 'MESSAGE' | 'TOOL' | 'ARTIFACT' | 'REVIEW' | 'STATE' | 'COMPACT';
+
+export interface SessionCompactionSummary {
+  compactedAt: number;
+  fromContextEpoch: number;
+  toContextEpoch: number;
+  tokensBefore: number;
+  tokensAfter: number;
+  triggerReason: 'auto-threshold' | 'round-limit' | 'turn-boundary' | 'manual';
+  lastCompletedAction: string;
+  completedWork: string[];
+  pendingNextSteps: string[];
+  openRisksOrBlockers: string[];
+  lessonsCommitted: number;
+  recalledMemoryIds: string[];
+  recalledMemoryHighlights: string[];
+}
 
 export interface SessionTimelineEvent {
   seq: number;
@@ -40,9 +57,20 @@ export interface SessionTimelineEntry {
   archived: boolean;
   archivedAt?: number;
   modelId: string;
-  modelSource: 'coordinator-auto' | 'explicit-override';
+  modelSource: 'coordinator-auto' | 'coordinator-plan' | 'explicit-override';
   modelRationale: string;
+  sandboxProfile?: {
+    backend: string;
+    allowNetwork: boolean;
+    blastRadiusNote?: string;
+  };
   ownershipEpoch: number;
+  contextEpoch?: number;
+  compactionCount?: number;
+  lastInputTokens?: number;
+  contextWindowTokens?: number;
+  workingBudgetTokens?: number;
+  lastCompactionSummary?: SessionCompactionSummary;
   events: SessionTimelineEvent[];
 }
 
@@ -60,8 +88,27 @@ export interface MilestoneInspectItem {
   revision: number;
   state: string;
   dependencyIds: string[];
+  targetChecklistGenerations?: Record<string, number>;
   assignedSessionId?: string;
   workGroupId: string;
+  title?: string;
+  description?: string;
+  acceptanceCriteria?: string[];
+  handoffRef?: string;
+  reviewVerdict?: string;
+  reviewSummary?: string;
+  assignedModel?: string;
+  modelSelectionRationale?: string;
+  sandboxProfile?: {
+    backend?: string;
+    allowNetwork?: boolean;
+    blastRadiusNote?: string;
+  };
+}
+
+export interface ProjectDocumentEntry {
+  path: string;
+  category: 'checklist' | 'handoff' | 'report' | 'artifact';
 }
 
 export interface RuntimeInternalSnapshot {
@@ -79,7 +126,16 @@ export interface RuntimeInternalSnapshot {
   };
 }
 
-export type MdiTabKind = 'chat' | 'observer' | 'capabilities' | 'settings' | 'inspector';
+export type MdiTabKind = 'chat' | 'observer' | 'pipeline' | 'watch' | 'capabilities' | 'settings' | 'inspector';
+
+export interface RuntimePushEventPayload {
+  kind: 'RUNTIME_EVENT';
+  seq: number;
+  projectId: string;
+  reason: string;
+  timestamp: number;
+  snapshot: Record<string, unknown>;
+}
 
 export interface MdiTab {
   id: string;
@@ -176,6 +232,7 @@ export interface EmulatorCapabilitiesState {
 
 export interface ProjectSettingsOverride {
   defaultModel?: string;
+  sessionCompactThresholdTokens?: number;
   executionMode?: 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION';
   sandboxBackend?: string;
   sandboxConfig?: Partial<SandboxConfigState>;
@@ -212,5 +269,12 @@ export interface CatalogModelEntry {
   ownedBy: string;
   tierHint: 'fast' | 'balanced' | 'reasoning';
   modalities: Array<'text' | 'image' | 'file'>;
+  contextWindowTokens?: number;
+  maxOutputTokens?: number;
+  costTier?: 'low' | 'medium' | 'high';
+  latencyTier?: 'fast' | 'moderate' | 'slow';
+  recommendedFor?: string[];
+  strengths?: string[];
+  tradeoffs?: string[];
   source: 'openai-api' | 'deterministic-fallback';
 }

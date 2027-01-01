@@ -235,4 +235,57 @@ describe('M2.2 & M2.3 Adaptive Memory, Recall, Transitive Forgetting & Adaptatio
     ]);
     expect(cmp.summary.C_BOUNDED_RECALL.staleContextErrors).toBe(0);
   });
+
+  it('exports and imports MemoryStore snapshots preserving heads, commits, tombstones, and transitive invalidation', () => {
+    const roles = new Map<string, Role>([
+      ['exec-1', 'executor'],
+      ['rev-1', 'reviewer'],
+    ]);
+    const store = new MemoryStore('proj-1', roles);
+
+    const parent = makeEntry('m-parent', 'procedural', 'Run backup before migration', 'proj-1');
+    parent.scope.agentId = 'exec-1';
+    const child = makeEntry('m-child', 'domain', 'Derived rule from backup migration', 'proj-1', ['m-parent']);
+    child.scope.agentId = 'rev-1';
+
+    expect(
+      store.applyPatch({
+        id: 'p-snap-1',
+        agentId: 'exec-1',
+        baseHead: 'HEAD_INIT',
+        contextEpoch: 1,
+        generationVector: {},
+        observedThrough: 'ev-1',
+        operations: [{ op: 'ADD', targetIds: ['m-parent'], entry: parent, sourceRefs: ['ev-1'] }],
+      }).committed,
+    ).toBe(true);
+
+    expect(
+      store.applyPatch({
+        id: 'p-snap-2',
+        agentId: 'rev-1',
+        baseHead: 'HEAD_INIT',
+        contextEpoch: 1,
+        generationVector: {},
+        observedThrough: 'ev-2',
+        operations: [{ op: 'ADD', targetIds: ['m-child'], entry: child, sourceRefs: ['m-parent'] }],
+      }).committed,
+    ).toBe(true);
+
+    const snap = store.exportSnapshot();
+    const restored = new MemoryStore('proj-1', roles);
+    restored.importSnapshot(snap);
+
+    expect(restored.getHead('exec-1')).toBe(store.getHead('exec-1'));
+    expect(restored.getHead('rev-1')).toBe(store.getHead('rev-1'));
+    expect(restored.listEntries('reviewer').map((e) => e.id)).toEqual(['m-parent', 'm-child']);
+    expect(restored.log('exec-1').length).toBe(1);
+
+    // Transitive invalidation must survive snapshot round-trip
+    const invalidated = restored.invalidateTransitively(['m-parent']);
+    expect(invalidated.sort()).toEqual(['m-child', 'm-parent']);
+    expect(restored.isTombstoned('m-child')).toBe(true);
+    expect(restored.listEntries()).toEqual([]);
+    expect(restored.getValidityEpoch()).toBe(snap.memoryValidityEpoch + 1);
+  });
 });

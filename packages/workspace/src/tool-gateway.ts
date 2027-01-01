@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import type { Role } from '@agent-idea/contracts';
 import { assertPathWithinRoot } from './artifact-store.js';
 import { type InfoPolicy, canDiscloseTo } from './information-flow.js';
@@ -57,6 +57,39 @@ export class ToolGateway {
       throw new Error(`WRITE_DENIED_FOR_ROLE:${ctx.role}`);
     }
     const safePath = assertPathWithinRoot(ctx.workspaceRoot, relPath);
+    mkdirSync(dirname(safePath), { recursive: true });
+    writeFileSync(safePath, content, 'utf8');
+    return safePath;
+  }
+
+  /**
+   * Role-scoped runtime document write restricted strictly inside `.agent-idea/docs/`.
+   * Preserves INV-07: non-executor roles cannot modify project source files.
+   */
+  writeRuntimeDocument(ctx: ToolGatewayContext, relDocPath: string, content: string): string {
+    if (!ctx.fenceValid) {
+      throw new Error(`FENCE_DENIED:${ctx.fenceReason ?? 'INVALID'}`);
+    }
+    if (!ctx.writable) {
+      throw new Error(`WRITE_DENIED_FOR_ROLE:${ctx.role}`);
+    }
+    const normalized = relDocPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!normalized.startsWith('.agent-idea/docs/') || normalized.includes('..')) {
+      throw new Error(`RUNTIME_DOC_PATH_INVALID:${normalized}`);
+    }
+    const allowedPrefixes: Record<Role, string[]> = {
+      conversation: ['.agent-idea/docs/checklists/'],
+      coordinator: ['.agent-idea/docs/checklists/', '.agent-idea/docs/plans/'],
+      executor: ['.agent-idea/docs/handoffs/', '.agent-idea/docs/notes/'],
+      reviewer: ['.agent-idea/docs/reviews/'],
+      reporter: ['.agent-idea/docs/reports/'],
+    };
+    const prefixes = allowedPrefixes[ctx.role] ?? [];
+    if (!prefixes.some((p) => normalized.startsWith(p))) {
+      throw new Error(`RUNTIME_DOC_DENIED_FOR_ROLE:${ctx.role}:${normalized}`);
+    }
+    const safePath = assertPathWithinRoot(ctx.workspaceRoot, normalized);
+    mkdirSync(dirname(safePath), { recursive: true });
     writeFileSync(safePath, content, 'utf8');
     return safePath;
   }

@@ -9,6 +9,23 @@ const observerKindFilter = ref<'ALL' | SessionEventKind>('ALL');
 const observerArchiveFilter = ref<'ALL' | 'ACTIVE' | 'ARCHIVED'>('ALL');
 const observerSearch = ref('');
 const expandedEventSeqs = ref<Record<number, boolean>>({});
+const compacting = ref(false);
+const showCompactionCard = ref(true);
+
+function contextUsagePct(s: { lastInputTokens?: number; workingBudgetTokens?: number }): number {
+  const budget = s.workingBudgetTokens || 64_000;
+  const used = s.lastInputTokens || 0;
+  return Math.min(100, Math.round((used / budget) * 100));
+}
+
+async function runCompact(sessionId: string) {
+  compacting.value = true;
+  try {
+    await store.compactSession(sessionId);
+  } finally {
+    compacting.value = false;
+  }
+}
 
 function getFilteredSessions() {
   const proj = store.currentProject;
@@ -55,6 +72,9 @@ function getObserverEvents() {
           <option value="ACTIVE">Active Only</option>
           <option value="ARCHIVED">Archived Only</option>
         </select>
+        <button type="button" class="btn-secondary btn-xs" @click="store.reassignSessionDefaultModels(false)">
+          Reassign Default Models
+        </button>
       </div>
       <div class="session-cards">
         <div
@@ -95,6 +115,13 @@ function getObserverEvents() {
               {{ getSessionById()!.sessionId }}
               <span class="pill pill-info">{{ getSessionById()!.role }}</span>
               <span class="pill pill-muted">{{ getSessionById()!.modelSource }}</span>
+              <span
+                v-if="getSessionById()!.sandboxProfile"
+                class="pill pill-muted"
+                :title="getSessionById()!.sandboxProfile!.blastRadiusNote || 'Blast-radius containment sandbox'"
+              >
+                sandbox: {{ getSessionById()!.sandboxProfile!.backend }} · net:{{ getSessionById()!.sandboxProfile!.allowNetwork ? 'on' : 'off' }}
+              </span>
             </h3>
             <div class="muted-text" style="margin-top: 4px;">
               {{ getSessionById()!.modelRationale }}
@@ -107,12 +134,73 @@ function getObserverEvents() {
               class="select-light"
             >
               <option v-for="m in store.modelCatalog" :key="m.id" :value="m.id">
-                {{ m.id }} ({{ m.tierHint }})
+                {{ m.id }} ({{ m.tierHint }}{{ m.contextWindowTokens ? ` · ${Math.round(m.contextWindowTokens / 1000)}k` : '' }})
               </option>
             </select>
+            <button
+              class="btn-secondary btn-xs"
+              :disabled="compacting || getSessionById()!.archived"
+              @click="runCompact(getSessionById()!.sessionId)"
+            >
+              {{ compacting ? 'Compacting...' : 'Compact & Reflect' }}
+            </button>
             <button class="btn-secondary btn-xs" @click="store.discussInMainChat(getSessionById()!.sessionId)">
               Discuss in main chat
             </button>
+          </div>
+        </div>
+
+        <div class="ctx-status-bar">
+          <div class="ctx-status-meta">
+            <span><strong>Epoch #{{ getSessionById()!.contextEpoch ?? 1 }}</strong></span>
+            <span>Compactions: <strong>{{ getSessionById()!.compactionCount ?? 0 }}</strong></span>
+            <span>
+              Context: <code>{{ (getSessionById()!.lastInputTokens ?? 0).toLocaleString() }}</code>
+              / <code>{{ (getSessionById()!.workingBudgetTokens ?? store.appSessionCompactThresholdTokens).toLocaleString() }}</code> tok
+              <template v-if="getSessionById()!.contextWindowTokens">
+                (Model: {{ Math.round((getSessionById()!.contextWindowTokens ?? 0) / 1000) }}k)
+              </template>
+            </span>
+          </div>
+          <div class="ctx-bar-track">
+            <div class="ctx-bar-fill" :style="{ width: `${contextUsagePct(getSessionById()!)}%` }"></div>
+          </div>
+        </div>
+
+        <div v-if="getSessionById()!.lastCompactionSummary" class="compact-handoff-card">
+          <div class="compact-handoff-head" @click="showCompactionCard = !showCompactionCard">
+            <strong>
+              Latest Compaction &amp; Memory Reflection
+              (Epoch #{{ getSessionById()!.lastCompactionSummary!.fromContextEpoch }} → #{{ getSessionById()!.lastCompactionSummary!.toContextEpoch }})
+            </strong>
+            <span class="muted-text">
+              {{ getSessionById()!.lastCompactionSummary!.tokensBefore }} → {{ getSessionById()!.lastCompactionSummary!.tokensAfter }} tok
+              · {{ getSessionById()!.lastCompactionSummary!.lessonsCommitted }} lesson(s)
+              {{ showCompactionCard ? '▾' : '▸' }}
+            </span>
+          </div>
+          <div v-if="showCompactionCard" class="compact-handoff-body">
+            <div><strong>Last Completed Action:</strong> {{ getSessionById()!.lastCompactionSummary!.lastCompletedAction }}</div>
+            <div v-if="getSessionById()!.lastCompactionSummary!.completedWork.length > 0">
+              <strong>Completed Work:</strong>
+              <ul>
+                <li v-for="(w, i) in getSessionById()!.lastCompactionSummary!.completedWork" :key="i">{{ w }}</li>
+              </ul>
+            </div>
+            <div v-if="getSessionById()!.lastCompactionSummary!.pendingNextSteps.length > 0">
+              <strong>Pending Next Steps:</strong>
+              <ul>
+                <li v-for="(n, i) in getSessionById()!.lastCompactionSummary!.pendingNextSteps" :key="i">{{ n }}</li>
+              </ul>
+            </div>
+            <div v-if="getSessionById()!.lastCompactionSummary!.recalledMemoryHighlights.length > 0">
+              <strong>Recalled Memories:</strong>
+              <ul>
+                <li v-for="(m, i) in getSessionById()!.lastCompactionSummary!.recalledMemoryHighlights" :key="i">
+                  <code>{{ getSessionById()!.lastCompactionSummary!.recalledMemoryIds[i] ?? 'mem' }}</code> {{ m }}
+                </li>
+              </ul>
+            </div>
           </div>
         </div>
 
@@ -124,6 +212,7 @@ function getObserverEvents() {
             <option value="TOOL">Tools</option>
             <option value="ARTIFACT">Artifacts</option>
             <option value="REVIEW">Reviews</option>
+            <option value="COMPACT">Compactions</option>
             <option value="STATE">State</option>
           </select>
           <input v-model="observerSearch" type="text" placeholder="Filter session steps..." class="input-light" style="flex: 1;" />
@@ -160,6 +249,14 @@ function getObserverEvents() {
 .observer-detail-pane { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-y: auto; }
 .observer-detail-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; background: var(--surface); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); }
 .observer-controls { display: flex; gap: 8px; align-items: center; }
+.ctx-status-bar { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.ctx-status-meta { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.ctx-bar-track { height: 6px; background: var(--surface-alt); border-radius: 4px; overflow: hidden; }
+.ctx-bar-fill { height: 100%; background: var(--accent, #4f46e5); transition: width 0.2s ease; }
+.compact-handoff-card { background: var(--surface); border: 1px solid var(--accent, #4f46e5); border-radius: 8px; padding: 9px 12px; font-size: 12px; }
+.compact-handoff-head { display: flex; justify-content: space-between; align-items: center; cursor: pointer; gap: 8px; }
+.compact-handoff-body { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.compact-handoff-body ul { margin: 2px 0 0 18px; padding: 0; }
 .observer-filter-bar { display: flex; gap: 8px; }
 .timeline-feed { display: flex; flex-direction: column; gap: 8px; }
 .timeline-item { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }

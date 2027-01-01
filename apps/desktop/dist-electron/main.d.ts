@@ -7,7 +7,9 @@ export declare class BackendSupervisor {
     private readonly dataDir;
     private child;
     private pending;
+    private eventListeners;
     constructor(backendEntryPath: string, dataDir: string);
+    onEvent(listener: (ev: unknown) => void): () => void;
     start(): void;
     request(payload: {
         id: string;

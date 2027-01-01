@@ -14,9 +14,14 @@ export class BackendSupervisor {
     dataDir;
     child = null;
     pending = new Map();
+    eventListeners = new Set();
     constructor(backendEntryPath, dataDir) {
         this.backendEntryPath = backendEntryPath;
         this.dataDir = dataDir;
+    }
+    onEvent(listener) {
+        this.eventListeners.add(listener);
+        return () => this.eventListeners.delete(listener);
     }
     start() {
         if (this.child)
@@ -33,6 +38,12 @@ export class BackendSupervisor {
             },
         });
         this.child.on('message', (msg) => {
+            if (msg?.kind === 'RUNTIME_EVENT') {
+                for (const listener of this.eventListeners) {
+                    listener(msg);
+                }
+                return;
+            }
             if (msg?.id && this.pending.has(msg.id)) {
                 const p = this.pending.get(msg.id);
                 this.pending.delete(msg.id);
@@ -183,6 +194,14 @@ export async function bootstrapElectronMain() {
         return supervisor.request(req);
     });
     await win.loadFile(join(here, '../dist/index.html'));
+    const unsubEvents = supervisor.onEvent((ev) => {
+        if (!win.isDestroyed()) {
+            win.webContents.send('runtime:event', ev);
+        }
+    });
+    win.on('closed', () => {
+        unsubEvents();
+    });
     // Opt-in loopback-only UI verification control server (disabled by default)
     if (process.env.AGENT_IDEA_UI_CONTROL === '1') {
         const port = Number(process.env.AGENT_IDEA_UI_CONTROL_PORT ?? 47890);

@@ -440,4 +440,42 @@ describe('M1C Workspace, Git Integration & Security (INV-04, INV-11)', () => {
       ),
     ).toThrow('EMULATOR_DENIED_IN_RESTRICTED_MODE');
   });
+
+  it('ToolGateway creates nested directories for executor writes and enforces role-scoped runtime documents', () => {
+    const wsRoot = makeTempDir('agent-idea-gw-docs-');
+    const gw = new ToolGateway();
+
+    const execCtx = {
+      projectId: 'p1',
+      role: 'executor' as const,
+      executionMode: 'RESTRICTED' as const,
+      workspaceRoot: wsRoot,
+      writable: true,
+      fenceValid: true,
+    };
+    const coordCtx = { ...execCtx, role: 'coordinator' as const };
+    const repCtx = { ...execCtx, role: 'reporter' as const };
+
+    // Executor can write nested source files
+    gw.writeWorkspaceFile(execCtx, 'src/engine/board.js', 'export const ok = true;');
+    expect(gw.readWorkspaceFile(coordCtx, 'src/engine/board.js')).toBe('export const ok = true;');
+
+    // Coordinator & reporter still cannot write project source files (INV-07)
+    expect(() => gw.writeWorkspaceFile(coordCtx, 'src/evil.js', 'x')).toThrow('WRITE_DENIED_FOR_ROLE:coordinator');
+    expect(() => gw.writeWorkspaceFile(repCtx, 'src/evil.js', 'x')).toThrow('WRITE_DENIED_FOR_ROLE:reporter');
+
+    // Role-scoped runtime docs work inside .agent-idea/docs/<allowed>/
+    gw.writeRuntimeDocument(coordCtx, '.agent-idea/docs/checklists/chk-1.md', '# Checklist 1');
+    gw.writeRuntimeDocument(repCtx, '.agent-idea/docs/reports/rep-1.md', '# Report 1');
+    expect(gw.readWorkspaceFile(coordCtx, '.agent-idea/docs/checklists/chk-1.md')).toBe('# Checklist 1');
+    expect(gw.readWorkspaceFile(coordCtx, '.agent-idea/docs/reports/rep-1.md')).toBe('# Report 1');
+
+    // Cross-role doc write & traversal rejected
+    expect(() =>
+      gw.writeRuntimeDocument(coordCtx, '.agent-idea/docs/reports/forged.md', 'x'),
+    ).toThrow('RUNTIME_DOC_DENIED_FOR_ROLE:coordinator');
+    expect(() =>
+      gw.writeRuntimeDocument(coordCtx, '.agent-idea/docs/checklists/../../../evil.js', 'x'),
+    ).toThrow('RUNTIME_DOC_PATH_INVALID');
+  });
 });

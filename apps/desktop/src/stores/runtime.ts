@@ -35,6 +35,7 @@ function getBridgeApi():
       sendCommand: BridgeCommand;
       selectFolder?: () => Promise<string | null>;
       selectFile?: () => Promise<string | null>;
+      onRuntimeEvent?: (handler: (ev: unknown) => void) => void;
     }
   | undefined {
   return (
@@ -43,6 +44,7 @@ function getBridgeApi():
         sendCommand: BridgeCommand;
         selectFolder?: () => Promise<string | null>;
         selectFile?: () => Promise<string | null>;
+        onRuntimeEvent?: (handler: (ev: unknown) => void) => void;
       };
     }
   ).agentIdeaBridge;
@@ -80,6 +82,8 @@ function createProjectState(
         groupId: 'grp-main',
         tabs: [
           { id: 'tab-chat', kind: 'chat', title: 'Chat', closable: false },
+          { id: 'tab-watch', kind: 'watch', title: '능동 관찰', closable: true },
+          { id: 'tab-pipeline', kind: 'pipeline', title: 'Pipeline', closable: true },
           { id: 'tab-observer', kind: 'observer', title: 'Session Observer', closable: true },
         ],
         activeTabId: 'tab-chat',
@@ -96,7 +100,8 @@ export const useRuntimeStore = defineStore('runtime', {
     providerMode: 'ScriptedTestProvider (Deterministic)' as string,
     apiKeyConfigured: false,
     storageKind: 'ephemeral' as 'safeStorage' | 'ephemeral',
-    selectedModel: 'gpt-4.1-mini',
+    selectedModel: 'gpt-6.2-sol',
+    appSessionCompactThresholdTokens: 64_000,
     appExecutionMode: 'RESTRICTED' as 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION',
     appSandboxBackend: 'auto' as string,
     appSandboxConfig: {
@@ -127,36 +132,87 @@ export const useRuntimeStore = defineStore('runtime', {
       images: [],
     } as EmulatorConfigState,
     emulatorCapabilities: null as EmulatorCapabilitiesState | null,
+    projectDocuments: [] as Array<{ path: string; category: 'checklist' | 'handoff' | 'report' | 'artifact' }>,
+    selectedDocPath: '' as string,
+    selectedDocContent: '' as string,
+    pipelineRunning: false,
+    lastPushSeq: 0,
+    lastLiveUpdateAt: 0,
+    livePushConnected: false,
+    lastPushReason: '',
+    _pushListenerAttached: false,
+    _lastDocRefreshAt: 0,
+    memorySummary: {
+      validityEpoch: 1,
+      heads: {} as Record<string, string>,
+      entries: [] as Array<{ id: string; kind: string; content: string; validity: string; sourceRefs: string[] }>,
+      recentSignals: [] as Array<{ id: string; type: string; content: string; sourceRefs: string[] }>,
+    },
     modelCatalog: [
       {
-        id: 'gpt-4.1-mini',
-        ownedBy: 'openai',
-        tierHint: 'fast',
-        modalities: ['text', 'image', 'file'],
-        source: 'deterministic-fallback',
-      },
-      {
-        id: 'gpt-4.1',
-        ownedBy: 'openai',
-        tierHint: 'balanced',
-        modalities: ['text', 'image', 'file'],
-        source: 'deterministic-fallback',
-      },
-      {
-        id: 'o4-mini',
+        id: 'gpt-6.3-astra',
         ownedBy: 'openai',
         tierHint: 'reasoning',
         modalities: ['text', 'image', 'file'],
+        contextWindowTokens: 1_050_000,
+        maxOutputTokens: 128_000,
+        costTier: 'high',
+        latencyTier: 'slow',
+        recommendedFor: ['coordinator', 'reviewer'],
+        strengths: ['Top-tier multi-step reasoning, DAG decomposition, and architecture planning', 'Highest code review accuracy and subtle defect detection'],
+        tradeoffs: ['Highest token cost per turn', 'Slower latency than Sol or Luna'],
+        source: 'deterministic-fallback',
+      },
+      {
+        id: 'gpt-6.2-sol',
+        ownedBy: 'openai',
+        tierHint: 'balanced',
+        modalities: ['text', 'image', 'file'],
+        contextWindowTokens: 1_050_000,
+        maxOutputTokens: 128_000,
+        costTier: 'medium',
+        latencyTier: 'moderate',
+        recommendedFor: ['executor', 'coordinator'],
+        strengths: ['Strong coding, refactoring, and multi-round tool execution balance', '1.05M context window with reliable structured outputs'],
+        tradeoffs: ['Slightly less deep on adversarial edge-case reasoning than Astra'],
+        source: 'deterministic-fallback',
+      },
+      {
+        id: 'gpt-6.1-terra',
+        ownedBy: 'openai',
+        tierHint: 'balanced',
+        modalities: ['text', 'image', 'file'],
+        contextWindowTokens: 1_050_000,
+        maxOutputTokens: 128_000,
+        costTier: 'medium',
+        latencyTier: 'fast',
+        recommendedFor: ['executor', 'conversation'],
+        strengths: ['Optimized for visual/UI reasoning, multimodal layout inspection, and fast drafting'],
+        tradeoffs: ['Less specialized for heavy backend/systems architecture than Astra/Sol'],
+        source: 'deterministic-fallback',
+      },
+      {
+        id: 'gpt-6-luna',
+        ownedBy: 'openai',
+        tierHint: 'fast',
+        modalities: ['text', 'image', 'file'],
+        contextWindowTokens: 1_050_000,
+        maxOutputTokens: 128_000,
+        costTier: 'low',
+        latencyTier: 'fast',
+        recommendedFor: ['conversation', 'reporter'],
+        strengths: ['Lowest cost and fastest response latency in the GPT-6 family', 'Ideal for intake, routing, compaction summaries, and report synthesis'],
+        tradeoffs: ['Lower complex multi-file coding and deep review accuracy than Sol/Astra'],
         source: 'deterministic-fallback',
       },
     ] as CatalogModelEntry[],
     catalogFromLiveApi: false,
     roleModels: {
-      conversation: '',
-      coordinator: '',
-      executor: '',
-      reviewer: '',
-      reporter: '',
+      conversation: 'gpt-6-luna',
+      coordinator: 'gpt-6.3-astra',
+      executor: 'gpt-6.2-sol',
+      reviewer: 'gpt-6.3-astra',
+      reporter: 'gpt-6-luna',
     } as Record<string, string>,
     appEnabledFeatures: {} as Record<string, boolean>,
     appEnabledSkills: {} as Record<string, boolean>,
@@ -227,13 +283,21 @@ export const useRuntimeStore = defineStore('runtime', {
     },
 
     async hydrateFromBackend() {
-      const send = getBridgeApi()?.sendCommand;
+      const bridge = getBridgeApi();
+      const send = bridge?.sendCommand;
       if (!send) return;
+
+      if (!this._pushListenerAttached && bridge?.onRuntimeEvent) {
+        bridge.onRuntimeEvent((ev) => this.handleRuntimePushEvent(ev));
+        this._pushListenerAttached = true;
+        this.livePushConnected = true;
+      }
 
       const appRes = await send({ id: `app-${Date.now()}`, type: 'GET_APP_SETTINGS' });
       if (appRes.ok && appRes.data) {
         const a = appRes.data as {
           defaultModel?: string;
+          sessionCompactThresholdTokens?: number;
           executionMode?: 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION';
           sandboxBackend?: string;
           sandboxConfig?: Partial<SandboxConfigState>;
@@ -241,6 +305,8 @@ export const useRuntimeStore = defineStore('runtime', {
           emulatorConfig?: EmulatorConfigState;
           emulatorCapabilities?: EmulatorCapabilitiesState;
           darkMode?: boolean;
+          inspectorOpen?: boolean;
+          activeProjectId?: string | null;
           roleModels?: Record<string, string>;
           enabledFeatures?: Record<string, boolean>;
           enabledSkills?: Record<string, boolean>;
@@ -248,6 +314,9 @@ export const useRuntimeStore = defineStore('runtime', {
           skills?: SkillCatalogEntry[];
         };
         if (a.defaultModel) this.selectedModel = a.defaultModel;
+        if (typeof a.sessionCompactThresholdTokens === 'number') {
+          this.appSessionCompactThresholdTokens = a.sessionCompactThresholdTokens;
+        }
         if (a.executionMode) this.appExecutionMode = a.executionMode;
         if (a.sandboxBackend) this.appSandboxBackend = a.sandboxBackend;
         if (a.sandboxConfig) this.appSandboxConfig = { ...this.appSandboxConfig, ...a.sandboxConfig };
@@ -260,6 +329,8 @@ export const useRuntimeStore = defineStore('runtime', {
         }
         if (a.emulatorCapabilities) this.emulatorCapabilities = a.emulatorCapabilities;
         if (typeof a.darkMode === 'boolean') this.darkMode = a.darkMode;
+        if (typeof a.inspectorOpen === 'boolean') this.inspectorOpen = a.inspectorOpen;
+        if (a.activeProjectId) this.activeProjectId = a.activeProjectId;
         if (a.enabledFeatures) this.appEnabledFeatures = { ...a.enabledFeatures };
         if (a.enabledSkills) this.appEnabledSkills = { ...a.enabledSkills };
         if (a.builtinFeatures) this.builtinFeatures = a.builtinFeatures;
@@ -377,6 +448,7 @@ export const useRuntimeStore = defineStore('runtime', {
       this.projects[projectId] = proj;
       this.activeProjectId = projectId;
       this.selectedObserverSessionId = initialSessions[0]?.sessionId ?? null;
+      void this.refreshProjectDocuments(projectId);
     },
 
     async selectProject(projectId: string) {
@@ -393,6 +465,8 @@ export const useRuntimeStore = defineStore('runtime', {
         if (reopenRes.ok && reopenRes.data) {
           const d = reopenRes.data as {
             sessions?: SessionTimelineEntry[];
+            messages?: ChatItem[];
+            uiLayout?: { mdiGroups?: MdiTabGroup[]; activeGroupId?: string; composerDraft?: string };
             effectiveSettings?: {
               projectOverrides?: ProjectSettingsOverride;
               effective?: { executionMode?: 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION' };
@@ -400,9 +474,21 @@ export const useRuntimeStore = defineStore('runtime', {
           };
           const proj = this.projects[projectId]!;
           if (d.sessions) proj.sessions = d.sessions;
+          if (d.messages && d.messages.length > 0) proj.messages = d.messages;
+          if (d.uiLayout?.mdiGroups && d.uiLayout.mdiGroups.length > 0) {
+            proj.mdiGroups = d.uiLayout.mdiGroups;
+          }
+          if (d.uiLayout?.activeGroupId) {
+            proj.activeGroupId = d.uiLayout.activeGroupId;
+          }
+          if (typeof d.uiLayout?.composerDraft === 'string') {
+            proj.composerDraft = d.uiLayout.composerDraft;
+          }
           if (d.effectiveSettings?.projectOverrides) {
             proj.settingsOverride = {
               defaultModel: d.effectiveSettings.projectOverrides.defaultModel,
+              sessionCompactThresholdTokens:
+                d.effectiveSettings.projectOverrides.sessionCompactThresholdTokens,
               executionMode: d.effectiveSettings.projectOverrides.executionMode,
               sandboxBackend: d.effectiveSettings.projectOverrides.sandboxBackend,
               sandboxConfig: d.effectiveSettings.projectOverrides.sandboxConfig
@@ -420,7 +506,80 @@ export const useRuntimeStore = defineStore('runtime', {
         }
       }
       await this.refreshProjectInspector(projectId);
+      await this.refreshProjectDocuments(projectId);
       await this.refreshSkills();
+    },
+
+    applyProjectSnapshot(projectId: string, d: Record<string, unknown>) {
+      const proj = this.projects[projectId];
+      if (!proj) return;
+      const snap = d as {
+        asOfSeq?: number;
+        pendingMutationsCount?: number;
+        safetyEpoch?: number;
+        stopped?: boolean;
+        executionMode?: 'RESTRICTED' | 'TRUSTED_HOST_EXECUTION';
+        ownershipEpochs?: Record<string, number>;
+        budgetUsedTokens?: number;
+        persistenceMetrics?: RuntimeInternalSnapshot['persistenceMetrics'];
+        checklistsFull?: ChecklistInspectItem[];
+        activeChecklists?: ChecklistInspectItem[];
+        milestones?: MilestoneInspectItem[];
+        sessions?: SessionTimelineEntry[];
+        messages?: ChatItem[];
+        pipelineRunning?: boolean;
+        memorySummary?: {
+          validityEpoch: number;
+          heads: Record<string, string>;
+          entries: Array<{ id: string; kind: string; content: string; validity: string; sourceRefs: string[] }>;
+          recentSignals: Array<{ id: string; type: string; content: string; sourceRefs: string[] }>;
+        };
+      };
+      proj.checklists = snap.checklistsFull ?? snap.activeChecklists ?? proj.checklists;
+      if (snap.milestones) proj.milestones = snap.milestones;
+      if (snap.sessions) proj.sessions = snap.sessions;
+      if (Array.isArray(snap.messages) && snap.messages.length >= proj.messages.length) {
+        proj.messages = snap.messages;
+      }
+      if (snap.executionMode) proj.executionMode = snap.executionMode;
+      if (typeof snap.stopped === 'boolean') proj.stopped = snap.stopped;
+      if (typeof snap.safetyEpoch === 'number') proj.safetyEpoch = snap.safetyEpoch;
+      if (projectId === this.activeProjectId) {
+        this.pipelineRunning = Boolean(snap.pipelineRunning);
+        if (snap.memorySummary) {
+          this.memorySummary = snap.memorySummary;
+        }
+      }
+      proj.internalSnapshot = {
+        asOfSeq: snap.asOfSeq ?? 0,
+        pendingMutationsCount: snap.pendingMutationsCount ?? 0,
+        safetyEpoch: snap.safetyEpoch ?? proj.safetyEpoch,
+        ownershipEpochs: snap.ownershipEpochs ?? {},
+        budgetUsedTokens: snap.budgetUsedTokens ?? 0,
+        persistenceMetrics: snap.persistenceMetrics,
+      };
+      this.lastLiveUpdateAt = Date.now();
+    },
+
+    handleRuntimePushEvent(raw: unknown) {
+      const ev = raw as {
+        kind?: string;
+        seq?: number;
+        projectId?: string;
+        reason?: string;
+        snapshot?: Record<string, unknown>;
+      } | null;
+      if (!ev || ev.kind !== 'RUNTIME_EVENT' || typeof ev.seq !== 'number' || !ev.projectId || !ev.snapshot) {
+        return;
+      }
+      if (ev.seq <= this.lastPushSeq) return;
+      this.lastPushSeq = ev.seq;
+      this.lastPushReason = String(ev.reason ?? '');
+      this.applyProjectSnapshot(ev.projectId, ev.snapshot);
+      if (ev.projectId === this.activeProjectId && Date.now() - this._lastDocRefreshAt > 2000) {
+        this._lastDocRefreshAt = Date.now();
+        void this.refreshProjectDocuments(ev.projectId);
+      }
     },
 
     async refreshProjectInspector(projectId = this.activeProjectId) {
@@ -433,30 +592,10 @@ export const useRuntimeStore = defineStore('runtime', {
         projectId,
       });
       if (snapRes.ok && snapRes.data) {
-        const d = snapRes.data as {
-          asOfSeq?: number;
-          pendingMutationsCount?: number;
-          safetyEpoch?: number;
-          ownershipEpochs?: Record<string, number>;
-          budgetUsedTokens?: number;
-          persistenceMetrics?: RuntimeInternalSnapshot['persistenceMetrics'];
-          checklistsFull?: ChecklistInspectItem[];
-          activeChecklists?: ChecklistInspectItem[];
-          milestones?: MilestoneInspectItem[];
-          sessions?: SessionTimelineEntry[];
-        };
-        const proj = this.projects[projectId]!;
-        proj.checklists = d.checklistsFull ?? d.activeChecklists ?? proj.checklists;
-        if (d.milestones) proj.milestones = d.milestones;
-        if (d.sessions) proj.sessions = d.sessions;
-        proj.internalSnapshot = {
-          asOfSeq: d.asOfSeq ?? 0,
-          pendingMutationsCount: d.pendingMutationsCount ?? 0,
-          safetyEpoch: d.safetyEpoch ?? proj.safetyEpoch,
-          ownershipEpochs: d.ownershipEpochs ?? {},
-          budgetUsedTokens: d.budgetUsedTokens ?? 0,
-          persistenceMetrics: d.persistenceMetrics,
-        };
+        this.applyProjectSnapshot(projectId, snapRes.data as Record<string, unknown>);
+        if ((snapRes.data as { pipelineRunning?: boolean }).pipelineRunning) {
+          this.schedulePipelinePoll(projectId);
+        }
       }
     },
 
@@ -525,6 +664,9 @@ export const useRuntimeStore = defineStore('runtime', {
             });
           }
           await this.refreshProjectInspector(proj.projectId);
+          if ((res.data as { pipelineRunning?: boolean }).pipelineRunning) {
+            this.schedulePipelinePoll(proj.projectId);
+          }
         } else if (res.error) {
           proj.messages.push({
             id: `err-${Date.now()}`,
@@ -551,6 +693,9 @@ export const useRuntimeStore = defineStore('runtime', {
         if (res.ok) {
           proj.stopped = false;
           await this.refreshProjectInspector(proj.projectId);
+          if ((res.data as { pipelineRunning?: boolean }).pipelineRunning) {
+            this.schedulePipelinePoll(proj.projectId);
+          }
         }
       } else {
         proj.stopped = false;
@@ -562,6 +707,76 @@ export const useRuntimeStore = defineStore('runtime', {
       if (!proj) return;
       proj.composerDraft = `[Ref: ${refLabel}] ${proj.composerDraft}`;
       this.openMdiTab('chat', 'Chat');
+    },
+
+    schedulePipelinePoll(projectId: string) {
+      const key = `__poll_${projectId}`;
+      const win = window as unknown as Record<string, ReturnType<typeof setTimeout> | undefined>;
+      if (win[key]) return;
+      win[key] = setTimeout(() => {
+        win[key] = undefined;
+        if (this.activeProjectId === projectId || this.projects[projectId]) {
+          void this.refreshProjectInspector(projectId);
+        }
+      }, 2500);
+    },
+
+    async refreshProjectDocuments(projectId = this.activeProjectId) {
+      if (!projectId) return;
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return;
+      const res = await send({ id: `docs-${Date.now()}`, type: 'PROJECT_DOCUMENTS_LIST', projectId });
+      if (res.ok && res.data) {
+        const d = res.data as { files?: Array<{ path: string; category: 'checklist' | 'handoff' | 'report' | 'artifact' }> };
+        this.projectDocuments = d.files ?? [];
+      }
+    },
+
+    async openDocumentInPipeline(path: string) {
+      const proj = this.currentProject;
+      if (!proj || !path) return;
+      this.openMdiTab('pipeline', 'Pipeline');
+      await this.refreshProjectDocuments(proj.projectId);
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return;
+      this.selectedDocPath = path;
+      const res = await send({
+        id: `docread-${Date.now()}`,
+        type: 'PROJECT_DOCUMENT_READ',
+        projectId: proj.projectId,
+        path,
+      });
+      if (res.ok && res.data) {
+        this.selectedDocContent = (res.data as { content?: string }).content ?? '';
+      } else {
+        this.selectedDocContent = `Failed to read ${path}: ${res.error ?? 'Unknown error'}`;
+      }
+    },
+
+    persistProjectLayout() {
+      const proj = this.currentProject;
+      const send = getBridgeApi()?.sendCommand;
+      if (!proj || !send) return;
+      void send({
+        id: `lay-${Date.now()}`,
+        type: 'SET_PROJECT_UI_LAYOUT',
+        projectId: proj.projectId,
+        layout: JSON.parse(
+          JSON.stringify({
+            mdiGroups: proj.mdiGroups,
+            activeGroupId: proj.activeGroupId,
+            composerDraft: proj.composerDraft,
+          }),
+        ),
+      });
+    },
+
+    async setInspectorOpen(open: boolean) {
+      this.inspectorOpen = open;
+      const send = getBridgeApi()?.sendCommand;
+      if (send) {
+        await send({ id: `app-insp-${Date.now()}`, type: 'SET_APP_SETTINGS', inspectorOpen: open });
+      }
     },
 
     openMdiTab(kind: MdiTabKind, title: string, options: { sessionId?: string; targetGroupId?: string; closable?: boolean } = {}) {
@@ -591,6 +806,7 @@ export const useRuntimeStore = defineStore('runtime', {
       group.activeTabId = newTab.id;
       proj.activeGroupId = group.groupId;
       if (options.sessionId) this.selectedObserverSessionId = options.sessionId;
+      this.persistProjectLayout();
     },
 
     activateMdiTab(groupId: string, tabId: string) {
@@ -604,6 +820,7 @@ export const useRuntimeStore = defineStore('runtime', {
       if (tab?.sessionId) {
         this.selectedObserverSessionId = tab.sessionId;
       }
+      this.persistProjectLayout();
     },
 
     closeMdiTab(groupId: string, tabId: string) {
@@ -619,12 +836,14 @@ export const useRuntimeStore = defineStore('runtime', {
       if (group.tabs.length === 0 && proj.mdiGroups.length > 1) {
         proj.mdiGroups.splice(gIdx, 1);
         proj.activeGroupId = proj.mdiGroups[0]!.groupId;
+        this.persistProjectLayout();
         return;
       }
       if (group.activeTabId === tabId) {
         const next = group.tabs[Math.min(tIdx, group.tabs.length - 1)];
         group.activeTabId = next?.id ?? null;
       }
+      this.persistProjectLayout();
     },
 
     splitMdiTabRight(fromGroupId: string, tabId: string) {
@@ -642,6 +861,7 @@ export const useRuntimeStore = defineStore('runtime', {
         activeTabId: clonedTab.id,
       });
       proj.activeGroupId = newGroupId;
+      this.persistProjectLayout();
     },
 
     moveMdiTab(fromGroupId: string, tabId: string, toGroupId: string) {
@@ -668,6 +888,7 @@ export const useRuntimeStore = defineStore('runtime', {
       } else if (fromGroup.activeTabId === tab.id) {
         fromGroup.activeTabId = fromGroup.tabs[0]?.id ?? null;
       }
+      this.persistProjectLayout();
     },
 
     async setDarkMode(dark: boolean) {
@@ -685,6 +906,85 @@ export const useRuntimeStore = defineStore('runtime', {
       if (send) {
         await send({ id: `app-mdl-${Date.now()}`, type: 'SET_APP_SETTINGS', defaultModel: modelId });
       }
+    },
+
+    async setAppSessionCompactThresholdTokens(tokens: number) {
+      const clamped = Math.max(4000, Math.min(900_000, Math.floor(tokens || 64_000)));
+      this.appSessionCompactThresholdTokens = clamped;
+      const send = getBridgeApi()?.sendCommand;
+      if (send) {
+        await send({
+          id: `app-cmp-${Date.now()}`,
+          type: 'SET_APP_SETTINGS',
+          sessionCompactThresholdTokens: clamped,
+        });
+      }
+    },
+
+    async setProjectSessionCompactThresholdOverride(tokens: number | null) {
+      const proj = this.currentProject;
+      if (!proj) return;
+      if (tokens === null) {
+        delete proj.settingsOverride.sessionCompactThresholdTokens;
+      } else {
+        proj.settingsOverride.sessionCompactThresholdTokens = Math.max(4000, Math.min(900_000, Math.floor(tokens)));
+      }
+      const send = getBridgeApi()?.sendCommand;
+      if (send) {
+        await send({
+          id: `proj-cmp-${Date.now()}`,
+          type: 'SET_PROJECT_SETTINGS',
+          projectId: proj.projectId,
+          sessionCompactThresholdTokens: proj.settingsOverride.sessionCompactThresholdTokens ?? null,
+        });
+      }
+    },
+
+    async reassignSessionDefaultModels(includeExplicitOverrides = false) {
+      const proj = this.currentProject;
+      if (!proj) return null;
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return null;
+      const res = await send({
+        id: `reassign-${Date.now()}`,
+        type: 'SESSIONS_REASSIGN_DEFAULT_MODELS',
+        projectId: proj.projectId,
+        includeExplicitOverrides,
+      });
+      if (res.ok && res.data) {
+        const d = res.data as { sessions?: SessionTimelineEntry[] };
+        if (d.sessions) proj.sessions = d.sessions;
+        return d.sessions ?? [];
+      }
+      return null;
+    },
+
+    async compactSession(sessionId: string) {
+      const proj = this.currentProject;
+      if (!proj || !sessionId) return null;
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return null;
+      const res = await send({
+        id: `cmp-${Date.now()}`,
+        type: 'SESSION_COMPACT',
+        projectId: proj.projectId,
+        sessionId,
+      });
+      if (res.ok && res.data) {
+        const d = res.data as {
+          session?: SessionTimelineEntry;
+          memorySummary?: typeof this.memorySummary;
+        };
+        if (d.session) {
+          const idx = proj.sessions.findIndex((s) => s.sessionId === sessionId);
+          if (idx >= 0) proj.sessions[idx] = d.session;
+        }
+        if (d.memorySummary) {
+          this.memorySummary = d.memorySummary;
+        }
+        return d;
+      }
+      return null;
     },
 
     async setAppSandboxBackend(backend: string) {

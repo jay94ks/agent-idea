@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import ActiveWatchPane from './components/ActiveWatchPane.vue';
 import CapabilitiesPane from './components/CapabilitiesPane.vue';
 import ChatPane from './components/ChatPane.vue';
 import InspectorDrawer from './components/InspectorDrawer.vue';
 import ModalsOverlay from './components/ModalsOverlay.vue';
+import PipelinePane from './components/PipelinePane.vue';
 import SessionObserverPane from './components/SessionObserverPane.vue';
 import SettingsPane from './components/SettingsPane.vue';
 import SidebarProjects from './components/SidebarProjects.vue';
@@ -103,6 +105,8 @@ function onTabDropOnGroup(toGroupId: string) {
                 v-else-if="getActiveTab(group)?.kind === 'observer'"
                 :session-id="getActiveTab(group)?.sessionId"
               />
+              <PipelinePane v-else-if="getActiveTab(group)?.kind === 'pipeline'" />
+              <ActiveWatchPane v-else-if="getActiveTab(group)?.kind === 'watch'" />
               <CapabilitiesPane v-else-if="getActiveTab(group)?.kind === 'capabilities'" />
               <SettingsPane v-else-if="getActiveTab(group)?.kind === 'settings'" scope="project" />
             </div>

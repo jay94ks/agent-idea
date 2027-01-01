@@ -79,6 +79,19 @@ export interface MilestoneRecord {
   ownerCoordinatorId: string;
   ownershipEpoch: number;
   workGroupId: string;
+  title?: string;
+  description?: string;
+  acceptanceCriteria?: string[];
+  handoffRef?: string;
+  reviewVerdict?: string;
+  reviewSummary?: string;
+  assignedModel?: string;
+  modelSelectionRationale?: string;
+  sandboxProfile?: {
+    backend?: string;
+    allowNetwork?: boolean;
+    blastRadiusNote?: string;
+  };
 }
 
 export interface ExecutionAttempt {

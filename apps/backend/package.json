@@ -12,6 +12,7 @@
   "dependencies": {
     "@agent-idea/capabilities": "workspace:*",
     "@agent-idea/contracts": "workspace:*",
+    "@agent-idea/memory": "workspace:*",
     "@agent-idea/model-openai": "workspace:*",
     "@agent-idea/persistence": "workspace:*",
     "@agent-idea/runtime": "workspace:*",

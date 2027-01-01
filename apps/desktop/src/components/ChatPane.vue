@@ -66,13 +66,23 @@ function onComposerKeydown(e: KeyboardEvent) {
 
 <template>
   <div v-if="store.currentProject" class="chat-shell">
-    <section v-if="store.currentProject.checklists.length > 0" class="checklist-bar">
-      <button @click="checklistOpen = !checklistOpen" class="checklist-toggle">
-        Active Checklists ({{ store.currentProject.checklists.length }}) {{ checklistOpen ? '▾' : '▸' }}
-      </button>
+    <section v-if="store.currentProject.checklists.length > 0 || store.currentProject.milestones.length > 0" class="checklist-bar">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <button @click="checklistOpen = !checklistOpen" class="checklist-toggle">
+          Pipeline: {{ store.currentProject.checklists.filter((c) => c.state === 'DONE').length }}/{{ store.currentProject.checklists.length }} Checklists · {{ store.currentProject.milestones.length }} Milestones
+          {{ store.pipelineRunning ? '· Running…' : '' }} {{ checklistOpen ? '▾' : '▸' }}
+        </button>
+        <div style="display: flex; gap: 6px;">
+          <button class="btn-xs" @click="store.openMdiTab('watch', '능동 관찰')">능동 관찰</button>
+          <button class="btn-xs" @click="store.openMdiTab('pipeline', 'Pipeline')">Open Pipeline View</button>
+        </div>
+      </div>
       <div v-if="checklistOpen" class="checklist-chips">
         <span v-for="c in store.currentProject.checklists" :key="c.id" class="pill pill-info">
           {{ c.subject }} · {{ c.state }} (g{{ c.generation }})
+        </span>
+        <span v-for="m in store.currentProject.milestones" :key="m.id" class="pill pill-muted">
+          {{ m.title || m.id }} · {{ m.state }}
         </span>
       </div>
     </section>
@@ -129,6 +139,19 @@ function onComposerKeydown(e: KeyboardEvent) {
               </div>
 
               <div class="assistant-prose" v-html="renderMarkdownSafe(m.text)"></div>
+
+              <div v-if="m.artifactRefs && m.artifactRefs.length > 0" class="artifact-refs-bar">
+                <span class="muted-text" style="font-size: 11px; font-weight: 600;">Artifacts:</span>
+                <button
+                  v-for="refPath in m.artifactRefs"
+                  :key="refPath"
+                  type="button"
+                  class="btn-xs"
+                  @click="store.openDocumentInPipeline(refPath)"
+                >
+                  📄 {{ refPath }}
+                </button>
+              </div>
             </div>
           </template>
         </div>
@@ -214,6 +237,7 @@ function onComposerKeydown(e: KeyboardEvent) {
 .assistant-prose :deep(.md-code) { background: var(--paper); border: 1px solid var(--border); padding: 1px 5px; border-radius: 4px; font-family: 'Geist Mono', 'Nanum Gothic Coding', monospace; font-size: 12px; }
 .assistant-prose :deep(.md-pre) { background: #141513; color: #f0f2ed; padding: 10px; border-radius: 8px; overflow-x: auto; font-family: 'Geist Mono', 'Nanum Gothic Coding', monospace; font-size: 12px; }
 .assistant-prose :deep(.md-li) { padding-left: 4px; margin: 2px 0; }
+.artifact-refs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); }
 .composer-wrap { max-width: 820px; width: 100%; margin: 6px auto 0; position: relative; }
 .composer-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; box-shadow: 0 4px 16px -4px rgba(20, 21, 19, 0.08); }
 .composer-card:focus-within { border-color: var(--accent); }

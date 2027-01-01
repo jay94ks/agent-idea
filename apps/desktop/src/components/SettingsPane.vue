@@ -161,7 +161,7 @@ async function saveApiKey() {
                     style="flex: 1;"
                   >
                     <option v-for="m in store.modelCatalog" :key="m.id" :value="m.id">
-                      {{ m.id }} [{{ m.tierHint }} · {{ m.modalities.join('/') }}]
+                      {{ m.id }} [{{ m.tierHint }}{{ m.contextWindowTokens ? ` · ${Math.round(m.contextWindowTokens / 1000)}k` : '' }} · {{ m.modalities.join('/') }}]
                     </option>
                   </select>
                   <button type="button" class="btn-secondary btn-xs" @click="store.refreshModelCatalog(true)">Refresh Catalog</button>
@@ -196,6 +196,24 @@ async function saveApiKey() {
               <option value="TRUSTED_HOST_EXECUTION">TRUSTED_HOST_EXECUTION</option>
             </select>
           </section>
+
+          <section class="settings-card">
+            <h4>Session Context Compaction Budget</h4>
+            <p class="muted-text" style="margin-bottom: 8px;">
+              When a session reaches 80% of this token budget (or 24 context items), it automatically compacts at a safe tool boundary, summarizes the last action, commits lessons to Adaptive Memory, and reflects before continuing.
+            </p>
+            <input
+              type="number"
+              min="4000"
+              max="900000"
+              step="4000"
+              :value="store.appSessionCompactThresholdTokens"
+              @change="store.setAppSessionCompactThresholdTokens(Number(($event.target as HTMLInputElement).value)).then(() => flashSaved('Compaction budget saved'))"
+              class="input-light"
+              style="width: 220px;"
+            />
+            <span class="muted-text" style="margin-left: 8px; font-size: 12px;">tokens</span>
+          </section>
         </div>
 
         <section v-else-if="activeSection === 'models'" class="settings-card">
@@ -213,10 +231,31 @@ async function saveApiKey() {
               >
                 <option value="">Coordinator Auto (from catalog)</option>
                 <option v-for="m in store.modelCatalog" :key="m.id" :value="m.id">
-                  {{ m.id }} ({{ m.tierHint }})
+                  {{ m.id }} ({{ m.tierHint }}{{ m.contextWindowTokens ? ` · ${Math.round(m.contextWindowTokens / 1000)}k` : '' }})
                 </option>
               </select>
             </template>
+          </div>
+          <div style="margin-top: 12px;">
+            <h5 style="margin: 0 0 6px 0; font-size: 12px;">Model Strengths &amp; Tradeoffs (Coordinator Decision Guide)</h5>
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px;">
+              <div
+                v-for="m in store.modelCatalog.filter((x) => x.strengths && x.strengths.length > 0).slice(0, 6)"
+                :key="m.id"
+                style="border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 11px; background: var(--surface-alt);"
+              >
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                  <strong>{{ m.id }}</strong>
+                  <span class="pill pill-muted">{{ m.costTier ?? 'med' }} · {{ m.latencyTier ?? 'mod' }}</span>
+                </div>
+                <div v-if="m.strengths?.length" style="margin-top: 4px; color: var(--ink);">
+                  <strong>+</strong> {{ m.strengths[0] }}
+                </div>
+                <div v-if="m.tradeoffs?.length" class="muted-text" style="margin-top: 2px;">
+                  <strong>-</strong> {{ m.tradeoffs[0] }}
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -226,7 +265,7 @@ async function saveApiKey() {
             <span class="pill pill-info">Active: {{ effectiveAppSandboxBackend }}</span>
           </div>
           <p class="muted-text" style="margin-bottom: 10px;">
-            Options below adapt dynamically to the selected sandbox backend.
+            Sandboxes and virtual environments serve both security and <strong>blast-radius containment</strong> when an agent makes a mistake — isolating accidental writes or broken commands from the host and sibling sessions. Options below adapt dynamically to the selected sandbox backend.
           </p>
           <div class="role-grid">
             <strong>Backend</strong>
@@ -638,9 +677,51 @@ async function saveApiKey() {
             >
               <option value="">Inherit Application-Wide ({{ store.selectedModel }})</option>
               <option v-for="m in store.modelCatalog" :key="m.id" :value="m.id">
-                Override: {{ m.id }} ({{ m.tierHint }})
+                Override: {{ m.id }} ({{ m.tierHint }}{{ m.contextWindowTokens ? ` · ${Math.round(m.contextWindowTokens / 1000)}k` : '' }})
               </option>
             </select>
+          </section>
+
+          <section class="settings-card">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <h4 style="margin: 0;">Project Session Context Compaction Budget</h4>
+              <span :class="['pill', store.currentProject.settingsOverride.sessionCompactThresholdTokens ? 'pill-info' : 'pill-muted']">
+                {{
+                  store.currentProject.settingsOverride.sessionCompactThresholdTokens
+                    ? `Overridden (${store.currentProject.settingsOverride.sessionCompactThresholdTokens.toLocaleString()} tok)`
+                    : `Inherited (${store.appSessionCompactThresholdTokens.toLocaleString()} tok)`
+                }}
+              </span>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px;">
+              <input
+                type="number"
+                min="4000"
+                max="900000"
+                step="4000"
+                :value="store.currentProject.settingsOverride.sessionCompactThresholdTokens ?? ''"
+                :placeholder="`Inherit (${store.appSessionCompactThresholdTokens})`"
+                @change="
+                  store
+                    .setProjectSessionCompactThresholdOverride(
+                      ($event.target as HTMLInputElement).value
+                        ? Number(($event.target as HTMLInputElement).value)
+                        : null,
+                    )
+                    .then(() => flashSaved('Project compaction budget saved'))
+                "
+                class="input-light"
+                style="width: 220px;"
+              />
+              <button
+                v-if="store.currentProject.settingsOverride.sessionCompactThresholdTokens"
+                type="button"
+                class="btn-secondary btn-xs"
+                @click="store.setProjectSessionCompactThresholdOverride(null).then(() => flashSaved('Reset to app default'))"
+              >
+                Use App Default
+              </button>
+            </div>
           </section>
         </div>
 
@@ -660,6 +741,15 @@ async function saveApiKey() {
                 </option>
               </select>
             </template>
+          </div>
+          <div style="margin-top: 10px;">
+            <button
+              type="button"
+              class="btn-secondary btn-sm"
+              @click="store.reassignSessionDefaultModels(false).then(() => flashSaved('Active sessions reassigned to role defaults'))"
+            >
+              Reassign Active Sessions to Role Defaults
+            </button>
           </div>
         </section>
 

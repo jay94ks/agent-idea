@@ -13,8 +13,14 @@ import { fileURLToPath } from 'node:url';
 export class BackendSupervisor {
   private child: ChildProcess | null = null;
   private pending = new Map<string, { resolve: (res: unknown) => void; reject: (err: Error) => void }>();
+  private eventListeners = new Set<(ev: unknown) => void>();
 
   constructor(private readonly backendEntryPath: string, private readonly dataDir: string) {}
+
+  onEvent(listener: (ev: unknown) => void): () => void {
+    this.eventListeners.add(listener);
+    return () => this.eventListeners.delete(listener);
+  }
 
   start(): void {
     if (this.child) return;
@@ -32,7 +38,13 @@ export class BackendSupervisor {
       },
     });
 
-    this.child.on('message', (msg: { id?: string }) => {
+    this.child.on('message', (msg: { id?: string; kind?: string }) => {
+      if (msg?.kind === 'RUNTIME_EVENT') {
+        for (const listener of this.eventListeners) {
+          listener(msg);
+        }
+        return;
+      }
       if (msg?.id && this.pending.has(msg.id)) {
         const p = this.pending.get(msg.id)!;
         this.pending.delete(msg.id);
@@ -193,6 +205,15 @@ export async function bootstrapElectronMain(): Promise<void> {
   );
 
   await win.loadFile(join(here, '../dist/index.html'));
+
+  const unsubEvents = supervisor.onEvent((ev) => {
+    if (!win.isDestroyed()) {
+      win.webContents.send('runtime:event', ev);
+    }
+  });
+  win.on('closed', () => {
+    unsubEvents();
+  });
 
   // Opt-in loopback-only UI verification control server (disabled by default)
   if (process.env.AGENT_IDEA_UI_CONTROL === '1') {
