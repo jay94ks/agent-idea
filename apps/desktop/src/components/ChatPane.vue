@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from '../i18n';
-import { type ChatAttachment, useRuntimeStore } from '../stores/runtime';
+import { type ChatAttachment, type ChatItem, type InteractiveUiWidget, useRuntimeStore } from '../stores/runtime';
+import { extractInlineWidgets } from '../utils/interactive-widgets';
+import InteractiveWidgetCard from './InteractiveWidgetCard.vue';
+
+const props = defineProps<{
+  compact?: boolean;
+}>();
 
 const store = useRuntimeStore();
 const { t } = useI18n();
@@ -33,6 +39,15 @@ function renderMarkdownSafe(raw: string): string {
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/^- (.+)$/gm, '<div class="md-li">• $1</div>')
     .replace(/\n/g, '<br/>');
+}
+
+function getParsedMessage(m: ChatItem): { html: string; widgets: InteractiveUiWidget[] } {
+  const { cleanText, inlineWidgets } = extractInlineWidgets(m.text, m.id);
+  const widgets = [...inlineWidgets, ...(m.uiWidgets ?? [])];
+  return {
+    html: cleanText ? renderMarkdownSafe(cleanText) : '',
+    widgets,
+  };
 }
 
 function onFilesSelected(e: Event) {
@@ -68,7 +83,10 @@ function onComposerKeydown(e: KeyboardEvent) {
 
 <template>
   <div v-if="store.currentProject" class="chat-shell">
-    <section v-if="store.currentProject.checklists.length > 0 || store.currentProject.milestones.length > 0" class="checklist-bar">
+    <section
+      v-if="!props.compact && (store.currentProject.checklists.length > 0 || store.currentProject.milestones.length > 0)"
+      class="checklist-bar"
+    >
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
         <button @click="checklistOpen = !checklistOpen" class="checklist-toggle">
           {{ t('chat.pipelineSummary', { done: store.currentProject.checklists.filter((c) => c.state === 'DONE').length, total: store.currentProject.checklists.length, milestones: store.currentProject.milestones.length }) }}
@@ -156,7 +174,15 @@ function onComposerKeydown(e: KeyboardEvent) {
                 </div>
               </div>
 
-              <div class="assistant-prose" v-html="renderMarkdownSafe(m.text)"></div>
+              <div v-if="getParsedMessage(m).html" class="assistant-prose" v-html="getParsedMessage(m).html"></div>
+
+              <div v-if="getParsedMessage(m).widgets.length > 0" class="message-widgets">
+                <InteractiveWidgetCard
+                  v-for="w in getParsedMessage(m).widgets"
+                  :key="w.id"
+                  :widget="w"
+                />
+              </div>
 
               <div v-if="m.artifactRefs && m.artifactRefs.length > 0" class="artifact-refs-bar">
                 <span class="muted-text" style="font-size: 11px; font-weight: 600;">{{ t('chat.artifactsLabel') }}</span>

@@ -2,9 +2,214 @@ import { fork, type ChildProcess } from 'node:child_process';
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { hostname, userInfo } from 'node:os';
+import { hostname, tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+type HostRpcHandler = (method: string, payload: unknown) => Promise<unknown>;
+
+interface VerifyAssertionInput {
+  label?: string;
+  selector?: string;
+  click?: boolean;
+  expectExists?: boolean;
+  expectText?: string;
+}
+
+interface VerifyBundlePayload {
+  html?: string;
+  assertions?: VerifyAssertionInput[];
+  captureScreenshot?: boolean;
+  timeoutMs?: number;
+}
+
+async function verifyHtmlInSandboxedWindow(
+  electron: typeof import('electron'),
+  payload: VerifyBundlePayload,
+) {
+  const { BrowserWindow, session } = electron;
+  const html = typeof payload.html === 'string' ? payload.html : '';
+  if (!html) {
+    return {
+      status: 'FAIL' as const,
+      consoleErrors: ['Empty HTML bundle'],
+      pageErrors: [],
+      assertionResults: [],
+      durationMs: 0,
+    };
+  }
+
+  const startedAt = Date.now();
+  const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const tmpHtmlPath = join(tmpdir(), `agent-idea-verify-${nonce}.html`);
+  const partition = `verify-${nonce}`;
+  const verifySession = session.fromPartition(partition, { cache: false });
+
+  verifySession.webRequest.onBeforeRequest((details, callback) => {
+    const url = details.url.toLowerCase();
+    const allowed =
+      url.startsWith('file://') ||
+      url.startsWith('data:') ||
+      url.startsWith('blob:') ||
+      url.startsWith('about:');
+    callback({ cancel: !allowed });
+  });
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  let win: InstanceType<typeof BrowserWindow> | null = null;
+
+  try {
+    writeFileSync(tmpHtmlPath, html, 'utf8');
+    win = new BrowserWindow({
+      show: false,
+      width: 1024,
+      height: 720,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        partition,
+      },
+    });
+
+    win.webContents.on('console-message', (_ev, level, message) => {
+      if (level >= 3) {
+        consoleErrors.push(String(message).slice(0, 400));
+      }
+    });
+    win.webContents.on('render-process-gone', (_ev, details) => {
+      pageErrors.push(`Renderer crashed: ${details.reason}`);
+    });
+    win.webContents.on('did-fail-load', (_ev, errorCode, errorDescription) => {
+      pageErrors.push(`Load failed (${errorCode}): ${errorDescription}`);
+    });
+
+    const timeoutMs = Math.max(2000, Math.min(30_000, Number(payload.timeoutMs ?? 12_000)));
+    await Promise.race([
+      win.loadFile(tmpHtmlPath),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`VERIFY_TIMEOUT_${timeoutMs}MS`)), timeoutMs),
+      ),
+    ]);
+
+    await new Promise((r) => setTimeout(r, 350));
+
+    const assertions = Array.isArray(payload.assertions) ? payload.assertions : [];
+    const evalResult = (await win.webContents.executeJavaScript(
+      `(() => {
+        const body = document.body;
+        const visibleElements = body
+          ? Array.from(body.querySelectorAll('*')).filter((el) => {
+              const rect = el.getBoundingClientRect();
+              return rect.width > 0 && rect.height > 0;
+            }).length
+          : 0;
+        const canvasCount = document.querySelectorAll('canvas').length;
+        const svgCount = document.querySelectorAll('svg').length;
+        const textPreview = (body ? body.innerText || '' : '').replace(/\\s+/g, ' ').trim().slice(0, 400);
+        const captured = Array.isArray(window.__agentVerifyErrors) ? window.__agentVerifyErrors.slice(0, 20) : [];
+        const assertions = ${JSON.stringify(assertions)};
+        const assertionResults = assertions.map((a, idx) => {
+          const label = a.label || a.selector || ('Assertion ' + (idx + 1));
+          try {
+            if (!a.selector) {
+              if (a.expectText) {
+                const bodyText = body ? (body.innerText || '') : '';
+                const ok = bodyText.includes(a.expectText);
+                return { label, passed: ok, detail: ok ? 'Text found' : ('Missing text: ' + a.expectText) };
+              }
+              return { label, passed: visibleElements > 0, detail: 'visibleElements=' + visibleElements };
+            }
+            const el = document.querySelector(a.selector);
+            if (a.expectExists !== false && !el) {
+              return { label, passed: false, detail: 'Selector not found: ' + a.selector };
+            }
+            if (a.expectExists === false) {
+              return { label, passed: !el, detail: el ? 'Unexpectedly exists' : 'Absent as expected' };
+            }
+            if (a.click && el && typeof el.click === 'function') {
+              el.click();
+            }
+            if (a.expectText && el) {
+              const text = (el.textContent || '');
+              const ok = text.includes(a.expectText);
+              return { label, passed: ok, detail: ok ? 'Text matched' : ('Got: ' + text.slice(0, 120)) };
+            }
+            return { label, passed: true, detail: el ? ('Matched <' + el.tagName.toLowerCase() + '>') : 'OK' };
+          } catch (err) {
+            return { label, passed: false, detail: String(err) };
+          }
+        });
+        return {
+          title: document.title || '',
+          visibleElements,
+          canvasCount,
+          svgCount,
+          textPreview,
+          capturedErrors: captured,
+          assertionResults,
+        };
+      })()`,
+      true,
+    )) as {
+      title: string;
+      visibleElements: number;
+      canvasCount: number;
+      svgCount: number;
+      textPreview: string;
+      capturedErrors: string[];
+      assertionResults: Array<{ label: string; passed: boolean; detail?: string }>;
+    };
+
+    for (const err of evalResult.capturedErrors) {
+      if (!consoleErrors.includes(err)) pageErrors.push(err);
+    }
+
+    let screenshotBase64: string | undefined;
+    if (payload.captureScreenshot !== false && !win.isDestroyed()) {
+      const img = await win.webContents.capturePage();
+      screenshotBase64 = img.toPNG().toString('base64');
+    }
+
+    const failedAssertion = evalResult.assertionResults.some((a) => !a.passed);
+    const status: 'PASS' | 'FAIL' =
+      consoleErrors.length > 0 || pageErrors.length > 0 || failedAssertion ? 'FAIL' : 'PASS';
+
+    return {
+      status,
+      title: evalResult.title,
+      visibleElements: evalResult.visibleElements,
+      canvasCount: evalResult.canvasCount,
+      svgCount: evalResult.svgCount,
+      textPreview: evalResult.textPreview,
+      consoleErrors,
+      pageErrors,
+      assertionResults: evalResult.assertionResults,
+      screenshotBase64,
+      durationMs: Date.now() - startedAt,
+    };
+  } catch (err) {
+    return {
+      status: 'FAIL' as const,
+      consoleErrors,
+      pageErrors: [...pageErrors, err instanceof Error ? err.message : String(err)],
+      assertionResults: [],
+      durationMs: Date.now() - startedAt,
+    };
+  } finally {
+    try {
+      if (win && !win.isDestroyed()) win.destroy();
+    } catch {
+      // Ignore destroy error
+    }
+    try {
+      if (existsSync(tmpHtmlPath)) rmSync(tmpHtmlPath, { force: true });
+    } catch {
+      // Ignore cleanup error
+    }
+  }
+}
 
 /**
  * Supervises apps/backend as an independent Node.js LTS child process over private inherited IPC.
@@ -14,8 +219,13 @@ export class BackendSupervisor {
   private child: ChildProcess | null = null;
   private pending = new Map<string, { resolve: (res: unknown) => void; reject: (err: Error) => void }>();
   private eventListeners = new Set<(ev: unknown) => void>();
+  private hostRpcHandler: HostRpcHandler | null = null;
 
   constructor(private readonly backendEntryPath: string, private readonly dataDir: string) {}
+
+  setHostRpcHandler(handler: HostRpcHandler): void {
+    this.hostRpcHandler = handler;
+  }
 
   onEvent(listener: (ev: unknown) => void): () => void {
     this.eventListeners.add(listener);
@@ -38,7 +248,32 @@ export class BackendSupervisor {
       },
     });
 
-    this.child.on('message', (msg: { id?: string; kind?: string }) => {
+    this.child.on('message', (msg: { id?: string; kind?: string; rpcId?: string; method?: string; payload?: unknown }) => {
+      if (msg?.kind === 'HOST_RPC_REQUEST' && msg.rpcId && msg.method) {
+        const handler = this.hostRpcHandler;
+        if (!handler) {
+          this.child?.send({
+            kind: 'HOST_RPC_RESPONSE',
+            rpcId: msg.rpcId,
+            ok: false,
+            error: 'HOST_RPC_NOT_CONFIGURED',
+          });
+          return;
+        }
+        void handler(msg.method, msg.payload)
+          .then((data) => {
+            this.child?.send({ kind: 'HOST_RPC_RESPONSE', rpcId: msg.rpcId, ok: true, data });
+          })
+          .catch((err) => {
+            this.child?.send({
+              kind: 'HOST_RPC_RESPONSE',
+              rpcId: msg.rpcId,
+              ok: false,
+              error: err instanceof Error ? err.message : 'HOST_RPC_ERROR',
+            });
+          });
+        return;
+      }
       if (msg?.kind === 'RUNTIME_EVENT') {
         for (const listener of this.eventListeners) {
           listener(msg);
@@ -135,6 +370,12 @@ export async function bootstrapElectronMain(): Promise<void> {
   };
 
   await app.whenReady();
+  supervisor.setHostRpcHandler(async (method, payload) => {
+    if (method === 'BROWSER_VERIFY_BUNDLE') {
+      return verifyHtmlInSandboxedWindow(electron, (payload ?? {}) as VerifyBundlePayload);
+    }
+    throw new Error(`UNKNOWN_HOST_RPC:${method}`);
+  });
   supervisor.start();
 
   // Hydrate backend from OS safeStorage on launch without exposing key to renderer

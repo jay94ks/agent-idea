@@ -38,7 +38,23 @@ import {
   detectSystemSandbox,
   runFirmwareInQemuSandbox,
 } from '@agent-idea/workspace';
+import {
+  type DeliverableVerificationResult,
+  type HostBrowserVerifyFn,
+  type HostBrowserVerifyResult,
+  type InteractiveUiWidget,
+  buildSelfContainedPreviewBundle,
+  discoverDeliverables,
+  verifyDeliverable,
+} from './deliverable-verifier.js';
 import { executeLiveToolCall } from './live-tool-runner.js';
+import {
+  type InspectorChatMessage,
+  type InspectorEscalationRecord,
+  type InspectorSessionMeta,
+  computeInspectorHealth,
+  runInspectorChatTurn,
+} from './inspector-agent.js';
 import { OnboardingManager } from './onboarding.js';
 import {
   type SessionCompactionSummary,
@@ -100,7 +116,7 @@ const ProjectUiLayoutSchema = z.object({
       tabs: z.array(
         z.object({
           id: z.string(),
-          kind: z.enum(['chat', 'observer', 'pipeline', 'watch', 'memory', 'detail', 'capabilities', 'settings', 'inspector']),
+          kind: z.enum(['chat', 'observer', 'pipeline', 'watch', 'memory', 'detail', 'capabilities', 'settings', 'inspector', 'preview']),
           title: z.string(),
           closable: z.boolean(),
           sessionId: z.string().optional(),
@@ -139,6 +155,33 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
   z.object({ id: z.string(), type: z.literal('STATUS_SNAPSHOT'), projectId: z.string() }),
   z.object({ id: z.string(), type: z.literal('PROJECT_DOCUMENTS_LIST'), projectId: z.string() }),
   z.object({ id: z.string(), type: z.literal('PROJECT_DOCUMENT_READ'), projectId: z.string(), path: z.string().min(1) }),
+  z.object({ id: z.string(), type: z.literal('DELIVERABLE_LIST'), projectId: z.string() }),
+  z.object({
+    id: z.string(),
+    type: z.literal('DELIVERABLE_PREVIEW_BUNDLE'),
+    projectId: z.string(),
+    entryPath: z.string().optional(),
+  }),
+  z.object({
+    id: z.string(),
+    type: z.literal('DELIVERABLE_VERIFY'),
+    projectId: z.string(),
+    entryPath: z.string().optional(),
+    testCommand: z.string().optional(),
+    runTests: z.boolean().optional(),
+    captureScreenshot: z.boolean().optional(),
+    assertions: z
+      .array(
+        z.object({
+          label: z.string().optional(),
+          selector: z.string().optional(),
+          click: z.boolean().optional(),
+          expectExists: z.boolean().optional(),
+          expectText: z.string().optional(),
+        }),
+      )
+      .optional(),
+  }),
   z.object({
     id: z.string(),
     type: z.literal('SET_EXECUTION_MODE'),
@@ -267,6 +310,7 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
     emulatorProfiles: z.record(z.string(), EmulatorProfilePatchSchema).optional(),
     darkMode: z.boolean().optional(),
     locale: z.enum(['en', 'ko']).optional(),
+    workspaceViewMode: z.enum(['simple', 'advanced', 'deep']).optional(),
     reportLanguage: z.enum(['auto', 'en', 'ko', 'ja', 'zh']).optional(),
     thinkInEnglish: z.boolean().optional(),
     inspectorOpen: z.boolean().optional(),
@@ -298,6 +342,26 @@ export const IpcRequestSchema = z.discriminatedUnion('type', [
     enabledSkills: z.record(z.string(), z.boolean().nullable()).optional(),
   }),
   z.object({ id: z.string(), type: z.literal('GET_EFFECTIVE_SETTINGS'), projectId: z.string() }),
+  z.object({ id: z.string(), type: z.literal('INSPECTOR_GET_STATE'), projectId: z.string() }),
+  z.object({
+    id: z.string(),
+    type: z.literal('INSPECTOR_CHAT_SEND'),
+    projectId: z.string(),
+    text: z.string().min(1),
+    modelId: z.string().optional(),
+    focusContext: z.string().optional(),
+  }),
+  z.object({ id: z.string(), type: z.literal('INSPECTOR_CLEAR_CHAT'), projectId: z.string() }),
+  z.object({
+    id: z.string(),
+    type: z.literal('INSPECTOR_FORWARD_TO_COORDINATOR'),
+    projectId: z.string(),
+    title: z.string().min(1),
+    summary: z.string().min(1),
+    suggestedActions: z.array(z.string()).default([]),
+    relatedIds: z.array(z.string()).optional(),
+    wakeCoordinator: z.boolean().optional(),
+  }),
 ]);
 
 export type IpcRequest = z.infer<typeof IpcRequestSchema>;
@@ -325,6 +389,7 @@ interface PersistedChatMessage {
   steps?: Array<{ label: string; role: string; sessionId?: string; status: 'done' | 'running' | 'failed' }>;
   attachments?: Array<{ name: string; mimeType: string; sizeBytes: number }>;
   artifactRefs?: string[];
+  uiWidgets?: InteractiveUiWidget[];
   reportKind?: 'PROGRESS' | 'REVIEW' | 'BLOCKED' | 'FINAL';
   timestamp: number;
 }
@@ -422,6 +487,7 @@ export class BackendIpcHandler {
   };
   private darkMode = false;
   private locale: 'en' | 'ko' = 'en';
+  private workspaceViewMode: 'simple' | 'advanced' | 'deep' = 'deep';
   private appReportLanguage: 'auto' | 'en' | 'ko' | 'ja' | 'zh' = 'auto';
   private appThinkInEnglish = true;
   private inspectorOpen = true;
@@ -480,6 +546,11 @@ export class BackendIpcHandler {
   private sessionModels = new Map<string, { modelId: string; rationale: string; source: string }>();
   private projectSessions = new Map<string, ManagedSessionRecord[]>();
   private projectMessages = new Map<string, PersistedChatMessage[]>();
+  private projectInspectorMessages = new Map<string, InspectorChatMessage[]>();
+  private projectInspectorEscalations = new Map<string, InspectorEscalationRecord[]>();
+  private projectInspectorMeta = new Map<string, InspectorSessionMeta>();
+  private projectDeliverableVerifications = new Map<string, DeliverableVerificationResult[]>();
+  private pendingInspectorEscalations = new Map<string, string[]>();
   private runningPipelines = new Set<string>();
   private pendingChecklistNotices = new Map<string, string[]>();
   private projectMemories = new Map<
@@ -498,6 +569,7 @@ export class BackendIpcHandler {
   constructor(
     private readonly appDataRoot: string,
     private readonly onEvent?: (ev: RuntimePushEvent) => void,
+    private readonly hostBrowserVerify?: HostBrowserVerifyFn,
   ) {
     this.onboarding = new OnboardingManager(appDataRoot);
     this.settingsPath = join(appDataRoot, 'settings.json');
@@ -563,6 +635,7 @@ export class BackendIpcHandler {
         };
         darkMode?: boolean;
         locale?: 'en' | 'ko';
+        workspaceViewMode?: 'simple' | 'advanced' | 'deep';
         appReportLanguage?: 'auto' | 'en' | 'ko' | 'ja' | 'zh';
         appThinkInEnglish?: boolean;
         inspectorOpen?: boolean;
@@ -594,6 +667,10 @@ export class BackendIpcHandler {
         >;
         projectSessions?: Record<string, ManagedSessionRecord[]>;
         projectMessages?: Record<string, PersistedChatMessage[]>;
+        projectInspectorMessages?: Record<string, InspectorChatMessage[]>;
+        projectInspectorEscalations?: Record<string, InspectorEscalationRecord[]>;
+        projectInspectorMeta?: Record<string, InspectorSessionMeta>;
+        projectDeliverableVerifications?: Record<string, DeliverableVerificationResult[]>;
       };
       if (parsed.selectedModel) this.selectedModel = parsed.selectedModel;
       if (typeof parsed.sessionCompactThresholdTokens === 'number' && parsed.sessionCompactThresholdTokens >= 4000) {
@@ -621,6 +698,13 @@ export class BackendIpcHandler {
       }
       if (typeof parsed.darkMode === 'boolean') this.darkMode = parsed.darkMode;
       if (parsed.locale === 'en' || parsed.locale === 'ko') this.locale = parsed.locale;
+      if (
+        parsed.workspaceViewMode === 'simple' ||
+        parsed.workspaceViewMode === 'advanced' ||
+        parsed.workspaceViewMode === 'deep'
+      ) {
+        this.workspaceViewMode = parsed.workspaceViewMode;
+      }
       if (
         parsed.appReportLanguage === 'auto' ||
         parsed.appReportLanguage === 'en' ||
@@ -698,6 +782,26 @@ export class BackendIpcHandler {
           if (Array.isArray(msgs)) this.projectMessages.set(pid, msgs);
         }
       }
+      if (parsed.projectInspectorMessages) {
+        for (const [pid, msgs] of Object.entries(parsed.projectInspectorMessages)) {
+          if (Array.isArray(msgs)) this.projectInspectorMessages.set(pid, msgs);
+        }
+      }
+      if (parsed.projectInspectorEscalations) {
+        for (const [pid, list] of Object.entries(parsed.projectInspectorEscalations)) {
+          if (Array.isArray(list)) this.projectInspectorEscalations.set(pid, list);
+        }
+      }
+      if (parsed.projectInspectorMeta) {
+        for (const [pid, meta] of Object.entries(parsed.projectInspectorMeta)) {
+          if (meta) this.projectInspectorMeta.set(pid, meta);
+        }
+      }
+      if (parsed.projectDeliverableVerifications) {
+        for (const [pid, list] of Object.entries(parsed.projectDeliverableVerifications)) {
+          if (Array.isArray(list)) this.projectDeliverableVerifications.set(pid, list);
+        }
+      }
     } catch {
       // Ignore corrupt settings file
     }
@@ -715,6 +819,7 @@ export class BackendIpcHandler {
         appEmulatorConfig: this.appEmulatorConfig,
         darkMode: this.darkMode,
         locale: this.locale,
+        workspaceViewMode: this.workspaceViewMode,
         appReportLanguage: this.appReportLanguage,
         appThinkInEnglish: this.appThinkInEnglish,
         inspectorOpen: this.inspectorOpen,
@@ -726,6 +831,19 @@ export class BackendIpcHandler {
         projectSettingsOverrides: Object.fromEntries(this.projectSettingsOverrides.entries()),
         projectSessions: Object.fromEntries(this.projectSessions.entries()),
         projectMessages: Object.fromEntries(this.projectMessages.entries()),
+        projectInspectorMessages: Object.fromEntries(this.projectInspectorMessages.entries()),
+        projectInspectorEscalations: Object.fromEntries(this.projectInspectorEscalations.entries()),
+        projectInspectorMeta: Object.fromEntries(this.projectInspectorMeta.entries()),
+        projectDeliverableVerifications: Object.fromEntries(
+          Array.from(this.projectDeliverableVerifications.entries()).map(([pid, list]) => [
+            pid,
+            list.slice(-15).map((item) => ({
+              ...item,
+              // Keep settings.json compact; full PNG stays in .agent-idea/docs/previews/
+              screenshotDataUrl: undefined,
+            })),
+          ]),
+        ),
       };
       writeFileSync(this.settingsPath, JSON.stringify(data, null, 2), 'utf8');
     } catch {
@@ -929,6 +1047,79 @@ export class BackendIpcHandler {
           );
           return { id: req.id, ok: true, data: { path: req.path, content } };
         }
+        case 'DELIVERABLE_LIST': {
+          const proj = this.onboarding.getProject(req.projectId);
+          if (!proj) return { id: req.id, ok: false, error: 'PROJECT_NOT_FOUND' };
+          const discovery = discoverDeliverables(proj.source.managedWorkspaceRef);
+          const verifications = this.projectDeliverableVerifications.get(req.projectId) ?? [];
+          return { id: req.id, ok: true, data: { ...discovery, verifications } };
+        }
+        case 'DELIVERABLE_PREVIEW_BUNDLE': {
+          const proj = this.onboarding.getProject(req.projectId);
+          if (!proj) return { id: req.id, ok: false, error: 'PROJECT_NOT_FOUND' };
+          const wsRoot = proj.source.managedWorkspaceRef;
+          const discovery = discoverDeliverables(wsRoot);
+          const entryPath = req.entryPath?.trim() || discovery.suggestedEntry;
+          if (!entryPath) {
+            return { id: req.id, ok: false, error: 'NO_HTML_DELIVERABLE_FOUND' };
+          }
+          const { ToolGateway } = await import('@agent-idea/workspace');
+          const gw = new ToolGateway();
+          const bundle = buildSelfContainedPreviewBundle(gw, wsRoot, entryPath, {
+            projectId: req.projectId,
+            role: 'reviewer',
+            executionMode: 'RESTRICTED',
+            workspaceRoot: wsRoot,
+            readOnlySkillRoots: [],
+            writable: false,
+            fenceValid: true,
+          });
+          return { id: req.id, ok: true, data: bundle };
+        }
+        case 'DELIVERABLE_VERIFY': {
+          const proj = this.onboarding.getProject(req.projectId);
+          if (!proj) return { id: req.id, ok: false, error: 'PROJECT_NOT_FOUND' };
+          const wsRoot = proj.source.managedWorkspaceRef;
+          const eff = this.getEffectiveSettings(req.projectId).effective;
+          const { ToolGateway } = await import('@agent-idea/workspace');
+          const gw = new ToolGateway();
+          const baseGrant = {
+            projectId: req.projectId,
+            preferredSandboxBackend: eff.sandboxBackend as SandboxBackendPreference,
+            sandboxRootDir: join(this.appDataRoot, 'sandboxes', req.projectId),
+            allowNetwork: eff.sandboxConfig.allowNetwork,
+            role: 'reviewer' as const,
+            executionMode: eff.executionMode,
+            workspaceRoot: wsRoot,
+            readOnlySkillRoots: this.skillManager.getApprovedSkillRoots(req.projectId),
+            writable: false,
+            fenceValid: true,
+          };
+          const result = await verifyDeliverable(
+            gw,
+            wsRoot,
+            {
+              entryPath: req.entryPath,
+              testCommand: req.testCommand,
+              runTests: req.runTests ?? true,
+              captureScreenshot: req.captureScreenshot ?? true,
+              assertions: req.assertions,
+            },
+            {
+              effectiveMode: eff.executionMode,
+              readGrant: baseGrant,
+              writeGrant: { ...baseGrant, role: 'executor', writable: true },
+              now: this.clock.now(),
+              hostBrowserVerify: this.hostBrowserVerify,
+            },
+          );
+          const prev = this.projectDeliverableVerifications.get(req.projectId) ?? [];
+          prev.push(result);
+          this.projectDeliverableVerifications.set(req.projectId, prev.slice(-15));
+          this.savePersistedSettings();
+          this.emitProjectUpdate(req.projectId, 'DELIVERABLE_VERIFIED');
+          return { id: req.id, ok: true, data: result };
+        }
         case 'SET_EXECUTION_MODE': {
           const rec = this.onboarding.setExecutionMode(req.projectId, req.executionMode);
           this.emitProjectUpdate(req.projectId, 'EXECUTION_MODE_CHANGED');
@@ -994,6 +1185,7 @@ export class BackendIpcHandler {
               role: 'assistant',
               text: autoResult.replyText,
               steps: autoResult.steps,
+              uiWidgets: autoResult.uiWidgets,
               timestamp: this.clock.now(),
             });
             this.savePersistedSettings();
@@ -1005,6 +1197,7 @@ export class BackendIpcHandler {
                 providerUsed: 'ScriptedTestProvider (Deterministic)',
                 replyText: autoResult.replyText,
                 steps: autoResult.steps,
+                uiWidgets: autoResult.uiWidgets,
                 projection: entry.runtime.getStatusProjection(),
                 sessions: this.projectSessions.get(req.projectId) ?? [],
               },
@@ -1051,6 +1244,7 @@ export class BackendIpcHandler {
             role: 'assistant',
             text: replyText || '(No text output)',
             steps: finalSteps,
+            uiWidgets: fdRes.uiWidgets && fdRes.uiWidgets.length > 0 ? fdRes.uiWidgets : undefined,
             timestamp: this.clock.now(),
           });
           this.savePersistedSettings();
@@ -1382,6 +1576,7 @@ export class BackendIpcHandler {
               emulatorCapabilities: detectEmulatorCapabilities(),
               darkMode: this.darkMode,
               locale: this.locale,
+              workspaceViewMode: this.workspaceViewMode,
               reportLanguage: this.appReportLanguage,
               thinkInEnglish: this.appThinkInEnglish,
               inspectorOpen: this.inspectorOpen,
@@ -1429,6 +1624,7 @@ export class BackendIpcHandler {
           }
           if (typeof req.darkMode === 'boolean') this.darkMode = req.darkMode;
           if (req.locale === 'en' || req.locale === 'ko') this.locale = req.locale;
+          if (req.workspaceViewMode) this.workspaceViewMode = req.workspaceViewMode;
           if (req.reportLanguage) this.appReportLanguage = req.reportLanguage;
           if (typeof req.thinkInEnglish === 'boolean') this.appThinkInEnglish = req.thinkInEnglish;
           if (typeof req.inspectorOpen === 'boolean') this.inspectorOpen = req.inspectorOpen;
@@ -1464,6 +1660,7 @@ export class BackendIpcHandler {
               emulatorCapabilities: detectEmulatorCapabilities(),
               darkMode: this.darkMode,
               locale: this.locale,
+              workspaceViewMode: this.workspaceViewMode,
               reportLanguage: this.appReportLanguage,
               thinkInEnglish: this.appThinkInEnglish,
               inspectorOpen: this.inspectorOpen,
@@ -1575,6 +1772,199 @@ export class BackendIpcHandler {
             id: req.id,
             ok: true,
             data: this.getEffectiveSettings(req.projectId),
+          };
+        }
+        case 'INSPECTOR_GET_STATE': {
+          const entry = this.runtimes.get(req.projectId);
+          if (!entry) return { id: req.id, ok: false, error: 'PROJECT_RUNTIME_NOT_LOADED' };
+          const eff = this.getEffectiveSettings(req.projectId).effective;
+          const health = computeInspectorHealth({
+            runtime: entry.runtime,
+            sessions: this.projectSessions.get(req.projectId) ?? [],
+            executionMode: eff.executionMode,
+          });
+          return {
+            id: req.id,
+            ok: true,
+            data: {
+              messages: this.projectInspectorMessages.get(req.projectId) ?? [],
+              escalations: this.projectInspectorEscalations.get(req.projectId) ?? [],
+              meta: this.projectInspectorMeta.get(req.projectId) ?? {
+                totalInputTokens: 0,
+                totalCachedTokens: 0,
+                cacheHitRatePct: 0,
+                turns: 0,
+              },
+              health,
+            },
+          };
+        }
+        case 'INSPECTOR_CHAT_SEND': {
+          const entry = this.runtimes.get(req.projectId);
+          if (!entry) return { id: req.id, ok: false, error: 'PROJECT_RUNTIME_NOT_LOADED' };
+          const proj = this.onboarding.getProject(req.projectId);
+          const eff = this.getEffectiveSettings(req.projectId).effective;
+          const langPolicy = this.resolveProjectLanguagePolicy(req.projectId);
+          const prior = this.projectInspectorMessages.get(req.projectId) ?? [];
+          const userMsg: InspectorChatMessage = {
+            id: `insp-u-${this.clock.now()}`,
+            role: 'user',
+            text: req.text,
+            timestamp: this.clock.now(),
+          };
+          prior.push(userMsg);
+          const curMeta = this.projectInspectorMeta.get(req.projectId) ?? {
+            totalInputTokens: 0,
+            totalCachedTokens: 0,
+            cacheHitRatePct: 0,
+            turns: 0,
+          };
+          const modelId =
+            req.modelId ??
+            curMeta.modelId ??
+            eff.roleModels.reviewer ??
+            selectModelFromCatalog(this.catalogCache, {
+              role: 'reviewer',
+              riskTier: 'HIGH_ASSURANCE',
+            }).modelId;
+          const result = await runInspectorChatTurn({
+            projectId: req.projectId,
+            workspaceRoot: proj?.source.managedWorkspaceRef ?? process.cwd(),
+            executionMode: eff.executionMode,
+            reportLanguage: langPolicy.resolvedReportLanguage,
+            reportLanguageLabel: langPolicy.reportLanguageLabel,
+            thinkInEnglish: langPolicy.thinkInEnglish,
+            modelId,
+            openAiApiKey: this.openAiApiKey,
+            runtime: entry.runtime,
+            clock: this.clock,
+            sessions: this.projectSessions.get(req.projectId) ?? [],
+            memorySummary: this.getProjectMemorySummary(req.projectId),
+            priorMessages: prior.slice(0, -1),
+            focusContext: req.focusContext,
+            userText: req.text,
+          });
+          prior.push(result.message);
+          this.projectInspectorMessages.set(req.projectId, prior);
+          const nextIn = curMeta.totalInputTokens + result.inputTokens;
+          const nextCached = curMeta.totalCachedTokens + result.cachedTokens;
+          const nextMeta: InspectorSessionMeta = {
+            modelId,
+            totalInputTokens: nextIn,
+            totalCachedTokens: nextCached,
+            cacheHitRatePct: nextIn > 0 ? Math.round((nextCached / nextIn) * 100) : 0,
+            turns: curMeta.turns + 1,
+          };
+          this.projectInspectorMeta.set(req.projectId, nextMeta);
+          this.savePersistedSettings();
+          this.emitProjectUpdate(req.projectId, 'INSPECTOR_UPDATED');
+          const health = computeInspectorHealth({
+            runtime: entry.runtime,
+            sessions: this.projectSessions.get(req.projectId) ?? [],
+            executionMode: eff.executionMode,
+          });
+          return {
+            id: req.id,
+            ok: true,
+            data: { reply: result.message, messages: prior, meta: nextMeta, health },
+          };
+        }
+        case 'INSPECTOR_CLEAR_CHAT': {
+          this.projectInspectorMessages.set(req.projectId, []);
+          this.savePersistedSettings();
+          this.emitProjectUpdate(req.projectId, 'INSPECTOR_UPDATED');
+          return { id: req.id, ok: true, data: { messages: [] } };
+        }
+        case 'INSPECTOR_FORWARD_TO_COORDINATOR': {
+          const entry = this.runtimes.get(req.projectId);
+          if (!entry) return { id: req.id, ok: false, error: 'PROJECT_RUNTIME_NOT_LOADED' };
+          const proj = this.onboarding.getProject(req.projectId);
+          const eff = this.getEffectiveSettings(req.projectId).effective;
+          const now = this.clock.now();
+          const escId = `insp-esc-${now}`;
+          const docRef = `.agent-idea/docs/diagnostics/${escId}.md`;
+          const wsRoot = proj?.source.managedWorkspaceRef;
+          const actionsList = req.suggestedActions.map((a) => a.trim()).filter(Boolean);
+          const relatedIds = req.relatedIds ?? [];
+          const docBody = [
+            `# Inspector Diagnostic Escalation: ${req.title}`,
+            '',
+            `- **Escalation ID:** ${escId}`,
+            `- **Authority:** ADVISORY (cannot override binding user intent per INV-08)`,
+            `- **Related IDs:** ${relatedIds.length ? relatedIds.join(', ') : 'none'}`,
+            '',
+            '## Summary',
+            req.summary,
+            '',
+            '## Suggested Actions',
+            ...(actionsList.length ? actionsList.map((a) => `- ${a}`) : ['- Review diagnostic findings and plan scoped fix if aligned with user intent.']),
+            '',
+          ].join('\n');
+          if (wsRoot) {
+            const absPath = join(wsRoot, docRef);
+            mkdirSync(dirname(absPath), { recursive: true });
+            writeFileSync(absPath, docBody, 'utf8');
+          }
+          const advisoryLine = `[${escId}] ${req.title}: ${req.summary.slice(0, 200)} (doc=${docRef})`;
+          const pending = this.pendingInspectorEscalations.get(req.projectId) ?? [];
+          pending.push(advisoryLine);
+          this.pendingInspectorEscalations.set(req.projectId, pending.slice(-10));
+
+          const coordId = `coord-${req.projectId}`;
+          this.recordSessionEvent(req.projectId, coordId, {
+            kind: 'MESSAGE',
+            title: 'Diagnostic Escalation <- Inspector',
+            summary: `${req.title} (advisory · doc=${docRef})`,
+            detail: { escalationId: escId, relatedIds, suggestedActions: actionsList, docRef },
+          });
+
+          const record: InspectorEscalationRecord = {
+            id: escId,
+            title: req.title,
+            summary: req.summary,
+            suggestedActions: actionsList,
+            relatedIds,
+            docRef,
+            status: 'QUEUED',
+            createdAt: now,
+          };
+
+          if (req.wakeCoordinator && !entry.runtime.getState().stoppedScopes.includes('*')) {
+            if (this.openAiApiKey) {
+              const coordRes = await this.runLiveRoleSession({
+                projectId: req.projectId,
+                sessionId: coordId,
+                role: 'coordinator',
+                maxRounds: 6,
+                latestTurn: `An advisory diagnostic escalation arrived from the non-participating Inspector session (doc="${docRef}").\nTitle: ${req.title}\nSummary: ${req.summary}\nSuggested Actions:\n${actionsList.map((a) => `- ${a}`).join('\n')}\n\nReview the diagnostic note (documents.read) and respond with how you will address it. Only call plan.propose if a scoped fix aligns with binding user intent (INV-08).`,
+              });
+              record.status = 'DELIVERED_TO_COORDINATOR';
+              record.coordinatorReplyPreview = coordRes.replyText.slice(0, 320);
+            } else {
+              this.recordSessionEvent(req.projectId, coordId, {
+                kind: 'STATE',
+                title: 'Coordinator Acknowledged Inspector Note',
+                summary: `Queued advisory review for ${escId}: ${req.title}`,
+              });
+              record.status = 'DELIVERED_TO_COORDINATOR';
+              record.coordinatorReplyPreview = `Acknowledged advisory escalation ${escId} ("${req.title}") in deterministic mode.`;
+            }
+          }
+
+          const list = this.projectInspectorEscalations.get(req.projectId) ?? [];
+          list.unshift(record);
+          this.projectInspectorEscalations.set(req.projectId, list.slice(0, 50));
+          this.savePersistedSettings();
+          this.emitProjectUpdate(req.projectId, 'INSPECTOR_ESCALATED');
+          const health = computeInspectorHealth({
+            runtime: entry.runtime,
+            sessions: this.projectSessions.get(req.projectId) ?? [],
+            executionMode: eff.executionMode,
+          });
+          return {
+            id: req.id,
+            ok: true,
+            data: { escalation: record, escalations: list, health },
           };
         }
         case 'SET_OPENAI_API_KEY': {
@@ -2124,6 +2514,7 @@ export class BackendIpcHandler {
     totalInputTokens: number;
     reviewVerdict?: { verdict: string; summary: string; findings?: unknown[] };
     reportSubmitted?: { kind: string; summary: string; checklistIds?: string[]; verdict?: string };
+    uiWidgets?: InteractiveUiWidget[];
     error?: string;
   }> {
     const entry = this.runtimes.get(params.projectId);
@@ -2223,12 +2614,18 @@ export class BackendIpcHandler {
         ? `\n\nRECENT_SESSION_DIGEST:\n${sess.workingDigest.slice(-8).map((d) => `- ${d}`).join('\n')}`
         : '';
     const notices = this.pendingChecklistNotices.get(params.projectId) ?? [];
+    const inspEscalations =
+      params.role === 'coordinator' ? (this.pendingInspectorEscalations.get(params.projectId) ?? []) : [];
     const memoryContext =
       signals.length > 0
         ? `\n\nADVISORY_COGNITIVE_SIGNALS (ADAPTIVE_MEMORY.md):\n${signals.map((s) => `- [${s.type}] ${s.content} (refs: ${s.sourceRefs.join(', ')})`).join('\n')}`
         : '';
     const noticeContext =
       notices.length > 0 ? `\n\nCHECKLIST_REVISION_NOTICES:\n${notices.join('\n')}` : '';
+    const inspContext =
+      inspEscalations.length > 0
+        ? `\n\nINSPECTOR_DIAGNOSTIC_ESCALATIONS (advisory; cannot override binding user intent per INV-08):\n${inspEscalations.join('\n')}`
+        : '';
 
     const projection = entry.runtime.getStatusProjection();
     const effSettings = params.role === 'coordinator' ? this.getEffectiveSettings(params.projectId) : undefined;
@@ -2242,7 +2639,7 @@ export class BackendIpcHandler {
       reportLanguage: langPolicy.resolvedReportLanguage,
       priorMessages: sess?.rollingTurns ?? [],
       statusProjection: projection,
-      workingContext: `${execModeBanner}\n${params.workingContext ?? ''}${priorHandoffContext}${digestContext}${memoryContext}${noticeContext}`.trim() || undefined,
+      workingContext: `${execModeBanner}\n${params.workingContext ?? ''}${priorHandoffContext}${digestContext}${memoryContext}${noticeContext}${inspContext}`.trim() || undefined,
       latestTurn: params.latestTurn,
       availableBuiltinFeatures: allowedBuiltins,
       availableSkills: allowedSkills,
@@ -2279,6 +2676,7 @@ export class BackendIpcHandler {
     let latestRoundInputTokens = 0;
     let reviewVerdict: { verdict: string; summary: string; findings?: unknown[] } | undefined;
     let reportSubmitted: { kind: string; summary: string; checklistIds?: string[]; verdict?: string } | undefined;
+    const uiWidgets: InteractiveUiWidget[] = [];
     const maxRounds = params.maxRounds ?? 8;
 
     for (let round = 0; round < maxRounds; round++) {
@@ -2405,6 +2803,17 @@ export class BackendIpcHandler {
             onReportSubmitted: (r) => {
               reportSubmitted = r;
             },
+            onUiWidget: (w) => {
+              uiWidgets.push(w);
+            },
+            onDeliverableVerified: (ver) => {
+              const prev = this.projectDeliverableVerifications.get(params.projectId) ?? [];
+              prev.push(ver);
+              this.projectDeliverableVerifications.set(params.projectId, prev.slice(-15));
+              this.savePersistedSettings();
+              this.emitProjectUpdate(params.projectId, 'DELIVERABLE_VERIFIED');
+            },
+            hostBrowserVerify: this.hostBrowserVerify,
           },
           call,
         );
@@ -2599,6 +3008,7 @@ export class BackendIpcHandler {
       totalInputTokens,
       reviewVerdict,
       reportSubmitted,
+      uiWidgets: uiWidgets.length > 0 ? uiWidgets : undefined,
     };
   }
 
@@ -3059,11 +3469,52 @@ export class BackendIpcHandler {
       const artifactRefs = [...new Set([reportDocRef, ...handoffRefs])].filter(
         (ref) => !wsRoot || existsSync(join(wsRoot, ref)),
       );
+      const reportWidgets: InteractiveUiWidget[] = [...(repRes.uiWidgets ?? [])];
+      if (wsRoot) {
+        const discovery = discoverDeliverables(wsRoot);
+        if (
+          discovery.suggestedEntry &&
+          !reportWidgets.some((w) => w.kind === 'deliverable-preview')
+        ) {
+          const latestVer = (this.projectDeliverableVerifications.get(projectId) ?? []).at(-1);
+          reportWidgets.push({
+            id: `w-prev-${this.clock.now()}`,
+            kind: 'deliverable-preview',
+            title:
+              langPolicy.resolvedReportLanguage === 'ko'
+                ? `결과물 미리보기 (${discovery.suggestedEntry})`
+                : `Live Deliverable Preview (${discovery.suggestedEntry})`,
+            entryPath: discovery.suggestedEntry,
+            verificationId: latestVer?.id,
+            actions: [
+              {
+                label: langPolicy.resolvedReportLanguage === 'ko' ? '검증 및 테스트' : 'Verify & Test',
+                style: 'primary',
+                actionType: 'verify-deliverable',
+                entryPath: discovery.suggestedEntry,
+                testCommand: discovery.suggestedTestCommand,
+              },
+              {
+                label: langPolicy.resolvedReportLanguage === 'ko' ? '전체 미리보기 탭' : 'Open Preview Tab',
+                style: 'secondary',
+                actionType: 'preview-deliverable',
+                entryPath: discovery.suggestedEntry,
+              },
+              {
+                label: langPolicy.resolvedReportLanguage === 'ko' ? '폴더로 동기화' : 'Sync to Folder',
+                style: 'secondary',
+                actionType: 'sync-workspace',
+              },
+            ],
+          });
+        }
+      }
       history.push({
         id: `rep-${this.clock.now()}`,
         role: 'report',
         reportKind,
         artifactRefs,
+        uiWidgets: reportWidgets.length > 0 ? reportWidgets : undefined,
         text: finalReportText,
         steps: [
           ...coordRes.steps.slice(0, 4),
@@ -3089,6 +3540,7 @@ export class BackendIpcHandler {
   ): Promise<{
     replyText: string;
     steps: Array<{ label: string; role: string; sessionId: string; status: 'done' }>;
+    uiWidgets?: InteractiveUiWidget[];
   }> {
     const seqNum = (this.projectSessions.get(projectId)?.length ?? 0) + 1;
     const chkId = `chk-${seqNum}`;
@@ -3247,8 +3699,41 @@ export class BackendIpcHandler {
         ? `**${text.slice(0, 60)}** 작업을 완료했습니다.\n\n- 체크리스트 \`${chkId}\`를 \`${coordSess.sessionId}\`에서 영문 사고 정책으로 정리했습니다\n- 재사용 워커 \`${execId}\` (재사용 #${execSess.reuseCount}, 캐시 적중 ${execSess.cacheHitRatePct}%)에서 실행했습니다\n- 독립 검토 \`${revId}\`에서 \`PASS\` 판정을 받았습니다`
         : `Completed **${text.slice(0, 60)}**.\n\n- Elaborated checklist \`${chkId}\` under \`${coordSess.sessionId}\` (Think in English)\n- Executed in warm session \`${execId}\` (reuse #${execSess.reuseCount}, cache hit ${execSess.cacheHitRatePct}%)\n- Independent \`RESULT\` review passed in \`${revId}\``;
 
+    const wsRoot = this.onboarding.getProject(projectId)?.source.managedWorkspaceRef;
+    const detWidgets: InteractiveUiWidget[] = [];
+    if (wsRoot) {
+      const discovery = discoverDeliverables(wsRoot);
+      if (discovery.suggestedEntry) {
+        detWidgets.push({
+          id: `w-det-prev-${this.clock.now()}`,
+          kind: 'deliverable-preview',
+          title:
+            langPolicy.resolvedReportLanguage === 'ko'
+              ? `결과물 미리보기 (${discovery.suggestedEntry})`
+              : `Live Deliverable Preview (${discovery.suggestedEntry})`,
+          entryPath: discovery.suggestedEntry,
+          actions: [
+            {
+              label: langPolicy.resolvedReportLanguage === 'ko' ? '검증 및 테스트' : 'Verify & Test',
+              style: 'primary',
+              actionType: 'verify-deliverable',
+              entryPath: discovery.suggestedEntry,
+              testCommand: discovery.suggestedTestCommand,
+            },
+            {
+              label: langPolicy.resolvedReportLanguage === 'ko' ? '미리보기 탭 열기' : 'Open Preview Tab',
+              style: 'secondary',
+              actionType: 'preview-deliverable',
+              entryPath: discovery.suggestedEntry,
+            },
+          ],
+        });
+      }
+    }
+
     return {
       replyText,
+      uiWidgets: detWidgets.length > 0 ? detWidgets : undefined,
       steps: [
         { label: `Intake parsed (${chkId})`, role: 'conversation', sessionId: convSess.sessionId, status: 'done' },
         { label: `Executed & HANDOFF`, role: 'executor', sessionId: execId, status: 'done' },
@@ -3297,6 +3782,7 @@ export class BackendIpcHandler {
       messages: this.projectMessages.get(projectId) ?? [],
       pipelineRunning: this.runningPipelines.has(projectId),
       memorySummary: this.getProjectMemorySummary(projectId),
+      deliverableVerifications: this.projectDeliverableVerifications.get(projectId) ?? [],
       budgetUsedTokens: entry.runtime.budget.getUsedTokens(projectId, 'WORK'),
       persistenceMetrics: entry.persistence.getMetrics(),
     };
@@ -3418,11 +3904,66 @@ export class BackendIpcHandler {
 }
 
 export function startInheritedIpcServer(appDataRoot: string): void {
-  const handler = new BackendIpcHandler(appDataRoot, (ev) => {
-    process.send?.(ev);
-  });
+  const pendingRpc = new Map<string, { resolve: (data: unknown) => void; reject: (err: Error) => void }>();
+
+  const callHostRpc = (method: string, payload: unknown): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      if (typeof process.send !== 'function') {
+        reject(new Error('HOST_RPC_UNAVAILABLE'));
+        return;
+      }
+      const rpcId = `hrpc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const timer = setTimeout(() => {
+        pendingRpc.delete(rpcId);
+        reject(new Error(`HOST_RPC_TIMEOUT:${method}`));
+      }, 25_000);
+      pendingRpc.set(rpcId, {
+        resolve: (d) => {
+          clearTimeout(timer);
+          resolve(d);
+        },
+        reject: (e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      });
+      process.send({ kind: 'HOST_RPC_REQUEST', rpcId, method, payload });
+    });
+
+  const hostBrowserVerify: HostBrowserVerifyFn | undefined =
+    typeof process.send === 'function'
+      ? async (req) => {
+          try {
+            return (await callHostRpc('BROWSER_VERIFY_BUNDLE', req)) as HostBrowserVerifyResult;
+          } catch (err) {
+            return {
+              status: 'UNAVAILABLE',
+              consoleErrors: [],
+              pageErrors: [],
+              assertionResults: [],
+              reason: err instanceof Error ? err.message : 'HOST_RPC_FAILED',
+            };
+          }
+        }
+      : undefined;
+
+  const handler = new BackendIpcHandler(
+    appDataRoot,
+    (ev) => {
+      process.send?.(ev);
+    },
+    hostBrowserVerify,
+  );
   if (typeof process.send === 'function') {
     process.on('message', (msg: unknown) => {
+      const m = msg as { kind?: string; rpcId?: string; ok?: boolean; data?: unknown; error?: string } | null;
+      if (m?.kind === 'HOST_RPC_RESPONSE' && m.rpcId && pendingRpc.has(m.rpcId)) {
+        const entry = pendingRpc.get(m.rpcId)!;
+        pendingRpc.delete(m.rpcId);
+        if (m.ok) entry.resolve(m.data);
+        else entry.reject(new Error(m.error ?? 'HOST_RPC_ERROR'));
+        return;
+      }
       void handler.handle(msg).then((res) => {
         process.send?.(res);
       });

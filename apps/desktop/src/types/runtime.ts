@@ -12,6 +12,79 @@ export interface ChatStepSummary {
   status: 'done' | 'running' | 'failed';
 }
 
+export interface InteractiveWidgetAction {
+  label: string;
+  style?: 'primary' | 'secondary' | 'danger';
+  actionType: 'send-prompt' | 'preview-deliverable' | 'verify-deliverable' | 'sync-workspace' | 'open-detail' | 'open-tab';
+  prompt?: string;
+  entryPath?: string;
+  testCommand?: string;
+  detailKind?: 'checklist' | 'milestone';
+  entityId?: string;
+  tabKind?: 'watch' | 'pipeline' | 'memory' | 'inspector' | 'preview';
+}
+
+export interface InteractiveUiWidget {
+  id: string;
+  kind: 'html' | 'actions' | 'metrics' | 'deliverable-preview';
+  title: string;
+  description?: string;
+  html?: string;
+  height?: number;
+  entryPath?: string;
+  actions?: InteractiveWidgetAction[];
+  items?: Array<{ label: string; value: string; status?: 'ok' | 'warn' | 'fail' | 'info'; detail?: string }>;
+  table?: { columns: string[]; rows: string[][] };
+  verificationId?: string;
+}
+
+export interface DeliverableDiscoveryResult {
+  entries: string[];
+  testFiles: string[];
+  packageScripts: Record<string, string>;
+  suggestedEntry?: string;
+  suggestedTestCommand?: string;
+  totalFiles: number;
+}
+
+export interface DeliverableVerificationResult {
+  id: string;
+  entryPath?: string;
+  overallStatus: 'PASS' | 'WARN' | 'FAIL';
+  staticChecks: {
+    entryExists: boolean;
+    missingAssets: string[];
+    syntaxErrors: Array<{ file: string; message: string }>;
+    inlinedAssetsCount: number;
+  };
+  testRun?: {
+    command: string;
+    status: 'PASS' | 'FAIL' | 'SKIPPED';
+    exitCode?: number;
+    stdout: string;
+    stderr: string;
+    backend?: string;
+    reason?: string;
+  };
+  browserRun?: {
+    status: 'PASS' | 'FAIL' | 'UNAVAILABLE';
+    title?: string;
+    visibleElements?: number;
+    canvasCount?: number;
+    svgCount?: number;
+    textPreview?: string;
+    consoleErrors: string[];
+    pageErrors: string[];
+    assertionResults: Array<{ label: string; passed: boolean; detail?: string }>;
+    durationMs?: number;
+    reason?: string;
+  };
+  screenshotPath?: string;
+  screenshotDataUrl?: string;
+  reportDocPath?: string;
+  verifiedAt: number;
+}
+
 export interface ChatItem {
   id: string;
   role: 'user' | 'assistant' | 'report';
@@ -19,6 +92,7 @@ export interface ChatItem {
   steps?: ChatStepSummary[];
   attachments?: ChatAttachment[];
   artifactRefs?: string[];
+  uiWidgets?: InteractiveUiWidget[];
   reportKind?: 'PROGRESS' | 'REVIEW' | 'BLOCKED' | 'FINAL';
   timestamp: number;
 }
@@ -132,9 +206,21 @@ export interface RuntimeInternalSnapshot {
   };
 }
 
-export type MdiTabKind = 'chat' | 'observer' | 'pipeline' | 'watch' | 'memory' | 'detail' | 'capabilities' | 'settings' | 'inspector';
+export type MdiTabKind = 'chat' | 'observer' | 'pipeline' | 'watch' | 'memory' | 'detail' | 'capabilities' | 'settings' | 'inspector' | 'preview';
+
+export type WorkspaceViewMode = 'simple' | 'advanced' | 'deep';
+
+export type AdvancedDeckTab = 'watch' | 'pipeline' | 'memory' | 'inspector' | 'observer' | 'capabilities' | 'preview' | 'detail';
 
 export type DetailTabKind = 'activity' | 'checklist' | 'milestone';
+
+export interface ActiveDetailTarget {
+  detailKind: DetailTabKind;
+  entityId?: string;
+  sessionId?: string;
+  eventSeq?: number;
+  title: string;
+}
 
 export type ReportLanguageSetting = 'auto' | 'en' | 'ko' | 'ja' | 'zh';
 
@@ -229,6 +315,62 @@ export interface SkillCatalogEntry {
   policySource: 'app-default' | 'project-override';
 }
 
+export interface InspectorFinding {
+  title: string;
+  severity: 'info' | 'warn' | 'critical';
+  detail: string;
+  suggestedAction: string;
+}
+
+export interface InspectorChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  steps?: Array<{ label: string; status: 'done' | 'failed'; summary?: string }>;
+  findings?: InspectorFinding[];
+  timestamp: number;
+}
+
+export interface InspectorEscalationRecord {
+  id: string;
+  title: string;
+  summary: string;
+  suggestedActions: string[];
+  relatedIds: string[];
+  docRef: string;
+  status: 'QUEUED' | 'DELIVERED_TO_COORDINATOR';
+  coordinatorReplyPreview?: string;
+  createdAt: number;
+}
+
+export interface InspectorHealthSnapshot {
+  totalSessions: number;
+  runningCount: number;
+  warmIdleCount: number;
+  archivedCount: number;
+  avgCacheHitPct: number;
+  totalCachedTokens: number;
+  totalInputTokens: number;
+  openChecklists: number;
+  blockedMilestones: string[];
+  failedMilestones: string[];
+  recentToolErrors: Array<{ sessionId: string; seq: number; title: string; summary: string }>;
+  anomalies: Array<{
+    severity: 'warn' | 'critical' | 'info';
+    code: string;
+    message: string;
+    relatedId?: string;
+  }>;
+}
+
+export interface InspectorSessionMeta {
+  modelId?: string;
+  totalInputTokens: number;
+  totalCachedTokens: number;
+  cacheHitRatePct: number;
+  turns: number;
+}
+
 export interface SandboxConfigState {
   backend: string;
   allowNetwork: boolean;
@@ -311,6 +453,7 @@ export interface ProjectUiState {
   checklists: ChecklistInspectItem[];
   milestones: MilestoneInspectItem[];
   sessions: SessionTimelineEntry[];
+  deliverableVerifications: DeliverableVerificationResult[];
   internalSnapshot: RuntimeInternalSnapshot;
   composerDraft: string;
   mdiGroups: MdiTabGroup[];

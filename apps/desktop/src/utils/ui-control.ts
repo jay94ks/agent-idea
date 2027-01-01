@@ -34,6 +34,8 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
               storageKind: store.storageKind,
               selectedModel: store.selectedModel,
               locale: store.locale,
+              workspaceViewMode: store.workspaceViewMode,
+              advancedDeckTab: store.advancedDeckTab,
               appReportLanguage: store.appReportLanguage,
               appThinkInEnglish: store.appThinkInEnglish,
               effectiveReportLanguage: store.effectiveReportLanguage,
@@ -130,6 +132,35 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
           reply({ ok: true, locale: store.locale });
           return;
         }
+        case 'SET_VIEW_MODE': {
+          const rawMode = String(p.mode ?? '');
+          if (rawMode !== 'simple' && rawMode !== 'advanced' && rawMode !== 'deep') {
+            reply({ ok: false, error: `INVALID_VIEW_MODE:${rawMode}` });
+            return;
+          }
+          await store.setWorkspaceViewMode(rawMode);
+          reply({ ok: true, workspaceViewMode: store.workspaceViewMode });
+          return;
+        }
+        case 'SET_ADVANCED_TAB': {
+          const rawTab = String(p.tab ?? '');
+          if (
+            rawTab !== 'watch' &&
+            rawTab !== 'pipeline' &&
+            rawTab !== 'memory' &&
+            rawTab !== 'inspector' &&
+            rawTab !== 'observer' &&
+            rawTab !== 'capabilities' &&
+            rawTab !== 'preview' &&
+            rawTab !== 'detail'
+          ) {
+            reply({ ok: false, error: `INVALID_ADVANCED_TAB:${rawTab}` });
+            return;
+          }
+          store.setAdvancedDeckTab(rawTab);
+          reply({ ok: true, advancedDeckTab: store.advancedDeckTab });
+          return;
+        }
         case 'SET_LANGUAGE_POLICY': {
           if (p.scope === 'project') {
             await store.setProjectLanguagePolicyOverride({
@@ -162,8 +193,59 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
           return;
         }
         case 'OPEN_TAB': {
-          store.openMdiTab(p.kind as 'chat' | 'observer' | 'pipeline' | 'watch' | 'memory' | 'detail' | 'capabilities' | 'settings' | 'inspector', String(p.title ?? 'Tab'));
+          store.openMdiTab(p.kind as 'chat' | 'observer' | 'pipeline' | 'watch' | 'memory' | 'detail' | 'capabilities' | 'settings' | 'inspector' | 'preview', String(p.title ?? 'Tab'));
           reply({ ok: true });
+          return;
+        }
+        case 'LIST_DELIVERABLES': {
+          const d = await store.refreshDeliverables();
+          reply({
+            ok: Boolean(d),
+            discovery: d,
+            verificationsCount: store.currentProject?.deliverableVerifications.length ?? 0,
+          });
+          return;
+        }
+        case 'VERIFY_DELIVERABLE': {
+          const res = await store.verifyDeliverable({
+            entryPath: p.entryPath ? String(p.entryPath) : undefined,
+            testCommand: p.testCommand ? String(p.testCommand) : undefined,
+            runTests: typeof p.runTests === 'boolean' ? p.runTests : true,
+            captureScreenshot: typeof p.captureScreenshot === 'boolean' ? p.captureScreenshot : true,
+            assertions: Array.isArray(p.assertions) ? (p.assertions as Array<{ label?: string; selector?: string; click?: boolean; expectExists?: boolean; expectText?: string }>) : undefined,
+          });
+          reply({
+            ok: Boolean(res),
+            result: res
+              ? {
+                  ...res,
+                  screenshotDataUrl: res.screenshotDataUrl ? `[data-url:${res.screenshotDataUrl.length}]` : undefined,
+                }
+              : null,
+          });
+          return;
+        }
+        case 'OPEN_PREVIEW': {
+          store.openDeliverablePreview(p.entryPath ? String(p.entryPath) : undefined);
+          reply({ ok: true, previewEntryPath: store.previewEntryPath, workspaceViewMode: store.workspaceViewMode, advancedDeckTab: store.advancedDeckTab });
+          return;
+        }
+        case 'INJECT_DEMO_WIDGET': {
+          const cur = store.currentProject;
+          if (!cur) {
+            reply({ ok: false, error: 'NO_ACTIVE_PROJECT' });
+            return;
+          }
+          const widgets = Array.isArray(p.widgets) ? p.widgets : [];
+          cur.messages.push({
+            id: `demo-w-${Date.now()}`,
+            role: 'report',
+            reportKind: 'PROGRESS',
+            text: String(p.text ?? 'Interactive widget preview:'),
+            uiWidgets: widgets as never[],
+            timestamp: Date.now(),
+          });
+          reply({ ok: true, totalMessages: cur.messages.length });
           return;
         }
         case 'OPEN_DETAIL': {
@@ -179,6 +261,28 @@ export function attachUiControlBridge(store: ReturnType<typeof useRuntimeStore>)
             return;
           }
           reply({ ok: true });
+          return;
+        }
+        case 'INSPECTOR_CHAT': {
+          await store.sendInspectorChat(String(p.text ?? ''), p.modelId ? String(p.modelId) : undefined);
+          reply({
+            ok: true,
+            messagesCount: store.inspectorSession.messages.length,
+            lastMessage: store.inspectorSession.messages[store.inspectorSession.messages.length - 1] ?? null,
+            meta: store.inspectorSession.meta,
+            health: store.inspectorSession.health,
+          });
+          return;
+        }
+        case 'INSPECTOR_FORWARD': {
+          const esc = await store.forwardInspectorToCoordinator({
+            title: String(p.title ?? 'Inspector Diagnostic Note'),
+            summary: String(p.summary ?? ''),
+            suggestedActions: Array.isArray(p.suggestedActions) ? p.suggestedActions.map(String) : [],
+            relatedIds: Array.isArray(p.relatedIds) ? p.relatedIds.map(String) : [],
+            wakeCoordinator: Boolean(p.wakeCoordinator),
+          });
+          reply({ ok: Boolean(esc), escalation: esc, escalationsCount: store.inspectorSession.escalations.length });
           return;
         }
         case 'SELECT_OBSERVER_SESSION': {

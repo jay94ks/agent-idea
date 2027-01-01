@@ -209,6 +209,9 @@ watch(
           <button class="btn-secondary btn-xs" @click="store.openMdiTab('pipeline', t('tabs.pipeline'))">
             {{ t('detail.openPipelineBtn') }}
           </button>
+          <button class="btn-secondary btn-xs" @click="store.openInspectorWithPrompt(`Diagnose checklist ${checklist.id} (${checklist.subject}) — inspect linked milestones, docs, and activity events.`, `checklist:${checklist.id}`)">
+            {{ t('inspectorChat.diagnoseBtn') }}
+          </button>
           <button class="btn-primary btn-xs" @click="store.discussInMainChat(checklist.id)">
             {{ t('detail.discussBtn') }}
           </button>
@@ -330,6 +333,9 @@ watch(
             @click="store.openObserverForSession(milestone.assignedSessionId)"
           >
             {{ t('detail.openObserverBtn') }}
+          </button>
+          <button class="btn-secondary btn-xs" @click="store.openInspectorWithPrompt(`Diagnose milestone ${milestone.id} (${milestone.title || milestone.id}, state=${milestone.state}) — inspect dependencies, verdict, and execution events.`, `milestone:${milestone.id}`)">
+            {{ t('inspectorChat.diagnoseBtn') }}
           </button>
           <button class="btn-primary btn-xs" @click="store.discussInMainChat(milestone.id)">
             {{ t('detail.discussBtn') }}
@@ -496,6 +502,9 @@ watch(
         <div class="detail-actions">
           <button class="btn-secondary btn-xs" @click="store.openObserverForSession(activitySession.sessionId)">
             {{ t('detail.openObserverBtn') }}
+          </button>
+          <button class="btn-secondary btn-xs" @click="store.openInspectorWithPrompt(`Diagnose activity ${activitySession.sessionId}#${activityEvent.seq} (${activityEvent.title}) — trace root cause and surrounding events.`, `activity:${activitySession.sessionId}#${activityEvent.seq}`)">
+            {{ t('inspectorChat.diagnoseBtn') }}
           </button>
           <button class="btn-primary btn-xs" @click="store.discussInMainChat(`${activitySession.sessionId}#${activityEvent.seq}`)">
             {{ t('detail.discussBtn') }}

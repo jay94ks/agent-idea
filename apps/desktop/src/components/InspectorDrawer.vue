@@ -27,6 +27,9 @@ const activeSessions = computed(() =>
         <button class="btn-xs" :title="t('inspector.openWatchTooltip')" @click="store.openMdiTab('watch', t('tabs.watch'))">
           {{ t('inspector.activeWatchBtn') }}
         </button>
+        <button class="btn-xs" :title="t('inspectorChat.title')" @click="store.openMdiTab('inspector', t('tabs.inspector'))">
+          {{ t('inspectorChat.diagnoseBtn') }}
+        </button>
         <button class="btn-xs" :title="t('inspector.refreshTooltip')" @click="store.refreshProjectInspector()">↻</button>
       </div>
     </div>

@@ -50,6 +50,25 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     },
     {
       type: 'function',
+      name: 'deliverable.inspect',
+      description: 'Discover HTML deliverable entry points, test files, and package scripts in the project workspace',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'ui.render_widget',
+      description: 'Attach an interactive widget (sandboxed html, action buttons, metrics/verification table, or live deliverable-preview card) to your reply',
+      parameters: {
+        type: 'object',
+        properties: {
+          widget: { type: 'object' },
+        },
+        required: ['widget'],
+        additionalProperties: false,
+      },
+    },
+    {
+      type: 'function',
       name: 'sessions.list_relevant',
       description: 'List active and archived sessions in the current project',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -119,6 +138,12 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
       name: 'memory.recall',
       description: 'Intentionally search authorized experiential memory entries for this role',
       parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'deliverable.inspect',
+      description: 'Discover HTML deliverable entry points, test files, and package scripts in the project workspace',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
       type: 'function',
@@ -200,6 +225,28 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     },
     {
       type: 'function',
+      name: 'deliverable.inspect',
+      description: 'Discover HTML deliverable entry points, test files, and package scripts in the project workspace',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'deliverable.verify',
+      description: 'Verify deliverable bundle assets/JS syntax, optionally run tests (in TRUSTED_HOST_EXECUTION), and inspect rendered DOM/errors/screenshot in a sandboxed headless browser',
+      parameters: {
+        type: 'object',
+        properties: {
+          entryPath: { type: 'string' },
+          testCommand: { type: 'string' },
+          runTests: { type: 'boolean' },
+          captureScreenshot: { type: 'boolean' },
+          assertions: { type: 'array', items: { type: 'object' } },
+        },
+        additionalProperties: false,
+      },
+    },
+    {
+      type: 'function',
       name: 'execution.checkpoint',
       description: 'Record a durable progress checkpoint and touched-file summary',
       parameters: {
@@ -259,6 +306,28 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     },
     {
       type: 'function',
+      name: 'deliverable.inspect',
+      description: 'Discover HTML deliverable entry points, test files, and package scripts in the project workspace',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'deliverable.verify',
+      description: 'Verify deliverable bundle assets/JS syntax, optionally run tests (in TRUSTED_HOST_EXECUTION), and inspect rendered DOM/errors/screenshot in a sandboxed headless browser',
+      parameters: {
+        type: 'object',
+        properties: {
+          entryPath: { type: 'string' },
+          testCommand: { type: 'string' },
+          runTests: { type: 'boolean' },
+          captureScreenshot: { type: 'boolean' },
+          assertions: { type: 'array', items: { type: 'object' } },
+        },
+        additionalProperties: false,
+      },
+    },
+    {
+      type: 'function',
       name: 'review.submit_verdict',
       description: 'Submit a structured ReviewVerdict for pinned inputs',
       parameters: { type: 'object', properties: { verdict: { type: 'object' } }, required: ['verdict'], additionalProperties: false },
@@ -310,6 +379,41 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
       name: 'workspace.read',
       description: 'Read an artifact or file in the workspace for verification',
       parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'deliverable.inspect',
+      description: 'Discover HTML deliverable entry points, test files, and package scripts in the project workspace',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+    {
+      type: 'function',
+      name: 'deliverable.verify',
+      description: 'Verify deliverable bundle assets/JS syntax, optionally run tests (in TRUSTED_HOST_EXECUTION), and inspect rendered DOM/errors/screenshot in a sandboxed headless browser',
+      parameters: {
+        type: 'object',
+        properties: {
+          entryPath: { type: 'string' },
+          testCommand: { type: 'string' },
+          runTests: { type: 'boolean' },
+          captureScreenshot: { type: 'boolean' },
+          assertions: { type: 'array', items: { type: 'object' } },
+        },
+        additionalProperties: false,
+      },
+    },
+    {
+      type: 'function',
+      name: 'ui.render_widget',
+      description: 'Attach an interactive widget (sandboxed html, action buttons, metrics/verification table, or live deliverable-preview card) to your published report',
+      parameters: {
+        type: 'object',
+        properties: {
+          widget: { type: 'object' },
+        },
+        required: ['widget'],
+        additionalProperties: false,
+      },
     },
     {
       type: 'function',

@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import ActiveWatchPane from './components/ActiveWatchPane.vue';
+import AdvancedWorkspaceView from './components/AdvancedWorkspaceView.vue';
 import CapabilitiesPane from './components/CapabilitiesPane.vue';
 import ChatPane from './components/ChatPane.vue';
+import DeliverablePreviewPane from './components/DeliverablePreviewPane.vue';
 import InspectorDrawer from './components/InspectorDrawer.vue';
+import InspectorSessionPane from './components/InspectorSessionPane.vue';
 import ItemDetailPane from './components/ItemDetailPane.vue';
 import MemoryPane from './components/MemoryPane.vue';
 import ModalsOverlay from './components/ModalsOverlay.vue';
@@ -11,6 +14,7 @@ import PipelinePane from './components/PipelinePane.vue';
 import SessionObserverPane from './components/SessionObserverPane.vue';
 import SettingsPane from './components/SettingsPane.vue';
 import SidebarProjects from './components/SidebarProjects.vue';
+import SimpleWorkspaceView from './components/SimpleWorkspaceView.vue';
 import TopMenuBar from './components/TopMenuBar.vue';
 import { useI18n } from './i18n';
 import { type MdiTab, type MdiTabGroup, useRuntimeStore } from './stores/runtime';
@@ -50,8 +54,12 @@ function formatTabTitle(tab: MdiTab): string {
       return t('tabs.observer');
     case 'capabilities':
       return t('tabs.capabilities');
+    case 'preview':
+      return t('tabs.preview');
     case 'settings':
       return t('tabs.settings');
+    case 'inspector':
+      return t('tabs.inspector');
     default:
       return tab.title;
   }
@@ -99,70 +107,80 @@ function onTabDropOnGroup(toGroupId: string) {
           </div>
         </main>
 
-        <!-- VS Code-style Per-Project MDI Split Groups -->
-        <div v-else class="mdi-container">
-          <div
-            v-for="group in store.currentProject.mdiGroups"
-            :key="group.groupId"
-            :class="['mdi-group', { focused: group.groupId === store.currentProject.activeGroupId }]"
-            @dragover.prevent
-            @drop="onTabDropOnGroup(group.groupId)"
-          >
-            <div class="mdi-tab-bar">
-              <div class="mdi-tabs">
-                <div
-                  v-for="tab in group.tabs"
-                  :key="tab.id"
-                  draggable="true"
-                  @dragstart="onTabDragStart(group.groupId, tab.id)"
-                  @click="store.activateMdiTab(group.groupId, tab.id)"
-                  :class="['mdi-tab', { active: tab.id === group.activeTabId }]"
-                >
-                  <span>{{ formatTabTitle(tab) }}</span>
-                  <button
-                    v-if="tab.closable"
-                    type="button"
-                    class="mdi-tab-close"
-                    @click.stop="store.closeMdiTab(group.groupId, tab.id)"
-                  >
-                    ×
-                  </button>
-                </div>
-              </div>
-              <button
-                v-if="getActiveTab(group)"
-                type="button"
-                class="btn-xs"
-                :title="t('tabs.splitRight')"
-                @click="store.splitMdiTabRight(group.groupId, getActiveTab(group)!.id)"
-              >
-                {{ t('tabs.splitBtn') }}
-              </button>
-            </div>
+        <!-- Simple Workspace View -->
+        <SimpleWorkspaceView v-else-if="store.workspaceViewMode === 'simple'" />
 
-            <div class="mdi-pane-content">
-              <ChatPane v-if="getActiveTab(group)?.kind === 'chat'" />
-              <SessionObserverPane
-                v-else-if="getActiveTab(group)?.kind === 'observer'"
-                :session-id="getActiveTab(group)?.sessionId"
-              />
-              <PipelinePane v-else-if="getActiveTab(group)?.kind === 'pipeline'" />
-              <MemoryPane v-else-if="getActiveTab(group)?.kind === 'memory'" />
-              <ItemDetailPane
-                v-else-if="getActiveTab(group)?.kind === 'detail'"
-                :detail-kind="getActiveTab(group)?.detailKind"
-                :entity-id="getActiveTab(group)?.entityId"
-                :session-id="getActiveTab(group)?.sessionId"
-                :event-seq="getActiveTab(group)?.eventSeq"
-              />
-              <ActiveWatchPane v-else-if="getActiveTab(group)?.kind === 'watch'" />
-              <CapabilitiesPane v-else-if="getActiveTab(group)?.kind === 'capabilities'" />
-              <SettingsPane v-else-if="getActiveTab(group)?.kind === 'settings'" scope="project" />
+        <!-- Advanced Split Workspace View -->
+        <AdvancedWorkspaceView v-else-if="store.workspaceViewMode === 'advanced'" />
+
+        <!-- Deep Analysis: VS Code-style Per-Project MDI Split Groups + Inspector -->
+        <template v-else>
+          <div class="mdi-container">
+            <div
+              v-for="group in store.currentProject.mdiGroups"
+              :key="group.groupId"
+              :class="['mdi-group', { focused: group.groupId === store.currentProject.activeGroupId }]"
+              @dragover.prevent
+              @drop="onTabDropOnGroup(group.groupId)"
+            >
+              <div class="mdi-tab-bar">
+                <div class="mdi-tabs">
+                  <div
+                    v-for="tab in group.tabs"
+                    :key="tab.id"
+                    draggable="true"
+                    @dragstart="onTabDragStart(group.groupId, tab.id)"
+                    @click="store.activateMdiTab(group.groupId, tab.id)"
+                    :class="['mdi-tab', { active: tab.id === group.activeTabId }]"
+                  >
+                    <span>{{ formatTabTitle(tab) }}</span>
+                    <button
+                      v-if="tab.closable"
+                      type="button"
+                      class="mdi-tab-close"
+                      @click.stop="store.closeMdiTab(group.groupId, tab.id)"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+                <button
+                  v-if="getActiveTab(group)"
+                  type="button"
+                  class="btn-xs"
+                  :title="t('tabs.splitRight')"
+                  @click="store.splitMdiTabRight(group.groupId, getActiveTab(group)!.id)"
+                >
+                  {{ t('tabs.splitBtn') }}
+                </button>
+              </div>
+
+              <div class="mdi-pane-content">
+                <ChatPane v-if="getActiveTab(group)?.kind === 'chat'" />
+                <SessionObserverPane
+                  v-else-if="getActiveTab(group)?.kind === 'observer'"
+                  :session-id="getActiveTab(group)?.sessionId"
+                />
+                <PipelinePane v-else-if="getActiveTab(group)?.kind === 'pipeline'" />
+                <MemoryPane v-else-if="getActiveTab(group)?.kind === 'memory'" />
+                <ItemDetailPane
+                  v-else-if="getActiveTab(group)?.kind === 'detail'"
+                  :detail-kind="getActiveTab(group)?.detailKind"
+                  :entity-id="getActiveTab(group)?.entityId"
+                  :session-id="getActiveTab(group)?.sessionId"
+                  :event-seq="getActiveTab(group)?.eventSeq"
+                />
+                <ActiveWatchPane v-else-if="getActiveTab(group)?.kind === 'watch'" />
+                <CapabilitiesPane v-else-if="getActiveTab(group)?.kind === 'capabilities'" />
+                <DeliverablePreviewPane v-else-if="getActiveTab(group)?.kind === 'preview'" />
+                <InspectorSessionPane v-else-if="getActiveTab(group)?.kind === 'inspector'" />
+                <SettingsPane v-else-if="getActiveTab(group)?.kind === 'settings'" scope="project" />
+              </div>
             </div>
           </div>
-        </div>
 
-        <InspectorDrawer v-if="store.inspectorOpen && store.currentProject" />
+          <InspectorDrawer v-if="store.inspectorOpen && store.currentProject" />
+        </template>
       </div>
     </div>
 

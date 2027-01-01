@@ -1,16 +1,26 @@
 import { defineStore } from 'pinia';
 import { translate, type UiLocale } from '../i18n';
 import type {
+  ActiveDetailTarget,
+  AdvancedDeckTab,
   BuiltinFeatureEntry,
   CatalogModelEntry,
   ChatAttachment,
   ChatItem,
   ChatStepSummary,
   ChecklistInspectItem,
+  DeliverableDiscoveryResult,
+  DeliverableVerificationResult,
   DetailTabKind,
   EmulatorCapabilitiesState,
   EmulatorConfigState,
   EmulatorProfileState,
+  InspectorChatMessage,
+  InspectorEscalationRecord,
+  InspectorHealthSnapshot,
+  InspectorSessionMeta,
+  InteractiveUiWidget,
+  InteractiveWidgetAction,
   MdiTab,
   MdiTabGroup,
   MdiTabKind,
@@ -24,6 +34,7 @@ import type {
   SessionTimelineEntry,
   SessionTimelineEvent,
   SkillCatalogEntry,
+  WorkspaceViewMode,
 } from '../types/runtime';
 
 export * from '../types/runtime';
@@ -73,6 +84,7 @@ function createProjectState(
     checklists: [],
     milestones: [],
     sessions: [],
+    deliverableVerifications: [],
     internalSnapshot: {
       asOfSeq: 0,
       pendingMutationsCount: 0,
@@ -139,6 +151,11 @@ export const useRuntimeStore = defineStore('runtime', {
     projectDocuments: [] as Array<{ path: string; category: 'checklist' | 'handoff' | 'report' | 'artifact' }>,
     selectedDocPath: '' as string,
     selectedDocContent: '' as string,
+    deliverableDiscovery: null as DeliverableDiscoveryResult | null,
+    previewEntryPath: '' as string,
+    previewHtml: '' as string,
+    previewConsoleLogs: [] as Array<{ level: 'warn' | 'error'; message: string; timestamp: number }>,
+    verifyingDeliverable: false,
     pipelineRunning: false,
     lastPushSeq: 0,
     lastLiveUpdateAt: 0,
@@ -229,6 +246,10 @@ export const useRuntimeStore = defineStore('runtime', {
     projectError: '' as string,
     selectedObserverSessionId: null as string | null,
     inspectorOpen: true,
+    workspaceViewMode: 'deep' as WorkspaceViewMode,
+    advancedDeckTab: 'watch' as AdvancedDeckTab,
+    activeDetailTarget: null as ActiveDetailTarget | null,
+    simpleDetailOpen: false,
     darkMode: false,
     locale: 'en' as UiLocale,
     appReportLanguage: 'auto' as ReportLanguageSetting,
@@ -263,6 +284,17 @@ export const useRuntimeStore = defineStore('runtime', {
     replyToReportId: null as string | null,
     sendingChat: false,
     syncNotice: '' as string,
+    inspectorSession: {
+      messages: [] as InspectorChatMessage[],
+      escalations: [] as InspectorEscalationRecord[],
+      meta: { totalInputTokens: 0, totalCachedTokens: 0, cacheHitRatePct: 0, turns: 0 } as InspectorSessionMeta,
+      health: null as InspectorHealthSnapshot | null,
+      sending: false,
+      forwarding: false,
+      draft: '',
+      focusContext: '',
+      modelId: 'gpt-6.3-astra',
+    },
   }),
 
   getters: {
@@ -326,6 +358,7 @@ export const useRuntimeStore = defineStore('runtime', {
           emulatorCapabilities?: EmulatorCapabilitiesState;
           darkMode?: boolean;
           locale?: UiLocale;
+          workspaceViewMode?: WorkspaceViewMode;
           reportLanguage?: ReportLanguageSetting;
           thinkInEnglish?: boolean;
           inspectorOpen?: boolean;
@@ -356,6 +389,13 @@ export const useRuntimeStore = defineStore('runtime', {
           this.locale = a.locale;
         } else {
           this.locale = 'en';
+        }
+        if (
+          a.workspaceViewMode === 'simple' ||
+          a.workspaceViewMode === 'advanced' ||
+          a.workspaceViewMode === 'deep'
+        ) {
+          this.workspaceViewMode = a.workspaceViewMode;
         }
         if (a.reportLanguage) this.appReportLanguage = a.reportLanguage;
         if (typeof a.thinkInEnglish === 'boolean') this.appThinkInEnglish = a.thinkInEnglish;
@@ -560,12 +600,23 @@ export const useRuntimeStore = defineStore('runtime', {
         milestones?: MilestoneInspectItem[];
         sessions?: SessionTimelineEntry[];
         messages?: ChatItem[];
+        deliverableVerifications?: DeliverableVerificationResult[];
         pipelineRunning?: boolean;
         memorySummary?: MemorySummaryState;
       };
       proj.checklists = snap.checklistsFull ?? snap.activeChecklists ?? proj.checklists;
       if (snap.milestones) proj.milestones = snap.milestones;
       if (snap.sessions) proj.sessions = snap.sessions;
+      if (Array.isArray(snap.deliverableVerifications)) {
+        // Preserve in-memory screenshotDataUrl for matching verification ids when backend pushes summary updates
+        const existingMap = new Map(
+          proj.deliverableVerifications.map((v) => [v.id, v.screenshotDataUrl]),
+        );
+        proj.deliverableVerifications = snap.deliverableVerifications.map((v) => ({
+          ...v,
+          screenshotDataUrl: v.screenshotDataUrl ?? existingMap.get(v.id),
+        }));
+      }
       if (Array.isArray(snap.messages) && snap.messages.length >= proj.messages.length) {
         proj.messages = snap.messages;
       }
@@ -749,6 +800,116 @@ export const useRuntimeStore = defineStore('runtime', {
       }
     },
 
+    async refreshInspectorSession(projectId = this.activeProjectId) {
+      if (!projectId) return;
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return;
+      const res = await send({ id: `iget-${Date.now()}`, type: 'INSPECTOR_GET_STATE', projectId });
+      if (res.ok && res.data) {
+        const d = res.data as {
+          messages?: InspectorChatMessage[];
+          escalations?: InspectorEscalationRecord[];
+          meta?: InspectorSessionMeta;
+          health?: InspectorHealthSnapshot;
+        };
+        this.inspectorSession.messages = d.messages ?? [];
+        this.inspectorSession.escalations = d.escalations ?? [];
+        if (d.meta) {
+          this.inspectorSession.meta = d.meta;
+          if (d.meta.modelId) this.inspectorSession.modelId = d.meta.modelId;
+        }
+        if (d.health) this.inspectorSession.health = d.health;
+      }
+    },
+
+    async sendInspectorChat(text: string, modelId?: string) {
+      const proj = this.currentProject;
+      const clean = text.trim();
+      if (!proj || !clean || this.inspectorSession.sending) return;
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return;
+      this.inspectorSession.sending = true;
+      this.inspectorSession.draft = '';
+      try {
+        const res = await send({
+          id: `ichat-${Date.now()}`,
+          type: 'INSPECTOR_CHAT_SEND',
+          projectId: proj.projectId,
+          text: clean,
+          modelId: modelId ?? this.inspectorSession.modelId,
+          focusContext: this.inspectorSession.focusContext || undefined,
+        });
+        if (res.ok && res.data) {
+          const d = res.data as {
+            messages?: InspectorChatMessage[];
+            meta?: InspectorSessionMeta;
+            health?: InspectorHealthSnapshot;
+          };
+          this.inspectorSession.messages = d.messages ?? [];
+          if (d.meta) this.inspectorSession.meta = d.meta;
+          if (d.health) this.inspectorSession.health = d.health;
+          this.inspectorSession.focusContext = '';
+        }
+      } finally {
+        this.inspectorSession.sending = false;
+      }
+    },
+
+    async clearInspectorChat() {
+      const proj = this.currentProject;
+      if (!proj) return;
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return;
+      await send({ id: `iclr-${Date.now()}`, type: 'INSPECTOR_CLEAR_CHAT', projectId: proj.projectId });
+      this.inspectorSession.messages = [];
+    },
+
+    async forwardInspectorToCoordinator(payload: {
+      title: string;
+      summary: string;
+      suggestedActions: string[];
+      relatedIds?: string[];
+      wakeCoordinator?: boolean;
+    }): Promise<InspectorEscalationRecord | null> {
+      const proj = this.currentProject;
+      if (!proj) return null;
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return null;
+      this.inspectorSession.forwarding = true;
+      try {
+        const res = await send({
+          id: `ifwd-${Date.now()}`,
+          type: 'INSPECTOR_FORWARD_TO_COORDINATOR',
+          projectId: proj.projectId,
+          title: payload.title,
+          summary: payload.summary,
+          suggestedActions: payload.suggestedActions,
+          relatedIds: payload.relatedIds,
+          wakeCoordinator: Boolean(payload.wakeCoordinator),
+        });
+        if (res.ok && res.data) {
+          const d = res.data as {
+            escalation?: InspectorEscalationRecord;
+            escalations?: InspectorEscalationRecord[];
+            health?: InspectorHealthSnapshot;
+          };
+          if (d.escalations) this.inspectorSession.escalations = d.escalations;
+          if (d.health) this.inspectorSession.health = d.health;
+          return d.escalation ?? null;
+        }
+        return null;
+      } finally {
+        this.inspectorSession.forwarding = false;
+      }
+    },
+
+    openInspectorWithPrompt(prompt: string, focusContext?: string) {
+      this.inspectorSession.focusContext = focusContext ?? '';
+      this.inspectorSession.draft = prompt;
+      this.openMdiTab('inspector', 'Inspector Chat');
+      void this.refreshInspectorSession();
+    },
+
     discussInMainChat(refLabel: string) {
       const proj = this.currentProject;
       if (!proj) return;
@@ -846,6 +1007,19 @@ export const useRuntimeStore = defineStore('runtime', {
     openChecklistDetail(checklistId: string) {
       const chk = this.currentProject?.checklists.find((c) => c.id === checklistId);
       const label = chk ? `Chk: ${chk.subject.slice(0, 18)}` : `Chk: ${checklistId}`;
+      this.activeDetailTarget = {
+        detailKind: 'checklist',
+        entityId: checklistId,
+        title: label,
+      };
+      if (this.workspaceViewMode === 'simple') {
+        this.simpleDetailOpen = true;
+        return;
+      }
+      if (this.workspaceViewMode === 'advanced') {
+        this.advancedDeckTab = 'detail';
+        return;
+      }
       this.openMdiTab('detail', label, {
         detailKind: 'checklist',
         entityId: checklistId,
@@ -855,6 +1029,19 @@ export const useRuntimeStore = defineStore('runtime', {
     openMilestoneDetail(milestoneId: string) {
       const ms = this.currentProject?.milestones.find((m) => m.id === milestoneId);
       const label = ms ? `MS: ${(ms.title || ms.id).slice(0, 18)}` : `MS: ${milestoneId}`;
+      this.activeDetailTarget = {
+        detailKind: 'milestone',
+        entityId: milestoneId,
+        title: label,
+      };
+      if (this.workspaceViewMode === 'simple') {
+        this.simpleDetailOpen = true;
+        return;
+      }
+      if (this.workspaceViewMode === 'advanced') {
+        this.advancedDeckTab = 'detail';
+        return;
+      }
       this.openMdiTab('detail', label, {
         detailKind: 'milestone',
         entityId: milestoneId,
@@ -862,12 +1049,207 @@ export const useRuntimeStore = defineStore('runtime', {
     },
 
     openActivityDetail(sessionId: string, eventSeq: number, title?: string) {
-      this.openMdiTab('detail', title ? `Act #${eventSeq}: ${title.slice(0, 16)}` : `Activity #${eventSeq}`, {
+      const label = title ? `Act #${eventSeq}: ${title.slice(0, 16)}` : `Activity #${eventSeq}`;
+      this.activeDetailTarget = {
+        detailKind: 'activity',
+        sessionId,
+        eventSeq,
+        entityId: `${sessionId}:${eventSeq}`,
+        title: label,
+      };
+      if (this.workspaceViewMode === 'simple') {
+        this.simpleDetailOpen = true;
+        return;
+      }
+      if (this.workspaceViewMode === 'advanced') {
+        this.advancedDeckTab = 'detail';
+        return;
+      }
+      this.openMdiTab('detail', label, {
         detailKind: 'activity',
         sessionId,
         eventSeq,
         entityId: `${sessionId}:${eventSeq}`,
       });
+    },
+
+    closeSimpleDetail() {
+      this.simpleDetailOpen = false;
+    },
+
+    closeAdvancedDetail() {
+      this.activeDetailTarget = null;
+      if (this.advancedDeckTab === 'detail') {
+        this.advancedDeckTab = 'watch';
+      }
+    },
+
+    pushPreviewConsoleLog(level: 'warn' | 'error', message: string) {
+      this.previewConsoleLogs.push({ level, message: message.slice(0, 500), timestamp: Date.now() });
+      if (this.previewConsoleLogs.length > 100) {
+        this.previewConsoleLogs.splice(0, this.previewConsoleLogs.length - 100);
+      }
+    },
+
+    async refreshDeliverables(projectId = this.activeProjectId) {
+      if (!projectId) return null;
+      const send = getBridgeApi()?.sendCommand;
+      if (!send) return null;
+      const res = await send({ id: `dlv-ls-${Date.now()}`, type: 'DELIVERABLE_LIST', projectId });
+      if (res.ok && res.data) {
+        const d = res.data as DeliverableDiscoveryResult & { verifications?: DeliverableVerificationResult[] };
+        this.deliverableDiscovery = {
+          entries: d.entries ?? [],
+          testFiles: d.testFiles ?? [],
+          packageScripts: d.packageScripts ?? {},
+          suggestedEntry: d.suggestedEntry,
+          suggestedTestCommand: d.suggestedTestCommand,
+          totalFiles: d.totalFiles ?? 0,
+        };
+        const proj = this.projects[projectId];
+        if (proj && Array.isArray(d.verifications)) {
+          const existingMap = new Map(proj.deliverableVerifications.map((v) => [v.id, v.screenshotDataUrl]));
+          proj.deliverableVerifications = d.verifications.map((v) => ({
+            ...v,
+            screenshotDataUrl: v.screenshotDataUrl ?? existingMap.get(v.id),
+          }));
+        }
+        return this.deliverableDiscovery;
+      }
+      return null;
+    },
+
+    async fetchDeliverableBundle(entryPath?: string): Promise<{ entryPath: string; bundledHtml: string } | null> {
+      const proj = this.currentProject;
+      const send = getBridgeApi()?.sendCommand;
+      if (!proj || !send) return null;
+      const res = await send({
+        id: `dlv-bdl-${Date.now()}`,
+        type: 'DELIVERABLE_PREVIEW_BUNDLE',
+        projectId: proj.projectId,
+        entryPath: entryPath || undefined,
+      });
+      if (res.ok && res.data) {
+        const d = res.data as { entryPath: string; bundledHtml: string };
+        return d;
+      }
+      return null;
+    },
+
+    async loadDeliverablePreview(entryPath?: string) {
+      const bdl = await this.fetchDeliverableBundle(entryPath);
+      if (bdl) {
+        this.previewEntryPath = bdl.entryPath;
+        this.previewHtml = bdl.bundledHtml;
+      }
+    },
+
+    async verifyDeliverable(options: {
+      entryPath?: string;
+      testCommand?: string;
+      runTests?: boolean;
+      captureScreenshot?: boolean;
+      assertions?: Array<{ label?: string; selector?: string; click?: boolean; expectExists?: boolean; expectText?: string }>;
+    } = {}): Promise<DeliverableVerificationResult | null> {
+      const proj = this.currentProject;
+      const send = getBridgeApi()?.sendCommand;
+      if (!proj || !send) return null;
+      this.verifyingDeliverable = true;
+      try {
+        const res = await send({
+          id: `dlv-ver-${Date.now()}`,
+          type: 'DELIVERABLE_VERIFY',
+          projectId: proj.projectId,
+          entryPath: options.entryPath,
+          testCommand: options.testCommand,
+          runTests: options.runTests ?? true,
+          captureScreenshot: options.captureScreenshot ?? true,
+          assertions: options.assertions,
+        });
+        if (res.ok && res.data) {
+          const result = res.data as DeliverableVerificationResult;
+          const idx = proj.deliverableVerifications.findIndex((v) => v.id === result.id);
+          if (idx >= 0) proj.deliverableVerifications[idx] = result;
+          else proj.deliverableVerifications.push(result);
+          return result;
+        }
+        return null;
+      } finally {
+        this.verifyingDeliverable = false;
+      }
+    },
+
+    openDeliverablePreview(entryPath?: string) {
+      if (entryPath) this.previewEntryPath = entryPath;
+      if (this.workspaceViewMode === 'simple') {
+        void this.setWorkspaceViewMode('advanced');
+        this.setAdvancedDeckTab('preview');
+      } else if (this.workspaceViewMode === 'advanced') {
+        this.setAdvancedDeckTab('preview');
+      } else {
+        this.openMdiTab('preview', translate(this.locale, 'tabs.preview'));
+      }
+      void this.refreshDeliverables();
+      void this.loadDeliverablePreview(entryPath || this.previewEntryPath || undefined);
+    },
+
+    async handleWidgetAction(action: InteractiveWidgetAction) {
+      switch (action.actionType) {
+        case 'send-prompt':
+          if (action.prompt) await this.sendPrompt(action.prompt);
+          break;
+        case 'preview-deliverable':
+          this.openDeliverablePreview(action.entryPath);
+          break;
+        case 'verify-deliverable':
+          this.openDeliverablePreview(action.entryPath);
+          await this.verifyDeliverable({
+            entryPath: action.entryPath,
+            testCommand: action.testCommand,
+            runTests: true,
+            captureScreenshot: true,
+          });
+          break;
+        case 'sync-workspace':
+          await this.syncWorkspaceToSource();
+          break;
+        case 'open-detail':
+          if (action.detailKind === 'checklist' && action.entityId) {
+            this.openChecklistDetail(action.entityId);
+          } else if (action.detailKind === 'milestone' && action.entityId) {
+            this.openMilestoneDetail(action.entityId);
+          }
+          break;
+        case 'open-tab':
+          if (action.tabKind === 'preview') this.openDeliverablePreview(action.entryPath);
+          else if (action.tabKind) this.openMdiTab(action.tabKind, action.tabKind);
+          break;
+      }
+    },
+
+    setAdvancedDeckTab(tab: AdvancedDeckTab) {
+      this.advancedDeckTab = tab;
+      if (tab === 'capabilities') {
+        void this.refreshCapabilities();
+      } else if (tab === 'inspector') {
+        void this.refreshInspectorSession();
+      } else if (tab === 'preview') {
+        void this.refreshDeliverables();
+        void this.loadDeliverablePreview(this.previewEntryPath || undefined);
+      }
+    },
+
+    async setWorkspaceViewMode(mode: WorkspaceViewMode) {
+      this.workspaceViewMode = mode;
+      this.simpleDetailOpen = false;
+      const send = getBridgeApi()?.sendCommand;
+      if (send) {
+        await send({
+          id: `app-vm-${Date.now()}`,
+          type: 'SET_APP_SETTINGS',
+          workspaceViewMode: mode,
+        });
+      }
     },
 
     openMdiTab(
@@ -884,6 +1266,57 @@ export const useRuntimeStore = defineStore('runtime', {
     ) {
       const proj = this.currentProject;
       if (!proj) return;
+      if (this.workspaceViewMode === 'advanced') {
+        if (options.sessionId && kind === 'observer') {
+          this.selectedObserverSessionId = options.sessionId;
+        }
+        if (kind === 'detail' && options.detailKind) {
+          this.activeDetailTarget = {
+            detailKind: options.detailKind,
+            entityId: options.entityId,
+            sessionId: options.sessionId,
+            eventSeq: options.eventSeq,
+            title,
+          };
+          this.advancedDeckTab = 'detail';
+          return;
+        }
+        if (
+          kind === 'watch' ||
+          kind === 'pipeline' ||
+          kind === 'memory' ||
+          kind === 'inspector' ||
+          kind === 'observer' ||
+          kind === 'capabilities' ||
+          kind === 'preview'
+        ) {
+          this.setAdvancedDeckTab(kind);
+          return;
+        }
+        if (kind === 'chat') {
+          return;
+        }
+      } else if (this.workspaceViewMode === 'simple') {
+        if (options.sessionId && kind === 'observer') {
+          this.selectedObserverSessionId = options.sessionId;
+        }
+        if (
+          kind === 'watch' ||
+          kind === 'pipeline' ||
+          kind === 'memory' ||
+          kind === 'inspector' ||
+          kind === 'observer' ||
+          kind === 'capabilities' ||
+          kind === 'preview'
+        ) {
+          void this.setWorkspaceViewMode('advanced');
+          this.setAdvancedDeckTab(kind);
+          return;
+        }
+        if (kind === 'chat') {
+          return;
+        }
+      }
       const groupId = options.targetGroupId ?? proj.activeGroupId;
       const group = proj.mdiGroups.find((g) => g.groupId === groupId) ?? proj.mdiGroups[0];
       if (!group) return;

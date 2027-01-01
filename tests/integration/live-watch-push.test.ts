@@ -122,6 +122,36 @@ describe('Real-Time Push Updates for Read-Only Inspector & Active Watch', () => 
     expect((setEn.data as { locale: string }).locale).toBe('en');
   });
 
+  it('defaults workspaceViewMode to deep and persists simple/advanced/deep changes across restart', async () => {
+    const appDataRoot = makeTempDir('agent-idea-viewmode-data-');
+    const h1 = new BackendIpcHandler(appDataRoot);
+
+    const initial = await h1.handle({ id: 'vm-1', type: 'GET_APP_SETTINGS' });
+    expect(initial.ok).toBe(true);
+    expect((initial.data as { workspaceViewMode: string }).workspaceViewMode).toBe('deep');
+
+    const setSimple = await h1.handle({ id: 'vm-2', type: 'SET_APP_SETTINGS', workspaceViewMode: 'simple' });
+    expect(setSimple.ok).toBe(true);
+    expect((setSimple.data as { workspaceViewMode: string }).workspaceViewMode).toBe('simple');
+    h1.shutdown();
+
+    const h2 = new BackendIpcHandler(appDataRoot);
+    const afterRestart1 = await h2.handle({ id: 'vm-3', type: 'GET_APP_SETTINGS' });
+    expect(afterRestart1.ok).toBe(true);
+    expect((afterRestart1.data as { workspaceViewMode: string }).workspaceViewMode).toBe('simple');
+
+    const setAdvanced = await h2.handle({ id: 'vm-4', type: 'SET_APP_SETTINGS', workspaceViewMode: 'advanced' });
+    expect(setAdvanced.ok).toBe(true);
+    expect((setAdvanced.data as { workspaceViewMode: string }).workspaceViewMode).toBe('advanced');
+    h2.shutdown();
+
+    const h3 = new BackendIpcHandler(appDataRoot);
+    const afterRestart2 = await h3.handle({ id: 'vm-5', type: 'GET_APP_SETTINGS' });
+    expect(afterRestart2.ok).toBe(true);
+    expect((afterRestart2.data as { workspaceViewMode: string }).workspaceViewMode).toBe('advanced');
+    h3.shutdown();
+  });
+
   it('persists pipeline language policy, reuses warm sessions with cache hits, and returns categorized memorySummary', async () => {
     const appDataRoot = makeTempDir('agent-idea-reuse-data-');
     const targetDir = makeTempDir('agent-idea-reuse-proj-');

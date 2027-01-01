@@ -11,6 +11,15 @@ import {
   assertPathWithinRoot,
   runFirmwareInQemuSandbox,
 } from '@agent-idea/workspace';
+import {
+  type BrowserVerifyAssertion,
+  type DeliverableVerificationResult,
+  type HostBrowserVerifyFn,
+  type InteractiveUiWidget,
+  discoverDeliverables,
+  normalizeInteractiveWidget,
+  verifyDeliverable,
+} from './deliverable-verifier.js';
 
 export interface SessionSummaryRef {
   sessionId: string;
@@ -40,6 +49,9 @@ export interface LiveToolRunnerContext {
   onPlanProposed?: (milestones: Array<{ id: string; title: string; description: string; checklistIds: string[] }>) => void;
   onReviewVerdict?: (verdict: { verdict: string; summary: string; findings?: unknown[] }) => void;
   onReportSubmitted?: (report: { kind: string; summary: string; checklistIds?: string[]; verdict?: string }) => void;
+  onUiWidget?: (widget: InteractiveUiWidget) => void;
+  onDeliverableVerified?: (result: DeliverableVerificationResult) => void;
+  hostBrowserVerify?: HostBrowserVerifyFn;
 }
 
 export interface LiveToolCallResult {
@@ -472,6 +484,59 @@ export async function executeLiveToolCall(
     if (call.name === 'workspace.write') {
       const written = gw.writeWorkspaceFile(writeGrant, String(args.path ?? ''), String(args.content ?? ''));
       return { ok: true, output: JSON.stringify({ written }), summary: `Wrote ${String(args.path ?? '')}` };
+    }
+
+    if (call.name === 'ui.render_widget') {
+      const rawWidget = (args.widget && typeof args.widget === 'object'
+        ? (args.widget as Record<string, unknown>)
+        : args) as Record<string, unknown>;
+      const widget = normalizeInteractiveWidget(rawWidget, `w-${ctx.clock.now()}-${Math.random().toString(36).slice(2, 6)}`);
+      ctx.onUiWidget?.(widget);
+      return {
+        ok: true,
+        output: JSON.stringify({ rendered: true, widgetId: widget.id, kind: widget.kind, title: widget.title }),
+        summary: `Rendered ${widget.kind} widget: ${widget.title}`,
+      };
+    }
+
+    if (call.name === 'deliverable.inspect') {
+      const discovery = discoverDeliverables(ctx.workspaceRoot);
+      return {
+        ok: true,
+        output: JSON.stringify(discovery),
+        summary: `Discovered ${discovery.entries.length} HTML entr(ies), ${discovery.testFiles.length} test file(s)`,
+      };
+    }
+
+    if (call.name === 'deliverable.verify') {
+      const result = await verifyDeliverable(
+        gw,
+        ctx.workspaceRoot,
+        {
+          entryPath: typeof args.entryPath === 'string' ? args.entryPath : undefined,
+          testCommand: typeof args.testCommand === 'string' ? args.testCommand : undefined,
+          runTests: typeof args.runTests === 'boolean' ? args.runTests : true,
+          captureScreenshot: typeof args.captureScreenshot === 'boolean' ? args.captureScreenshot : true,
+          assertions: Array.isArray(args.assertions) ? (args.assertions as BrowserVerifyAssertion[]) : undefined,
+        },
+        {
+          effectiveMode: ctx.effectiveMode,
+          readGrant,
+          writeGrant,
+          now: ctx.clock.now(),
+          hostBrowserVerify: ctx.hostBrowserVerify,
+        },
+      );
+      ctx.onDeliverableVerified?.(result);
+      return {
+        ok: result.overallStatus !== 'FAIL',
+        output: JSON.stringify({
+          ...result,
+          // Keep raw PNG data out of model tool output context
+          screenshotDataUrl: result.screenshotPath ? `[saved to ${result.screenshotPath}]` : undefined,
+        }),
+        summary: `Deliverable verify ${result.overallStatus}${result.entryPath ? ` (${result.entryPath})` : ''}`,
+      };
     }
 
     if (call.name === 'execution.checkpoint') {

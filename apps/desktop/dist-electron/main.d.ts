@@ -1,3 +1,4 @@
+type HostRpcHandler = (method: string, payload: unknown) => Promise<unknown>;
 /**
  * Supervises apps/backend as an independent Node.js LTS child process over private inherited IPC.
  * Electron main never loads SQLite or model API keys into renderer.
@@ -8,7 +9,9 @@ export declare class BackendSupervisor {
     private child;
     private pending;
     private eventListeners;
+    private hostRpcHandler;
     constructor(backendEntryPath: string, dataDir: string);
+    setHostRpcHandler(handler: HostRpcHandler): void;
     onEvent(listener: (ev: unknown) => void): () => void;
     start(): void;
     request(payload: {
@@ -19,4 +22,5 @@ export declare class BackendSupervisor {
     stop(): void;
 }
 export declare function bootstrapElectronMain(): Promise<void>;
+export {};
 //# sourceMappingURL=main.d.ts.map

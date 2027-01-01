@@ -146,6 +146,9 @@ function getObserverEvents() {
             >
               {{ compacting ? t('observer.compacting') : t('observer.compactBtn') }}
             </button>
+            <button class="btn-secondary btn-xs" @click="store.openInspectorWithPrompt(`Diagnose session ${getSessionById()!.sessionId} (role=${getSessionById()!.role}, state=${getSessionById()!.state}, cache=${getSessionById()!.cacheHitRatePct ?? 0}%) — inspect errors, tool usage, and efficiency.`, `session:${getSessionById()!.sessionId}`)">
+              {{ t('inspectorChat.diagnoseBtn') }}
+            </button>
             <button class="btn-secondary btn-xs" @click="store.discussInMainChat(getSessionById()!.sessionId)">
               {{ t('observer.discussBtn') }}
             </button>
