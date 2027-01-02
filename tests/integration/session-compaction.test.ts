@@ -106,6 +106,22 @@ describe('Session Context Compaction & Adaptive Memory Reflection', () => {
     ]);
     const store = new MemoryStore('proj-c1', roles);
     const recall = new RecallEngine(store, clock);
+    const agentId = 'executor-proj-c1';
+    const saved = store.applyPatch({
+      id: 'earlier', agentId, baseHead: store.getHead(agentId), contextEpoch: 1, generationVector: {},
+      observedThrough: 'initial-lesson',
+      operations: [{
+        op: 'ADD', targetIds: ['board-check'], sourceRefs: ['prior-test'],
+        entry: {
+          id: 'board-check', scope: { projectId: 'proj-c1', agentId }, kind: 'procedural',
+          content: 'Test Minesweeper corner adjacency', sourceRefs: ['prior-test'], evidenceKind: 'observed',
+          confidence: 0.8, significance: 0.75, retentionClass: 'test', createdAt: clock.now() - 1000,
+          validity: 'active', applicableWhen: [], counterexamples: [], memoryRevision: 1,
+          derivedFromRefs: [], falsificationConditions: [],
+        },
+      }],
+    });
+    expect(saved.committed).toBe(true);
 
     const statusProjection = {
       projectId: 'proj-c1',
@@ -174,6 +190,7 @@ describe('Session Context Compaction & Adaptive Memory Reflection', () => {
       modelId: 'gpt-6.2-sol',
       currentContextEpoch: 1,
       inputHistory: verboseHistory,
+      recallCue: 'Implement Minesweeper board engine',
       instructions: p1.instructions,
       tools: p1.tools,
       workingDigest: ['Turn: init -> Created skeleton'],
@@ -193,9 +210,11 @@ describe('Session Context Compaction & Adaptive Memory Reflection', () => {
     expect(res.summary.tokensAfter).toBeLessThan(res.summary.tokensBefore);
     expect(res.summary.lastCompletedAction).toContain('workspace.write');
     expect(res.summary.lessonsCommitted).toBeGreaterThanOrEqual(1);
-    expect(res.summary.recalledMemoryIds.length).toBeGreaterThanOrEqual(1);
+    expect(res.summary.recalledMemoryIds).toEqual(['board-check']);
+    expect(res.recalledSignals[0]).toMatchObject({ contextEpoch: 2, content: 'Test Minesweeper corner adjacency' });
+    expect(res.committedEntries.some(entry => res.summary.recalledMemoryIds.includes(entry.id))).toBe(false);
     expect(JSON.stringify(res.summary)).not.toContain('sk-secretvalue1234567890');
-    expect(store.getHead('executor-proj-c1')).not.toBe('HEAD_INIT');
+    expect(store.getHead(agentId)).not.toBe(saved.commit!.id);
   });
 
   it('persists compacted session state and MemoryStore snapshot across BackendIpcHandler restart', async () => {

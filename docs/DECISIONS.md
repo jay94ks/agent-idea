@@ -302,6 +302,44 @@ After the fighter trial and an offline pilot check, create a separate example fo
 
 The first research plan specified offline work despite project-level search and calculation grants. This may be a legitimate plan choice. Disambiguate sandbox networking from per-session hosted tools, retain user exclusions and gate calls on the current grant. Keep optional tools optional. Test both enabled and withheld tools without provider calls and leave the first trial unchanged.
 
+### D-4.74 — Suppress individual reminders and recover relevant alternatives
+
+The fourth audit delivered one reminder across four Reporter requests and recorded no citation. The old cooldown keyed every item of a kind together. Key the existing six-turn curve by project, logical agent and memory identity. Only an acknowledged delivery starts the cooldown. Changing a cue label must never unlock the same item. Keep the snapshot bounded and content-free. Restore only eligible item keys. Old category-only counters cannot identify a specific delivery and must not suppress an entire class after upgrade.
+
+Build the automatic query from the current request, the active checklists and their linked requests, or the assigned milestone and its targets. Exclude generated tool instructions and other assignments' conversation history. Match distinct words and common Korean particle variants. Rank more specific matches within the caller's visible records. After compaction, search earlier records with the same task and the pending work before committing the new lessons. The handoff already carries the current summary. Keep explicit lookup independent of automatic ranking and cooldown.
+
+An offline check found old assignment permissions and pending-review receipts crowding out lessons. Keep generated status receipts, past verdict headers and recognizable one-off scope instructions available to explicit search only. Ask the compactor to retain reusable lessons with conditions for applying them. This heuristic supplements existing authority checks. It cannot classify all historical instructions.
+
+Rank eligible memories by the current task, preserving relevant earlier experience across roles only where permitted. Look past suppressed candidates before limiting results. Keep the existing activation gates, at most three reminders, 60-second lifetime and live source revalidation. Keep reminders in untrusted input and out of durable model histories. Give each role concrete guidance for applying a relevant reminder to its task and citing it on a successful action. Do not require citations, reward citation frequency or count delivery as proof of use. Test with synthetic turns and offline replay, without sending research data to a provider.
+
+### D-4.73-R — Recover an unanswered intake
+
+The fourth live audit committed a NEW investigation before a provider error interrupted the Conversation acknowledgment. On exact resubmission of the last unanswered text, resume a single matching, unplanned first generation through normal scoped planning. Require an idle configured project and an unfenced, unheld request with no attachments or reply references. Never replay intake or a dice roll for this recovery. Reject ambiguous or stale targets. Keep action receipts on a failed post-commit turn. Recovery requires an explicit send and never starts on project open.
+
+Keep up to twelve recent Conversation draws on their originating user message as untrusted advisory data. Scope delivery to checklists referencing that exact message. A draw contains the name, optional draw ID, table, face and choice. Preserve no random sample or digest. Do not reconstruct an absent receipt from a later model's claim.
+
+The corrective Executor tried to choose among `reference at x=1`, `reference at x=1.25` and `reference at x=0.8`. The identifier filter rejected these display labels. Give faces a separate rule accepting numerical notation while retaining identifier, size, secret and control-character checks. A rejected table consumes no draw.
+
+### D-4.73 — Suggest luck when a role is stuck
+
+Compose the local dice tool and its conditional system instruction together before hashing the stable prefix. For eligible roles require the enabled skill alone. The accompanying method is optional reading. Allow spontaneous rolls at any point and especially recommend luck when stuck. Supersede the twelve-decision limit in D-4.72. An optional draw ID distinguishes intentional new rolls from retries within a role invocation. Keep all results addressable and include the twelve most recent in the compacted prompt. Preserve scope, factual checks and independent verdicts. Keep the existing dispatch-time grant checks. Use a single approved live re-audit to observe automatic consultation, advisory delivery and accepted citations, and a draw for the order of independent checks. Preserve every previous submission.
+
+### D-4.72 — Dice for open decisions
+
+Bundle `skill.dice` and `methodology.dice` under the Korean nickname 운빨. Let Conversation, Coordinator and Executor commit a labeled table and use a local draw in RESTRICTED mode. Include a face that breaks a self-imposed assumption or leaves the shortlist. In a fully delegated creative choice the result stands, including an unwelcome one. A draw cannot extend a grant, make an observation true or stand in for user consent or an independent verdict. Preserve a blocked choice and request the actual decision through Conversation.
+
+Keep up to twelve decisions of two to twenty faces per role invocation. Reuse the original face for the same decision and reject changed tables. Preserve results across compaction. Carry a decision to another invocation in the plan or handoff. No model-generated dice, shell access, remote service or persistent global random state.
+
+Use one 32-byte sample from Node crypto per fresh draw. Compute MD5 and SHA-256 independently over those raw bytes. Add the repeated 16-byte digest elementwise without truncating and take the outer product with the SHA-256 bytes as columns. Store the 32 × 32 products as unsigned 32-bit little-endian cells in row order. Read adjacent pairs as 512 unsigned little-endian 64-bit integers and floor their arithmetic mean using BigInt. The one-based face equals one plus the mean modulo the table size. These conventions preserve each product and allow replay against fixed vectors. The distribution is specific to this creative exercise. Do not promise exact uniformity or reuse the transformation for security. Fail the draw if a digest is unavailable. Keep raw inputs and digests out of receipts.
+
+### D-4.71 — Follow-up to the third audit
+
+Use the existing revocable, project-scoped Quick Explorer grant and single consultation allowance. When there is strong evidence of repeated failure on the same work, let planning initiate one bounded consultation automatically. Keep weaker signals advisory and avoid matching unrelated old failures. Share the same eligibility, stale-result, cancellation, privacy and budget checks as the existing route. Finish planning after acceptance of a covering plan. Preserve unrelated work and leave manual exploration available.
+
+Separate selection, actual provider input and explicit model citation of a memory. A citation is a model's declaration, never proof of causation or permission. Check the source, role, invocation, expiry and revision at dispatch and at citation. Keep advisory material out of the binding context and durable summaries. Expose a bounded history of outcomes after the 60-second content window without retaining memory text in telemetry. Respect protected roles and evidence boundaries. A suppressed candidate must not count as a delivery. Exercise the full path with isolated deterministic providers.
+
+Treat the first non-error provider event as the delivery acknowledgment. Count a citation only when an accepted action names current, opaque references via optional `memoryCitations`. Strip them before dispatch. Apply cooldown to delivered reminders. Keep at most 50 activity entries with the accepted action name, without the content. Retain up to eight calculation receipts even when excerpts are omitted. Reserve the final Claude round for submission when the role requires it. Correct present-tense claims about running EXEC work only with a known zero running count. Leave the original results intact.
+
 ### D-4.68 — Preserve useful evidence through review and delivery
 
 Keep D-4.67 limits and access checks. A mixed search response can supply a short, safe, standalone prose excerpt even when a different passage is unsuitable. Discard unsafe material, uncertain boundaries and echoed queries. Keep links tied to receipts. Where an authorized handoff explicitly selects a reader URL and position in prose, scope that link to the stated search. Do not guess between conflicting claims.

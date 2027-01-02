@@ -1,6 +1,6 @@
 # Research log and review record
 
-Use one row when a claim changes, a check fails or new evidence alters the next step. Record observable actions and their basis. Keep private deliberation, credentials, raw requests and restricted material out of the log. A shared report may contain the table. A separate file is optional.
+Use one row when a claim changes, a check fails or new evidence alters the next step. Record observable actions and their basis. Keep private deliberation, credentials, raw requests and restricted material out of the log. Link the log from the [reader's answer](./case.md) or put it in an appendix. A separate file is optional.
 
 | Claim and version | Evidence and access | Check or objection | Decision and owner | Remaining uncertainty |
 | --- | --- | --- | --- | --- |

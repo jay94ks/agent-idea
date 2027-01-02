@@ -396,7 +396,16 @@ export interface MemoryEntryView {
   supersededBy?: string;
 }
 
-export interface CognitiveSignalView {
+export interface RecallActivityView {
+  citedVia?: string;
+  role: string;
+  status: 'selected' | 'delivered' | 'cited';
+  issuedAt: number;
+  deliveredAt?: number;
+  citedAt?: number;
+}
+
+export interface CognitiveSignalView extends Partial<RecallActivityView> {
   id: string;
   type: string;
   content: string;
@@ -416,6 +425,7 @@ export interface MemorySummaryState {
   entries: MemoryEntryView[];
   guidanceEntries?: MemoryEntryView[];
   recentSignals: CognitiveSignalView[];
+  recallActivity?: RecallActivityView[];
 }
 
 export interface RuntimePushEventPayload {
@@ -639,7 +649,7 @@ export const explorerFields = ['rejectIf', 'limit', 'source', 'mechanism', 'mapp
 
 export interface ExplorerSession {
   requestId: string;
-  origin?: 'coordinator';
+  origin?: 'coordinator' | 'automatic';
   modelId: string;
   trigger: typeof explorerTriggers[number];
   focus: typeof explorerFocuses[number];

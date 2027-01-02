@@ -291,7 +291,7 @@ const visibleMilestones = computed(() => {
         <span>{{ t('inspector.journalSeq') }}</span><code>{{ store.currentProject.internalSnapshot.asOfSeq }}</code>
         <span>{{ t('inspector.safetyEpoch') }}</span><code>{{ store.currentProject.internalSnapshot.safetyEpoch }}</code>
         <span>{{ t('inspector.pendingMut') }}</span><code>{{ store.currentProject.internalSnapshot.pendingMutationsCount }}</code>
-        <span>{{ t('inspector.memoryLessons') }}</span><code>{{ store.memorySummary.entries.length }}</code>
+        <span>{{ t('inspector.memoryLessons') }}</span><code>{{ store.memorySummary.totalCount ?? store.memorySummary.entries.length }}</code>
         <span>{{ t('inspector.validityEpoch') }}</span><code>{{ store.memorySummary.validityEpoch }}</code>
       </div>
       <pre v-else class="json-pre">{{ JSON.stringify(store.currentProject.internalSnapshot, null, 2) }}</pre>

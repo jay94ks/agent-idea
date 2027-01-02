@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { TurnDice } from '../../apps/backend/src/dice.js';
 import { CapabilityRegistry, MethodologyManager, SkillManager } from '@agent-idea/capabilities';
 import { RealClock } from '@agent-idea/contracts';
 import { composeRolePrompt } from '@agent-idea/model-openai';
@@ -12,6 +13,7 @@ import { BackendIpcHandler } from '../../apps/backend/src/ipc-server.js';
 import { executeLiveToolCall } from '../../apps/backend/src/live-tool-runner.js';
 
 const pairedDomains = [
+  'dice',
   'wsl-windows',
   'scientific-reasoning',
   'simulation-modeling',
@@ -453,6 +455,26 @@ describe('Problem-Solving Methodologies (Linked Docs, App/Project Inheritance & 
       }
       const file = await read('methodology.read', { methodologyId, relPath });
       expect(JSON.parse(JSON.parse(file.output).content)).toMatchObject({ domain, status: 'NOT RUN', observed: null });
+      if (domain === 'dice') {
+        const pick = vi.fn(() => 2);
+        const dice = new TurnDice(pick);
+        const roll = (table: object, granted = true, role: 'executor' | 'reviewer' = 'executor') =>
+          executeLiveToolCall({ ...context, role, dice, offeredTools: new Set(['dice.roll']),
+            skillAllowed: () => granted, listEnabledMethodologies: () => enabled },
+          { callId: 'roll', name: 'dice.roll', parsedArguments: table, argumentsJson: JSON.stringify(table) });
+        const { replay } = JSON.parse(JSON.parse(file.output).content);
+        for (const record of replay) {
+          const table = { decision: record.decision, faces: record.faces };
+          expect((await roll(table, false)).ok).toBe(false);
+          expect((await roll(table, true, 'reviewer')).ok).toBe(false);
+          expect((await roll({ ...table, face: 3 })).ok).toBe(false);
+          expect(JSON.parse((await roll(table)).output)).toEqual({ ...record, replay: false });
+          expect(JSON.parse((await roll(table)).output)).toEqual({ ...record, replay: true });
+          expect((await roll({ ...table, faces: ['replacement', 'other'] })).ok).toBe(false);
+        }
+        expect(pick).toHaveBeenCalledTimes(2);
+        expect(pick).toHaveBeenCalledWith(3);
+      }
       expect((await read('methodology.read', { methodologyId, relPath }, false)).ok).toBe(false);
     }
 

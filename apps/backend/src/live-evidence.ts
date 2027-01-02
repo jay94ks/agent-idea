@@ -1,6 +1,7 @@
 import type { ChecklistRecord, MilestoneRecord } from '@agent-idea/contracts';
 import type { ToolCallItem } from '@agent-idea/model-openai';
 import type { AttachmentManifest } from './chat-attachments.js';
+import type { Draw } from './dice.js';
 import { isXaiMediaTool } from './xai-media.js';
 
 export const LIVE_ATTEMPT_LIMIT = 2;
@@ -180,7 +181,7 @@ export function canCloseChecklist(
 
 export function intakeEvidence(
   checklists: readonly ChecklistRecord[],
-  messages: ReadonlyArray<{ id: string; role: string; text: string; attachments?: AttachmentManifest[] }>,
+  messages: ReadonlyArray<{ id: string; role: string; text: string; attachments?: AttachmentManifest[]; advisoryDraws?: Draw[] }>,
 ): string {
   const ids = new Set(checklists.map(c => c.reasonId));
   const sources = messages.filter(m => m.role === 'user' && ids.has(m.id));
@@ -188,6 +189,7 @@ export function intakeEvidence(
     messageId: m.id,
     checklistIds: checklists.filter(c => c.reasonId === m.id).map(c => c.id),
     originalRequest: m.text,
+    advisoryDraws: m.advisoryDraws,
     attachments: m.attachments?.map(({ id, name, mimeType, sizeBytes, sha256, scope }) =>
       ({ id, name, mimeType, sizeBytes, sha256, scope })),
   })).join('\n');

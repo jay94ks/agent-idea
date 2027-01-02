@@ -7,6 +7,7 @@ import { ANTHROPIC_FALLBACK_MODELS, AnthropicMessagesProvider, OpenAIResponsesPr
   type ModelTurnRequest, type ToolCallItem } from '@agent-idea/model-openai';
 import type { ProjectRuntime } from '@agent-idea/runtime';
 import { BackendIpcHandler } from '../../apps/backend/src/ipc-server.js';
+import { checklistCue } from '../../apps/backend/src/task-recall.js';
 import { assignedCall, assignmentRejection, handoffPath, type ExecutorAssignment } from '../../apps/backend/src/live-evidence.js';
 
 const projectId = 'warm-slot';
@@ -66,6 +67,59 @@ function call(name: string, callId: string, args: object): ToolCallItem {
 }
 const completed = (toolCalls: ToolCallItem[], outputText = 'fixture') =>
   ({ type: 'completed' as const, responseId: 'mock', outputText, toolCalls });
+
+describe('Task-scoped reminders (D-4.74)', () => {
+  it('uses the active subjects and their user requests without stale history or internal IDs', () => {
+    expect(checklistCue([{ subject: '재검증', reasonId: 'new' }], [
+      { id: 'old', role: 'user', text: 'Other project' },
+      { id: 'new', role: 'assistant', text: 'Generated summary' },
+      { id: 'new', role: 'user', text: '분광계 보정값' },
+    ])).toBe('재검증\n분광계 보정값');
+  });
+
+  it('can act on a second procedural memory while the first one is cooling down in a warm slot', async () => {
+    const { root, backend, assignment, handler } = await fixture(false);
+    const memory = backend as unknown as {
+      recordRoleMemoryLesson(project: string, role: string, kind: string, text: string, refs: string[]): void;
+    };
+    const add = (text: string, role = 'executor') =>
+      memory.recordRoleMemoryLesson(projectId, role, 'procedural', text, ['test-record']);
+    add('분광계 보정에는 alpha.txt');
+    add('광도계 측정에는 beta.txt');
+    add('workspace handoff checklist unrelated.txt');
+    add('분광계 광도계 private.txt', 'coordinator');
+    for (const file of ['alpha.txt', 'beta.txt']) writeFileSync(join(root, file), file);
+    const seen: string[][] = [];
+    let round = 0;
+    vi.spyOn(OpenAIResponsesProvider.prototype, 'runTurn').mockImplementation(async function* (turn) {
+      if (round++) {
+        yield completed([]);
+        return;
+      }
+      const block = turn.input.find(item => 'role' in item && typeof item.content === 'string' &&
+        item.content.startsWith('ADVISORY_COGNITIVE_SIGNALS'));
+      const rows: { ref: string; content: string }[] = block && 'content' in block
+        ? JSON.parse(String(block.content).split('\n')[1]!) : [];
+      seen.push(rows.map(row => row.content));
+      const hint = rows[0];
+      yield completed(hint ? [call('workspace.read', 'read-' + seen.length, {
+        path: hint.content.split(' ').pop(), memoryCitations: [hint.ref],
+      })] : []);
+    });
+    for (const recallCue of ['분광계를 확인', '분광계와 광도계를 확인', '분광계와 광도계를 확인']) {
+      round = 0;
+      const result = await backend.runLiveRoleSession({ projectId, sessionId, role: 'executor', assignment,
+        assignmentCurrent: () => true, latestTurn: 'Read workspace checklist and handoff', recallCue, maxRounds: 2 });
+      if (seen.length <= 2) expect(result.steps).toContainEqual(expect.objectContaining({ label: 'workspace.read', status: 'done' }));
+    }
+    expect(seen).toEqual([['분광계 보정에는 alpha.txt'], ['광도계 측정에는 beta.txt'], []]);
+    const snapshot = await handler.handle({ type: 'STATUS_SNAPSHOT', projectId, id: 'status' });
+    const { recallActivity } = (snapshot.data as { memorySummary: { recallActivity: unknown[] } }).memorySummary;
+    expect(recallActivity).toEqual([1, 2].map(() =>
+      expect.objectContaining({ role: 'executor', status: 'cited', citedVia: 'workspace.read' })));
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+});
 
 describe('Assigned executor document and checkpoint scope (D-4.30)', () => {
   it('rejects forged checklist metadata and premature receipts without expanding the notes grant', () => {
@@ -524,12 +578,16 @@ describe('Fresh research (D-4.37)', () => {
     expect(roles('executor')).toHaveLength(2);
     for (const turn of roles('executor')) {
       expect(turn.assignment).toMatchObject({ investigation: true, implementation: false });
+      expect(turn.recallCue).toContain('종합적으로 연구해줘.');
+      expect(turn.recallCue).not.toContain('HANDOFF');
       expect(turn.requiresEdit).toBe(false);
       expect(turn.latestTurn).toContain('Research the assigned question');
       expect(turn.latestTurn).not.toContain('Verify only');
     }
     expect(roles('executor')[0]?.researchDocuments).toBe(roles('executor')[1]?.researchDocuments);
     expect(roles('reviewer')[0]?.workingContext).toContain('Verify central citations');
+    expect(roles('reviewer')[0]?.recallCue).toBe('종합적으로 연구해줘.');
+    expect(roles('reporter')[0]?.recallCue).toBe('종합적으로 연구해줘.');
     expect(roles('reviewer')[0]?.workingContext).toContain('ASSIGNMENT_DOCUMENTS');
     expect(roles('executor')[0]?.workingContext).toContain('Specification evidence at dispatch');
     expect(runtime.getState().milestones[milestoneId]?.specificationEvidence).toMatchObject([{ status: 'UNAVAILABLE' }]);

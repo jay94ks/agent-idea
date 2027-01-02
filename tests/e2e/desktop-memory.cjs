@@ -20,8 +20,9 @@ function mock({locale, darkMode}) {
   let emit,seq=0;
   window.calls=[];
   const snapshot=project=>({sessions:[],messages:[],memorySummary:structuredClone(records[project])});
-  window.push=(recentSignals,stopped=false)=>{
+  window.push=(recentSignals,stopped=false,recallActivity)=>{
     records.Alpha.recentSignals=recentSignals;
+    if (recallActivity) records.Alpha.recallActivity=recallActivity;
     emit({kind:'RUNTIME_EVENT',projectId:'Alpha',seq:++seq,reason:'MEMORY_UPDATED',snapshot:{...snapshot('Alpha'),stopped}});
   };
   window.agentIdeaBridge = {
@@ -79,11 +80,12 @@ async function check(browser,width,locale,darkMode) {
   const search=pane.locator('.memory-filters input');
   const calls=()=>page.evaluate(()=>window.calls);
   const checkLayout=async()=>{
-    const clipped=await pane.evaluate(el=>[el,...el.querySelectorAll('.guidance-form,.memory-actions,.mem-card,.mem-content,.memory-tabs,.memory-note')]
+    const clipped=await pane.evaluate(el=>[el,...el.querySelectorAll('.guidance-form,.memory-actions,.mem-card,.mem-content,.memory-tabs,.memory-note,.recall-summary,.recall-counts > div,.recall-summary li,.recall-summary summary')]
       .filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className));
     assert.deepEqual(clipped,[]);
   };
   await pane.locator('.memory-note').filter({hasText:'201'}).waitFor();
+  assert.match(await pane.locator('.memory-header').innerText(), /201/);
   await action('guidance').click();
   await pane.locator('article').filter({hasText:'Older norm'}).waitFor();
   assert.equal(await action('remove').count(),0);
@@ -116,14 +118,61 @@ async function check(browser,width,locale,darkMode) {
   await action('signals').click();
   await action('empty-signals').waitFor();
   assert.match(await pane.locator('.memory-note').innerText(),/12.*60/);
+  const counts=()=>pane.locator('[data-memory-count]').allTextContents();
+  assert.deepEqual(await counts(),['0','0','0']);
   await page.clock.install();
   await page.evaluate(()=>window.push([{id:'s',type:'hint',content:'Actual recall',sourceRefs:[],expiresAt:Date.now()+60_000}]));
   await pane.locator('.signal-card').waitFor();
+  await page.evaluate(()=>{
+    const issuedAt=Date.now();
+    const rows=[
+      {role:'coordinator',status:'selected',issuedAt},
+      {role:'executor',status:'delivered',issuedAt:issuedAt-5000,deliveredAt:issuedAt-2000},
+      {role:'reviewer',status:'cited',citedVia:'review.submit_verdict',issuedAt:issuedAt-70_000,deliveredAt:issuedAt-69_000,citedAt:issuedAt-68_000},
+    ];
+    window.push([{id:'s',type:'RECALL',content:'Actual recall',sourceRefs:[],...rows[0],expiresAt:issuedAt+60_000}],false,rows);
+  });
+  await pane.locator('[data-memory-count=selected]').filter({hasText:'3'}).waitFor();
+  assert.deepEqual(await counts(),['3','2','1']);
+  assert.match(await pane.locator('.signal-card').innerText(),locale==='ko'?/선택만 함/:/Selected only/);
+  const history=action('activity');
+  await history.locator('summary').press('Enter');
+  await history.locator('code').filter({hasText:'review.submit_verdict'}).waitFor();
+  const rows=history.locator('li');
+  await rows.first().waitFor();
+  assert.equal(await rows.count(),3);
+  assert.match(await rows.nth(1).innerText(),locale==='ko'?/실행자.*모델에 전달/s:/Executor.*Sent to model/s);
+  assert.match(await rows.last().innerText(),locale==='ko'?/검토자.*모델이 인용/s:/Reviewer.*Cited by model/s);
+  assert.match(await pane.locator('.recall-summary p').innerText(),locale==='ko'?/영향은 알 수 없습니다/:/influence on the answer is unknown/);
+  assert(!(await history.innerText()).includes('Actual recall'));
+  await checkLayout();
   await search.fill('absent');
   await action('filtered').waitFor();
   await action('clear').click();
   await page.clock.fastForward(60_001);
   await action('empty-signals').waitFor();
+  assert.deepEqual(await counts(),['3','2','1']);
+  assert.equal(await rows.count(),3);
+  assert(!(await pane.innerText()).includes('Actual recall'));
+  assert.equal(await action('signals').locator('.tab-count').innerText(),'3');
+  await project('Beta').click();
+  await history.waitFor({state:'detached'});
+  assert.deepEqual(await counts(),['0','0','0']);
+  await project('Alpha').click();
+  await history.waitFor();
+  assert.deepEqual(await counts(),['3','2','1']);
+  await page.locator('[data-advanced-tab=pipeline]').click();
+  const pipeline=page.locator('.pipeline-pane');
+  await pipeline.waitFor();
+  assert(!(await pipeline.innerText()).includes('Actual recall'));
+  await page.evaluate(()=>window.push([{id:'fresh',type:'RECALL',role:'reporter',status:'cited',
+    content:'Latest excerpt',sourceRefs:[],expiresAt:Date.now()+60_000}]));
+  const fresh=pipeline.locator('.dag-card').filter({hasText:'Latest excerpt'});
+  await fresh.waitFor();
+  assert.match(await fresh.innerText(),locale==='ko'?/모델이 인용.*보고자/s:/Cited by model.*Reporter/s);
+  await page.clock.fastForward(60_001);
+  await fresh.waitFor({state:'detached'});
+  await page.locator('[data-advanced-tab=memory]').click();
 
   await action('guidance').click();
   await pane.locator('[name=guidanceKind]').selectOption('preference');
@@ -155,8 +204,13 @@ async function check(browser,width,locale,darkMode) {
   await action('guidance').click();
   await action('remove').waitFor();
   await checkLayout();
+  await action('signals').click();
+  await history.locator('summary').click();
+  await rows.first().waitFor();
+  assert.deepEqual(await counts(),['3','2','1']);
+  await checkLayout();
   assert.deepEqual(errors,[]);
-  console.log(width,locale,darkMode?'dark':'light','PASS · Memory scopes, disclosure, deletion, filters, expiry, Advanced + Deep');
+  console.log(width,locale,darkMode?'dark':'light','PASS · Memory scopes, disclosure, deletion, filters, recall history and expiry, Pipeline, Advanced + Deep');
   await page.close();
 }
 

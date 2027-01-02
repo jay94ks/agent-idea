@@ -65,6 +65,55 @@ describe('Safe search excerpts after compaction (D-4.68)', () => {
   });
 });
 
+describe('Calculation receipts after compaction (D-4.71)', () => {
+  it('accounts for three successful calls when only two excerpts survive, across attempts and a failure', () => {
+    const study = new ResearchToolEvidence('audit').start(1).bindExecutor('author');
+    const calculate = (output: string, code: string, ok = true) => study.record('builtin.code_interpreter', {
+      ok, output: JSON.stringify({ executed: true, output, evidence: 'logs' }),
+    }, { code });
+    calculate('t = 0.152106', 'private calculation A');
+    calculate('unsafe partial 10', 'failed calculation B', false);
+    study.start(2);
+    calculate('x = 0.42018', 'private calculation C');
+    calculate('password=secret 73', 'private calculation D');
+    const data = observations(study);
+    expect(data.calculationCounts).toEqual({ completed: 3, failed: 1, omittedExcerpts: 1, omittedReceipts: 0 });
+    expect(data.calculationReceipts).toEqual([
+      { attempt: 1, order: 1, codeSha256: digest('private calculation A'), excerpt: 'kept' },
+      { attempt: 2, order: 3, codeSha256: digest('private calculation C'), excerpt: 'kept' },
+      { attempt: 2, order: 4, codeSha256: digest('private calculation D'), excerpt: 'unavailable' },
+    ]);
+    expect(data.calculations.map((c: { excerpt: string }) => c.excerpt)).toEqual(['t = 0.152106', 'x = 0.42018']);
+    expect(study.executorContext('author')).not.toMatch(/private calculation|unsafe partial|password|secret 73/);
+    expect(study.executorContext('author')).not.toContain(digest('failed calculation B'));
+    expect(ResearchToolEvidence.context([study])).not.toContain(digest('private calculation D'));
+    expect(JSON.stringify(study)).not.toContain('calculationReceipts');
+    study.bindExecutor('replacement');
+    expect(study.executorContext('replacement')).toBe('');
+  });
+
+  it('keeps only allowlisted metadata for successful calls without a usable payload', () => {
+    const study = new ResearchToolEvidence('audit').start(2).bindExecutor('author');
+    const code = 'print("private code")';
+    for (const output of [
+      undefined, '{malformed', 'x'.repeat(131073),
+      JSON.stringify({ executed: false, evidence: 'logs', output: '88' }),
+      JSON.stringify({ executed: true, evidence: 'forged', output: '99' }),
+      JSON.stringify({ executed: true, evidence: 'response', output: 'no numeric result' }),
+    ]) study.record('builtin.code_interpreter', { ok: true, output }, { code });
+    study.record('builtin.code_interpreter', { ok: true, output: JSON.stringify({
+      executed: true, output: '420', evidence: 'response',
+    }) });
+    const data = observations(study);
+    expect(data.calculationCounts).toEqual({ completed: 7, failed: 0, omittedExcerpts: 7, omittedReceipts: 0 });
+    expect(data.calculations).toEqual([]);
+    expect(data.calculationReceipts).toEqual(Array.from({ length: 7 }, (_, i) => ({
+      attempt: 2, order: i + 1, excerpt: 'unavailable', ...(i < 6 ? { codeSha256: digest(code) } : {}),
+    })));
+    expect(study.executorContext('author')).not.toMatch(/private code|malformed|forged|numeric result/);
+  });
+});
+
 describe('Caller-only research observations (D-4.67)', () => {
   it('retains attempt-specific evidence without replaying queries, code, credentials or unverified URLs', () => {
     const study = new ResearchToolEvidence('audit').start(1).bindExecutor('author');
@@ -138,6 +187,12 @@ describe('Caller-only research observations (D-4.67)', () => {
     }
     const data = observations(study);
     expect(Buffer.byteLength(JSON.stringify(data))).toBeLessThanOrEqual(16 * 1024);
+    expect(data.calculationReceipts).toHaveLength(8);
+    expect(data.calculationCounts).toEqual({
+      completed: 40, failed: 0, omittedReceipts: 32, omittedExcerpts: 40 - data.calculations.length,
+    });
+    expect(data.calculationReceipts[0]).toMatchObject({ order: 33, excerpt: 'budget' });
+    expect(data.calculationReceipts.at(-1)).toMatchObject({ order: 40, excerpt: 'kept' });
     expect(data.reads.length).toBeLessThanOrEqual(24);
     expect(data.reads.at(-1).path).toMatch(/39\.md$/);
     for (const rows of [data.searches, data.calculations]) {
@@ -258,6 +313,9 @@ describe('Research tool evidence for the assigned work (D-4.66)', () => {
           typeof row.content === 'string' && row.content.startsWith('RESEARCH_OBSERVATIONS\n'));
         expect(restoredObservations).toHaveLength(1);
         const text = JSON.stringify(restoredObservations);
+        expect(text).toContain('calculationReceipts');
+        expect(text).toContain(digest('print("PRIVATE_CODE")'));
+        expect(text).toContain('unavailable');
         expect(text).toContain('Conditions change the result.');
         expect(text).not.toContain('Derivation');
         expect(text).toContain('65.676189 μs');
@@ -266,6 +324,7 @@ describe('Research tool evidence for the assigned work (D-4.66)', () => {
         expect(text).not.toContain('PRIVATE_');
       }
       expect(JSON.stringify(reviewers)).not.toMatch(/RESEARCH_OBSERVATIONS|65\.676189|Conditions change/);
+      expect(JSON.stringify(reviewers)).not.toContain(digest('print("PRIVATE_CODE")'));
       expect(evidenceRow(reviewers[1]!)).toEqual(restored);
       const retry = evidenceRow(authors[2]!)!;
       expect(retry.match(/WS-[a-f0-9]{16}/g)).toEqual(ids);

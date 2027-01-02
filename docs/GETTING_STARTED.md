@@ -74,7 +74,9 @@ Optional model review sends available guidance as untrusted data to the **app Re
 
 Open **Memory → Norms & Preferences**. Pick a norm or preference and save one line of up to 280 characters. For example, “Give distances in metres.” Relevant notes can reach eligible models as advice. Keep credentials out of notes. The app never converts a note into a requirement or a review decision. You can remove a note even when the project is stopped. The tab also checks up to 50 norms and preferences beyond the latest 200 entries.
 
-**Cognitive Signals** shows up to 12 recent recalls. A signal expires after at most 60 seconds. The panel can legitimately be empty after restart, when nothing matched or while repetition is suppressed. Reopening the project does not trigger a model call.
+**Cognitive Signals** shows up to 12 active reminders for at most 60 seconds each. Expand the activity history for the last 50 selections without their text. A first provider response without an error confirms delivery. A successful action can explicitly cite a reminder. The action name tells you where the model reported using it. Its influence on the answer remains unknown. Reopening the project does not call a model.
+
+Each role searches for reminders relevant to its current task. For example, after an Executor sees a reminder to check units, it can still receive another procedural reminder about missing input. The first reminder regains its full weight after six completed primary turns. Searching explicitly with `memory.recall` remains available during that interval. A model can cite a reminder when it changes a concrete action. A Reviewer still needs to check the current evidence independently.
 
 ## Ask Explorer or check a game's UI
 
@@ -82,7 +84,7 @@ In Explorer select a trigger, focus and model. Supply the question and evidence.
 
 For a game, ask for `skill.game-ui` and `methodology.game-ui`. Both ship in the normal catalogs. The linked [examples](../fixtures/methodologies/game-ui/examples/board-and-duel.md) and [test matrix](../fixtures/methodologies/game-ui/files/hud-checks.json) cover playfield occlusion, readable labels, controls and retry.
 
-For automatic consultation, choose a model in **Explorer → Coordinator consultations** and select **Allow automatic calls**. The Coordinator may send a question, evidence and applicable project guidance to that model once per pipeline. Extra charges may apply. Permission starts off, applies to this project only and ends when revoked or the backend restarts. See [Explorer](EXPLORER.md).
+For automatic consultation, choose a model in **Explorer → Coordinator consultations** and select **Allow automatic calls**. The Coordinator and the automatic check for repeated unresolved work share one consultation per pipeline. The chosen model can receive a question, evidence and applicable project guidance. Extra charges may apply. Permission starts off, applies to this project only and ends when revoked or the backend restarts. See [Explorer](EXPLORER.md).
 
 ## Use the new built-in skills and methods
 
@@ -90,8 +92,11 @@ Request `skill.<name>` for a short procedure and `methodology.<name>` for decisi
 
 For example, ask “Read `skill.state-machines` and `methodology.state-machines`. Trace a restart and show where callbacks from the previous round are rejected.”
 
+Try “Leave the game loop to luck. On the last face, discard every candidate and replace the finish line with a change to the board.” Enable `skill.dice`. Conversation, Coordinator and Executor can roll anytime. Their system instructions suggest trying luck when progress stalls. `methodology.dice` is optional. Use a new `drawId` for each deliberate reroll. Reusing an ID with the same decision and table recovers the face within the invocation, even after compaction. There is no per-role dice quota. Carry that result into later work in the plan or handoff. No roll changes execution permissions.
+
 | Name | Use | Resources |
 | --- | --- | --- |
+| `dice` | Commit a table, draw a face locally and test the chosen branch | [Skill](../fixtures/skills/dice/SKILL.md) · [Method](../fixtures/methodologies/dice/METHODOLOGY.md) |
 | `wsl-windows` | Hand off a Windows checkout to Linux tests or check a Windows build from WSL | [Skill](../fixtures/skills/wsl-windows/SKILL.md) · [Method](../fixtures/methodologies/wsl-windows/METHODOLOGY.md) |
 | `research-synthesis` | Connect claims to sources and record corrections in a [research log](../fixtures/methodologies/research-synthesis/examples/research-log.md) | [Skill](../fixtures/skills/research-synthesis/SKILL.md) · [Method](../fixtures/methodologies/research-synthesis/METHODOLOGY.md) |
 | `related-concepts` | Trace related factors, test analogies and reject misleading similarities | [Skill](../fixtures/skills/related-concepts/SKILL.md) · [Method](../fixtures/methodologies/related-concepts/METHODOLOGY.md) |

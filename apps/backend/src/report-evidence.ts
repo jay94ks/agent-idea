@@ -8,6 +8,7 @@ interface ReportScope {
   verdict: string;
   reviewSummary?: string;
   targetsComplete?: () => boolean;
+  execution?: () => { runningMilestones: number; handedOff: number; historicalHandoffs: number };
 }
 
 function validRef(ref: string, directory: 'reviews' | 'reports' | 'handoffs'): boolean {
@@ -66,6 +67,7 @@ export class ReportEvidence {
   private readonly verdict: string;
   private readonly reviewSummary: string;
   private readonly targetsComplete?: () => boolean;
+  private readonly execution?: ReportScope['execution'];
   private readonly reviews = new Map<string, ReturnType<typeof receipt> | undefined>();
   private readonly handoffs: Set<string>;
   private readonly seen = new Set<string>();
@@ -84,6 +86,7 @@ export class ReportEvidence {
     this.verdict = /^(PASS|PARTIAL|FAIL|STALE|BLOCKED)$/.test(scope.verdict) ? scope.verdict : 'UNKNOWN';
     this.reviewSummary = excerpt(scope.reviewSummary ?? '', 800);
     this.targetsComplete = scope.targetsComplete;
+    this.execution = scope.execution;
     this.handoffs = new Set(scope.handoffRefs?.slice(-24).filter(ref => validRef(ref, 'handoffs')));
     for (const ref of scope.reviewRefs.slice(-2)) {
       if (validRef(ref, 'reviews')) this.reviews.set(ref, undefined);
@@ -105,6 +108,16 @@ export class ReportEvidence {
     if (this.seen.delete(key)) this.retrievals[kind].repeats++;
     this.seen.add(key);
     if (this.seen.size > 24) this.seen.delete(this.seen.values().next().value!);
+  }
+
+  /** An EXEC checklist can remain open long after an executor has handed off. */
+  reconcileActivity(text: string) {
+    if (this.execution?.().runningMilestones !== 0) return text;
+    return text
+      .replace(/(?:아직\s*|현재\s*)?실행\s*중\s*\(EXEC\)(?=입니다|이다|[.,\n]|$)/gu,
+        '체크리스트상 EXEC이며 실행 중인 마일스톤은 없는 상태')
+      .replace(/\b(is|are) (?:still |currently )?running\s*\(EXEC\)(?=[.,\n]|$)/gi,
+        '$1 in checklist phase EXEC with no running milestone');
   }
 
   /** Reconcile a narrowly identified self-report even on the last tool round. */
@@ -159,6 +172,7 @@ export class ReportEvidence {
       requestedReportRef: this.requestedRef, requestedReportSaved: this.requestedSaved,
       observedSaves: this.saves, latestSavedReport: this.lastSave,
       reviewVerdict: this.verdict, reviewSummary: this.reviewSummary,
+      execution: this.execution?.(),
       retrievals: this.retrievals,
       lastSubmissionRejection: this.rejection,
       currentReviewsInWaveOrder: Array.from(this.reviews, ([ref, observed]) => observed ?? { ref, read: false }),
@@ -172,6 +186,9 @@ export class ReportEvidence {
 
   /** Reject a contradiction before acceptance, or keep the accepted summary over a conflicting follow-up. */
   conflict(summary: string, verdict?: string): string | undefined {
+    if (this.reconcileActivity(summary) !== summary) {
+      return 'EXEC is a checklist phase. No milestone is running. Check the current execution record.';
+    }
     const plain = summary.normalize('NFKC').replace(/[*_\x60]/g, '').replace(/’/g, "'");
     const claimsPass = /^(?:[-•] )?(?:(?:final|current) (?:review )?verdict|(?:최종|현재)\s*(?:검토\s*)?판정)\s*[:=]\s*PASS\b/im;
     if (verdict?.trim().toUpperCase() === 'PASS' || claimsPass.test(plain)) {

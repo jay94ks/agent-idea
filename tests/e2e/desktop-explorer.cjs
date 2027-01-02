@@ -32,10 +32,10 @@ function mock({locale, darkMode}) {
     emit({kind:'RUNTIME_EVENT',projectId:'Alpha',seq:++seq,reason:'CHECKLIST_UPDATED',
       snapshot:{...snapshot,checklistsFull:[{id:'c1',subject:'New brief',generation:2,state:'DOC'}]}});
   };
-  window.consult = () => {
+  window.consult = (origin='coordinator') => {
     const modelId = permissions.get('Alpha');
     if(!modelId) throw Error('No Coordinator permission');
-    states.Alpha={running:false,session:{requestId:'auto',origin:'coordinator',modelId,trigger:'review',
+    states.Alpha={running:false,session:{requestId:origin,origin,modelId,trigger:'review',
       focus:'measurement',timestamp:456,result:{outcome:'none',summary:'Coordinator result',candidates:[]}}};
     push('Alpha');
   };
@@ -161,6 +161,8 @@ async function check(browser,width,locale,darkMode) {
   assert.match(note,locale==='ko'?/질문과 근거/:/question and evidence/);
   assert.match(note,locale==='ko'?/요금이 추가/:/Extra provider charges/);
   assert.match(note,locale==='ko'?/파이프라인당 최대 한 번/:/one Quick Explorer call per pipeline/);
+  assert.match(note,locale==='ko'?/반복.*자동으로 탐색/:/automatic exploration after repeated review failures/);
+  assert.match(note,locale==='ko'?/조율자가 직접 요청하는 경우를 포함/:/Coordinator can also request advice.*Both share/);
   assert.match(note,locale==='ko'?/백엔드가 재시작/:/backend restarts/);
   await capture('opt-in');
   await allow();
@@ -242,6 +244,10 @@ async function check(browser,width,locale,darkMode) {
   await page.evaluate(()=>window.consult());
   await pane.locator('.results').filter({hasText:'Coordinator result'}).waitFor();
   assert.match(await pane.locator('.results').innerText(),locale==='ko'?/조율자가 요청한 탐색/:/Requested by the Coordinator/);
+  await page.evaluate(()=>window.consult('automatic'));
+  await pane.locator('.results').filter({hasText:locale==='ko'?'반복된 검토 실패':'Triggered automatically'}).waitFor();
+  assert.doesNotMatch(await pane.locator('.results').innerText(),locale==='ko'?/조율자가 요청한 탐색/:/Requested by the Coordinator/);
+  await capture('automatic');
   await disable.click();
   await status.filter({hasText:off}).waitFor();
   assert.equal((await grants()).at(-1).modelId,null);

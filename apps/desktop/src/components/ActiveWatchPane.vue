@@ -216,7 +216,7 @@ watch(
         <div class="mini-stat"><span>{{ t('watch.active') }}</span><strong>{{ activeSessionsCount }}</strong></div>
         <div class="mini-stat"><span>{{ t('watch.journal') }}</span><strong>#{{ proj.internalSnapshot.asOfSeq }}</strong></div>
         <div class="mini-stat"><span>{{ t('watch.safety') }}</span><strong>e{{ proj.internalSnapshot.safetyEpoch }}</strong></div>
-        <div class="mini-stat"><span>{{ t('watch.memory') }}</span><strong>{{ store.memorySummary.entries.length }}</strong></div>
+        <div class="mini-stat"><span>{{ t('watch.memory') }}</span><strong>{{ store.memorySummary.totalCount ?? store.memorySummary.entries.length }}</strong></div>
         <div class="mini-stat"><span>{{ t('watch.files') }}</span><strong>{{ store.projectDocuments.length }}</strong></div>
       </div>
     </section>

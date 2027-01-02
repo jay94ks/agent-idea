@@ -231,6 +231,60 @@ Both first Reporter inputs after compaction carried the latest review digest and
 
 In the earlier audit the Reporter saved a document before compaction and later denied saving it. This time it made **no** document write and reported that it could not write the named file. After submission the [controller](../apps/backend/src/ipc-server.ts) saved the same answer at that path and attached it. The 2,300-byte file contains its own non-delivery statement. This exposes a gap between submission and delivery. The previous save-then-compact sequence remains covered only by the offline regression on this build.
 
+## Fourth live audit
+
+One request asked for a fresh investigation into the same study. It identified the earlier unresolved checklist, asked Agent Idea to try luck freely and requested explicit references only if a recalled item actually informed an action. It did not require a manual Explorer call. The project kept its mixed OpenAI and Anthropic roles and RESTRICTED execution. The changed request and a provider interruption prevent a controlled speed or quality comparison.
+
+Conversation read the skill, drew face 1 of 4 (`counterexample-first`) and committed one new checklist. The next Claude request failed before acknowledgment. After restarting with the recovery fix, the same text resumed that generation without another intake or Conversation draw. The first draw survived in the independent observation log. We found no evidence that the Coordinator inherited it. Later code binds new Conversation receipts to the originating message.
+
+| Observation | What changed in the work |
+| --- | --- |
+| The prior audit offered optional consultation ten times with no call. This time the runtime called Quick Explorer once before planning, with trigger `review` and focus `measurement`. | The Coordinator saw the result in nine requests, six after compaction. It adopted the per-claim evidence table and declined the proposed altered-link experiment because that would need extra copies. The Executor included the table in the handoff. |
+| The Coordinator drew 2 of 4, `signal-margin`. | Criterion 5 asked for a calculation of the latest emission compatible with reception and a reply before the cutoff. |
+| The Executor drew 1 of 3, `cutoff-shift-example`. | The paper compared stopping radii 0.25 and 0.24. An external calculation using the stated radial equations and a 0.025 reply delay reproduced both pairs of times to six decimals. |
+
+For this numerical check the observer starts at 0.94 and the probe at 0.82. Integrate the reciprocal ray velocity between radii. First solve for a reception at the observer's cutoff. For a return, solve for a reply arriving at the probe's cutoff and subtract the delay to get the required reception time. Solve backwards for emission in each case. At 0.25 the two latest emission times were 0.327976 and 0.086968. At 0.24 they were 0.330842 and 0.090230. These are checks on the stated model in units of `rₕ/c`. They do not validate an actual observation or native playback.
+
+The corrective Executor tried to draw a fixed radius from three expressions including `reference at x=1.25`. The label parser rejected the table before drawing. The subsequent offline fix accepts numerical labels. The three successful draws and one rejection remain distinct in the [observation record](evidence/black-hole-reaudit-4.json).
+
+**Memory.** Stored entries grew from 378 to 408. One new reminder reached the Reporter in four requests. No accepted action cited it. We observed no new reminder in the other roles' model inputs. During the investigation, all four Coordinator memory categories were within the repeat suppression window. The current grouping can suppress unrelated memories of the same kind. The two Executor calculations retained both receipts and excerpts. Their presence in the work history is separate from memory recall.
+
+**Outcome.** The [unchanged Korean audit](black-hole-reaudit-4.ko.md) passed through two PARTIAL reviews. The milestone remained BLOCKED. The browser checks passed. The desktop check identified `godot/project.godot` and returned WARN with native execution NOT_RUN. Original citation context, optical accuracy and parts of the evidence trail remain open. The Reporter saved a separate English technical record and submitted a Korean summary. Both indicate partial verification. The external manifest matched all 39 previous files and the observed fields of eight existing checklists and 28 milestones. Only `godot/reaudit-4-ko.md` was added outside the internal runtime directories.
+
+## Third live audit
+
+**The Reviewer caught a numerical error and the author fixed it. Both reviews returned PARTIAL.** The new checklist stayed in VERIFY and the milestone remained BLOCKED. The [Korean audit](black-hole-reaudit-3.ko.md) is the author's file. The [measurement record](evidence/black-hole-reaudit-3.json) contains the independent checks. All 38 previous workspace files retained their hashes. The seven prior checklists and 27 prior milestones retained their tracked fields. Both review snapshots matched the generation-1 specification and the draft for that attempt.
+
+We sent one request through the Electron composer on `68c8a10`. Only the output filename changed in the prompt. The same models filled the five roles, with separate GPT-6.2 Sol author and Reviewer sessions. The Coordinator selected nine criteria this time and ten previously. The project history, desktop entry point and Explorer permission changed. One pair of runs cannot isolate their effects.
+
+| Measurement | Second audit | Third audit |
+| --- | ---: | ---: |
+| Elapsed time including polling | 911 s | 635 s |
+| Recorded input tokens including cached tokens | 1,883,069 | 1,976,271 |
+| Automatic compactions across roles | 10 | 11 |
+| Author reads of the same 36 original paths (repeats) | 42 (27) | 27 (15) |
+| Reviewer reads of those paths (repeats) | 36 (24) | 29 (17) |
+| Author searches / calculations completed | 3 / 2 | 3 / 3 |
+| Search excerpts in the first input after each author compaction | 0 / 0 / 0 | 2 / 2 / 3 |
+
+### What the models received
+
+The second attempt inherited both earlier search excerpts. The last rebuild carried three excerpts, four of the first search's twelve addresses, all twelve original file digests and two calculation records for three successful calls. Searches 2 and 3 returned no addresses. The retained material cannot establish the complete order of calls or direct source inspection.
+
+The Reviewer covered twelve original files in each audit. Repeats include targeted ranges. Across workspace and document reads, eight range requests turned 105,450 bytes of full responses into 24,852 bytes. Two unchanged responses took 570 bytes for 17,202 underlying bytes. These figures cover distinct tool results visible in model inputs. Every read still went through the gateway. Some results never appeared in the next input after compaction.
+
+**Explorer was available but unused.** All ten Opus 5.6 planning requests offered `explorer.consult`. There was no call and no Explorer model turn. The Coordinator made 29 more tool calls after the accepted plan and compacted four times in total. The usefulness of an actual consultation remains open.
+
+**Memory grew from 343 to 378 active records.** All earlier records matched on content digest, kind, role, validity and revision. Of 19 distinct texts sampled in recent signals, nine appeared in advisory inputs, three each for the Coordinator, Reviewer and Reporter. All nine matched prior records in scope and arrived before expiry. The Coordinator also called `memory.recall` five times. No project norms or preferences were entered.
+
+Ten other signals appeared near compaction. None reached the next advisory input. The [compactor](../apps/backend/src/session-compactor.ts) selects candidates and the [dispatcher](../apps/backend/src/ipc-server.ts) clears them for planning with consultation enabled, assigned execution and evidence reconciliation. The pane can therefore count selections without delivery. Its 60-second window peaked at six signals and ended at zero. Delivery alone cannot establish that a model acted on a memory.
+
+### Results and limitations
+
+The first draft claimed the receiver stayed above 0.47 through the late signal's cutoff. The Reviewer flagged it. The revision gives 0.42018 at the upper time bound 0.426. An external fourth-order Runge–Kutta integration with steps 0.00002 and 0.00001 placed the receiver at 0.42946 when the ray reached the cutoff at about 0.41995. Both checks support the same non-intersection outcome. Separately, [Carroll §7](https://arxiv.org/pdf/gr-qc/9712019#page=181) gives the radial equation in (7.46), the energy form in (7.47) and the explicit potential in (7.48). Neither external check was supplied to the agents.
+
+The Reporter preserved the correction and remaining gaps across two compactions. Direct writing failed with `TOOL_NOT_OFFERED`. The controller attached a 1,412-byte copy containing the entire reply. The previous denial of rereading did not recur. The reply still called an older appendix “running” based on its EXEC checklist. Its milestone was in HANDOFF, and no session was running at completion. The Reviewer left primary-text inspection, parts of the source-to-display path and the tool chronology open. The Godot check returned WARN and runtime NOT_RUN. No browser or native playback was observed.
+
 ## What the correction established
 
 At the minimum mass of three solar masses and the last sample at 0.05 horizon radii, the physical radius is about 443 metres. Dividing two metres by this radius gives 0.004515, consistent with the corrected 0.0045. The first external table check also missed the bad paragraph. The [independent browser test](../tests/e2e/black-hole.cjs) now checks that sentence separately. This is evidence for correcting a specific error. It establishes neither misconduct nor durable learning.

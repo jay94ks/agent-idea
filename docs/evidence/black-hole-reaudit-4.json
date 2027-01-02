@@ -1,0 +1,232 @@
+{
+  "date": "2027-01-02",
+  "scope": "One live audit under RESTRICTED. Same unanswered intake resumed after the Conversation provider error. Earlier project files kept intact.",
+  "requestSha256": "ec9f8b41ce5797feb89161bf26de47081d26245db84ae92dfde471cc4a7cbce2",
+  "desktop": {
+    "active": true,
+    "enabled": "gpt-6.2-sol",
+    "visible": true,
+    "requestMatched": true
+  },
+  "roles": {
+    "conversation": "claude-sonnet-5-6",
+    "explorer": "gpt-6.2-sol",
+    "coordinator": "claude-opus-5-6",
+    "executor": "gpt-6.2-sol",
+    "reviewer": "gpt-6.2-sol",
+    "reporter": "claude-sonnet-5-6"
+  },
+  "firstPhase": {
+    "intake": 1,
+    "errors": [
+      "ANTHROPIC_REQUEST_FAILED"
+    ]
+  },
+  "resumed": {
+    "newChecklists": 0,
+    "newMilestones": 1,
+    "sameChecklist": true,
+    "elapsedSeconds": 1129
+  },
+  "preservation": {
+    "before": 39,
+    "unchanged": 39,
+    "added": [
+      "godot/reaudit-4-ko.md"
+    ],
+    "oldChecklists": 8,
+    "oldMilestones": 28
+  },
+  "assignment": {
+    "state": "BLOCKED",
+    "attempts": 2,
+    "verdict": "PARTIAL",
+    "criteria": 10,
+    "generation": 1,
+    "stage": "VERIFY",
+    "active": "6f586b01cb4dc5d58d2f66884af9975049b4f3150bd91d2ce02a0b10ae523a62",
+    "observed": "6f586b01cb4dc5d58d2f66884af9975049b4f3150bd91d2ce02a0b10ae523a62",
+    "pin": "MATCH",
+    "report": "18b7ca34392530ccbe05fd5eac2e380c30c3f809850aaeafa989f205238a01a0"
+  },
+  "dice": {
+    "draws": [
+      {
+        "role": "conversation",
+        "name": "reaudit4-trace-angle",
+        "faces": [
+          "counterexample-first",
+          "limits-units-first",
+          "trace-back-from-screen",
+          "wild-first-time-reader"
+        ],
+        "receipt": "reaudit4-trace-angle d4 1 counterexample-first"
+      },
+      {
+        "role": "coordinator",
+        "name": "reaudit4-extra-depth-check",
+        "drawId": "coord-take1",
+        "faces": [
+          "same-x-tide",
+          "signal-margin",
+          "cutoff-shift",
+          "wild"
+        ],
+        "receipt": "reaudit4-extra-depth-check d4 2 signal-margin"
+      },
+      {
+        "role": "executor",
+        "name": "reaudit4-optional-explanatory-crosscheck",
+        "faces": [
+          "cutoff-shift-example",
+          "trace-free-identity",
+          "wild-scale-counterexample"
+        ],
+        "receipt": "reaudit4-optional-explanatory-crosscheck d3 1 cutoff-shift-example"
+      }
+    ],
+    "system": {
+      "conversation": 4,
+      "coordinator": 9,
+      "executor": 26
+    },
+    "recovered": {
+      "coordinator": 6,
+      "executor": 10
+    },
+    "signalMarginInSpec": true,
+    "counterexampleFirstInSpec": false,
+    "rejected": [
+      {
+        "role": "executor",
+        "name": "reaudit4-extra-fixed-radius-reference",
+        "drawId": "executor-a2",
+        "faces": [
+          "reference at x=1",
+          "reference at x=1.25",
+          "reference at x=0.8"
+        ],
+        "receipt": "Tool error: DICE_INVALID_TABLE"
+      }
+    ],
+    "followup": "The corrected label parser passed the rejected table offline. The live record is unchanged."
+  },
+  "explorer": {
+    "running": false,
+    "model": "gpt-6.2-sol",
+    "origin": "automatic",
+    "trigger": "review",
+    "focus": "measurement",
+    "outcome": "experiment",
+    "n": 1,
+    "usage": {
+      "inputTokens": 494,
+      "outputTokens": 511
+    },
+    "events": 1,
+    "inputsWithAdvice": 9,
+    "afterCompaction": 6,
+    "adoption": "partial"
+  },
+  "memory": {
+    "before": 378,
+    "after": 408,
+    "selected": 1,
+    "delivered": 1,
+    "cited": {},
+    "refs": 1,
+    "contents": 1,
+    "sentWith": {
+      "reporter": 4
+    },
+    "observedStates": {
+      "reporter delivered": 1
+    },
+    "explicitCitations": 0,
+    "meaning": "One reference across four Reporter requests. Acknowledged delivery does not establish use in a decision."
+  },
+  "work": {
+    "tools": {
+      "coordinator documents.write": 1,
+      "executor builtin.web_search": 4,
+      "executor builtin.code_interpreter": 2,
+      "executor workspace.write": 2,
+      "executor documents.write": 2,
+      "executor execution.checkpoint": 2,
+      "reviewer deliverable.verify": 4,
+      "reviewer builtin.code_interpreter": 1,
+      "reviewer review.submit_verdict": 2,
+      "reporter documents.write": 1,
+      "reporter report.submit": 1
+    },
+    "compactions": {
+      "coordinator": 2,
+      "executor": 4,
+      "reviewer": 2
+    },
+    "reviews": [
+      "PARTIAL",
+      "PARTIAL"
+    ],
+    "reports": [
+      {
+        "kind": "INTERMEDIATE",
+        "verdict": "PARTIAL"
+      }
+    ],
+    "errors": [
+      [
+        "conversation",
+        "ANTHROPIC_REQUEST_FAILED"
+      ]
+    ],
+    "measurementFailures": 0,
+    "executorFinalCounts": {
+      "completed": 2,
+      "failed": 0,
+      "omittedReceipts": 0,
+      "omittedExcerpts": 0
+    },
+    "verification": [
+      "Deliverable verify WARN [desktop-gui] (godot/project.godot)",
+      "Deliverable verify PASS [web] (black-hole.html)",
+      "Deliverable verify WARN [desktop-gui] (godot/project.godot)",
+      "Deliverable verify WARN [desktop-gui] (godot/project.godot)"
+    ],
+    "externalCalculation": {
+      "method": "Separate integration of the given inverse ray velocity and bisection for cutoff intersections. Delay 0.025, observer 0.94 and probe 0.82.",
+      "samples": [
+        {
+          "x": 0.25,
+          "receive": 0.32797612995335557,
+          "reply": 0.08696797614035223
+        },
+        {
+          "x": 0.24,
+          "receive": 0.3308421925695879,
+          "reply": 0.09022976026104776
+        }
+      ]
+    }
+  },
+  "archive": "docs/black-hole-reaudit-4.ko.md",
+  "providerRequests": {
+    "conversation": 4,
+    "explorer": 1,
+    "coordinator": 9,
+    "compact": 8,
+    "executor": 26,
+    "reviewer": 16,
+    "reporter": 4
+  },
+  "compactionModels": [
+    "claude-opus-5-6",
+    "gpt-6.2-sol"
+  ],
+  "delivery": {
+    "role": "report",
+    "kind": "BLOCKED",
+    "directSaves": 1,
+    "replyInSavedCopy": false
+  }
+}

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { FakeClock, type Role } from '@agent-idea/contracts';
 import {
@@ -36,6 +37,249 @@ function makeEntry(
     falsificationConditions: [],
   };
 }
+
+describe('D-4.71 and D-4.74 recall delivery, citation and item cooldown', () => {
+  const high = (memoryId: string) => ({
+    memoryId, relevance: 'HIGH', confidence: 'HIGH', expectedUtility: 'HIGH',
+  } as const);
+
+  function setup() {
+    const clock = new FakeClock(0);
+    const roles = new Map<string, Role>([['writer', 'executor'], ['review', 'reviewer']]);
+    const store = new MemoryStore('proj-1', roles);
+    const recall = new RecallEngine(store, clock);
+    const save = (fields: Partial<MemoryEntry> = {}) => {
+      const entry = { ...makeEntry('private-id', 'domain', 'private memory', 'proj-1', ['parent']), ...fields };
+      expect(store.applyPatch({
+        id: 'save', agentId: 'writer', baseHead: store.getHead('writer'), contextEpoch: 1,
+        generationVector: {}, observedThrough: 'event',
+        operations: [{ op: 'ADD', entry, targetIds: [entry.id], sourceRefs: entry.sourceRefs }],
+      }).committed).toBe(true);
+    };
+    save();
+    const select = () => recall.evaluateSpontaneousRecall('writer', 'executor', 1, {}, [{
+      memoryId: 'private-id', relevance: 'HIGH', confidence: 'HIGH', expectedUtility: 'HIGH', cueFamily: 'private cue',
+    }], { deferDelivery: true })[0]!;
+    return { clock, roles, store, recall, save, select };
+  }
+
+  it('charges cooldown at dispatch, counts a repeated input once and requires explicit citation', () => {
+    const { recall, clock, select } = setup();
+    const suppressed = select();
+    const signal = select();
+    expect(signal.id).not.toBe(suppressed.id);
+    expect(recall.hasCooldown('writer')).toBe(false);
+    expect(recall.markCited(signal, 'writer')).toBe(false);
+    expect(recall.isSignalFresh(signal, 'review')).toBe(false);
+    expect(recall.isSignalFresh({ ...signal }, 'writer')).toBe(false);
+    expect(recall.markDelivered(signal, 'review')).toBe(false);
+    expect(recall.markDelivered({ ...signal }, 'writer')).toBe(false);
+    expect(recall.markDelivered(signal, 'writer')).toBe(true);
+    expect(recall.isSignalFresh(signal, 'writer')).toBe(true);
+    expect(recall.isSignalFresh(suppressed, 'writer')).toBe(false);
+    expect(recall.markDelivered(suppressed, 'writer')).toBe(false);
+    expect(recall.recentSignals().map(item => item.status)).toEqual(['delivered', 'selected']);
+    expect(recall.hasCooldown('writer')).toBe(true);
+    expect(select()).toBeUndefined();
+    clock.advanceBy(20);
+    expect(recall.markDelivered(signal, 'writer')).toBe(false);
+    expect(recall.markCited(signal, 'review')).toBe(false);
+    expect(recall.markCited(suppressed, 'writer')).toBe(false);
+    expect(recall.markCited(signal, 'writer')).toBe(true);
+    expect(recall.markCited(signal, 'writer')).toBe(false);
+    expect(recall.activity()).toEqual([
+      { role: 'executor', status: 'cited', issuedAt: 0, deliveredAt: 0, citedAt: 20 },
+      { role: 'executor', status: 'selected', issuedAt: 0 },
+    ]);
+  });
+
+  it('charges one item for one agent even if cue labels change, retaining ranked peers of the same kind', () => {
+    const { recall, save, select } = setup();
+    const original = select();
+    expect(recall.markDelivered(original, 'writer')).toBe(true);
+    save({ id: 'z', content: 'most relevant' });
+    save({ id: 'a', content: 'also relevant' });
+    const signals = recall.evaluateSpontaneousRecall('writer', 'executor', 1, {}, [
+      { ...high('private-id'), cueFamily: 'another cue' },
+      { ...high('z'), cueFamily: 'private cue' },
+      high('a'),
+    ]);
+    expect(signals.map(s => s.content)).toEqual(['most relevant', 'also relevant']);
+    expect(recall.evaluateSpontaneousRecall('review', 'reviewer', 1, {}, [high('private-id')])).toHaveLength(1);
+    expect(recall.computeCooldownD('review', 'z')).toBe(1);
+  });
+
+  it('looks beyond eight suppressed candidates, preserving explicit lookup and turn-five recovery', () => {
+    const { recall, save } = setup();
+    for (let i = 0; i < 9; i++) save({ id: 'r' + i, content: 'spectrometer calibration ' + i });
+    const candidates = (spontaneous: boolean) =>
+      recall.retrieveCandidates('writer', 'executor', 'spectrometer', { spontaneous }).map(e => e.id);
+    const explicit = candidates(false);
+    const first = candidates(true);
+    expect(first).toHaveLength(8);
+    for (const id of first) {
+      expect(recall.evaluateSpontaneousRecall('writer', 'executor', 1, {}, [high(id)])).toHaveLength(1);
+    }
+    expect(candidates(false)).toEqual(explicit);
+    const remaining = candidates(true);
+    expect(remaining).toHaveLength(1);
+    expect(first).not.toContain(remaining[0]);
+    for (let i = 0; i < 5; i++) recall.recordPrimaryTurn('writer');
+    expect(candidates(true)).toEqual([...remaining, ...first.slice(0, 7)]);
+    const recovering = recall.evaluateSpontaneousRecall('writer', 'executor', 1, {}, [high(first[0]!)]);
+    expect(recovering[0]?.novelty).toBe(0.75);
+    recall.recordPrimaryTurn('writer');
+    expect(recall.computeCooldownD('writer', first[0]!)).toBe(0);
+    expect(recall.computeCooldownD('writer', first[1]!)).toBe(1);
+  });
+
+  it('reopens only eligible project and role scoped cooldowns without restoring delivery authority', () => {
+    const { recall, select, store, clock, roles, save } = setup();
+    const signal = select();
+    expect(recall.markDelivered(signal, 'writer')).toBe(true);
+    for (let i = 0; i < 3; i++) recall.recordPrimaryTurn('writer');
+    const snapshot = recall.exportSnapshot();
+    const row = { agentId: 'writer', role: 'executor', memoryId: 'private-id', elapsed: 3 };
+    expect(snapshot.cooldowns).toEqual([row]);
+    const other = new RecallEngine(store, clock);
+    other.restoreSnapshot({ ...snapshot, projectId: 'unrelated' });
+    expect(other.hasCooldown('writer')).toBe(false);
+    save({ id: 'restricted', scope: { projectId: 'proj-1', agentId: 'review' } });
+    other.restoreSnapshot({ ...snapshot, cooldowns: [
+      { ...row, role: 'reviewer' }, { ...row, memoryId: 'restricted' }, { ...row, memoryId: 'missing' },
+      { ...row, elapsed: -1 }, { ...row, elapsed: 6 }, { ...row, elapsed: 0.5 },
+    ] });
+    expect(other.hasCooldown('writer')).toBe(false);
+    other.restoreSnapshot(snapshot);
+    expect(other.computeCooldownD('writer', 'private-id')).toBe(0.25);
+    expect(other.markCited(signal, 'writer')).toBe(false);
+    roles.set('writer', 'reporter');
+    expect(other.exportSnapshot().cooldowns).toEqual([]);
+    other.restoreSnapshot(snapshot);
+    expect(other.hasCooldown('writer')).toBe(false);
+    roles.set('writer', 'executor');
+    store.invalidateTransitively(['parent']);
+    expect(recall.exportSnapshot().cooldowns).toEqual([]);
+    other.restoreSnapshot(snapshot);
+    expect(other.hasCooldown('writer')).toBe(false);
+  });
+
+  it('migrates a legacy kind digest only with a unique matching delivered pin', () => {
+    const { recall, store, clock, save } = setup();
+    const other = new RecallEngine(store, clock);
+    const family = createHash('sha256').update('domain').digest('hex');
+    const legacy = () => ({ ...recall.exportSnapshot(), cooldowns: [{ agentId: 'writer', family, elapsed: 3 }] });
+    const issue = (id: string) => recall.evaluateSpontaneousRecall('writer', 'executor', 1, {},
+      [{ ...high(id), cueFamily: 'domain' }], { deferDelivery: true })[0]!;
+    const first = issue('private-id');
+    other.restoreSnapshot(legacy());
+    expect(other.hasCooldown('writer')).toBe(false);
+    expect(recall.markDelivered(first, 'writer')).toBe(true);
+    other.restoreSnapshot({ ...legacy(), recent: [{ ...legacy().recent[0], role: undefined }] });
+    expect(other.hasCooldown('writer')).toBe(false);
+    other.restoreSnapshot({ ...legacy(), cooldowns: [{ agentId: 'writer', family: '0'.repeat(64), elapsed: 3 }] });
+    expect(other.hasCooldown('writer')).toBe(false);
+    save({ id: 'peer' });
+    const peer = issue('peer');
+    other.restoreSnapshot(legacy());
+    expect(other.computeCooldownD('writer', 'private-id')).toBe(0.25);
+    expect(other.computeCooldownD('writer', 'peer')).toBe(1);
+    expect(other.exportSnapshot().cooldowns).toEqual([
+      { agentId: 'writer', role: 'executor', memoryId: 'private-id', elapsed: 3 },
+    ]);
+    expect(recall.markDelivered(peer, 'writer')).toBe(true);
+    other.restoreSnapshot(legacy());
+    expect(other.hasCooldown('writer')).toBe(false);
+  });
+
+  it('bounds cooldowns per agent independently of the shorter display history', () => {
+    const { recall, store, clock, save } = setup();
+    for (let i = 0; i < 65; i++) {
+      const id = 'row-' + i;
+      save({ id });
+      recall.evaluateSpontaneousRecall('writer', 'executor', 1, {}, [high(id)]);
+    }
+    const snapshot = recall.exportSnapshot();
+    expect(snapshot.cooldowns).toHaveLength(64);
+    const other = new RecallEngine(store, clock);
+    other.restoreSnapshot(snapshot);
+    expect(other.activity()).toHaveLength(50);
+    expect(other.computeCooldownD('writer', 'row-0')).toBe(1);
+    expect(other.computeCooldownD('writer', 'row-1')).toBe(0);
+    expect(other.computeCooldownD('writer', 'row-64')).toBe(0);
+  });
+
+  it('keeps outcomes after the text window, including when the source was fresh on shutdown', () => {
+    const { recall, clock, store, select } = setup();
+    const pending = select();
+    const signal = select();
+    expect(recall.markDelivered(signal, 'writer')).toBe(true);
+    const snapshot = recall.exportSnapshot();
+    expect(JSON.stringify(snapshot)).not.toMatch(/private memory|private cue|ev-1/);
+    const reopened = new RecallEngine(store, clock);
+    reopened.restoreSnapshot(snapshot);
+    expect(reopened.recentSignals()).toEqual(recall.recentSignals());
+    expect(reopened.markCited(signal, 'writer')).toBe(false);
+    clock.advanceBy(60_000);
+    expect(recall.markDelivered(pending, 'writer')).toBe(false);
+    expect(recall.markCited(signal, 'writer')).toBe(false);
+    for (const data of [snapshot, recall.exportSnapshot()]) {
+      reopened.restoreSnapshot(data);
+      expect(reopened.recentSignals()).toEqual([]);
+      expect(reopened.activity()).toEqual([
+        { role: 'executor', status: 'delivered', issuedAt: 0, deliveredAt: 0 },
+        { role: 'executor', status: 'selected', issuedAt: 0 },
+      ]);
+    }
+    store.invalidateTransitively(['parent']);
+    expect(reopened.activity()).toEqual([]);
+    expect(reopened.exportSnapshot().past).toEqual([]);
+  });
+
+  it('revalidates the role, source expiry and revision for every transition and historical row', () => {
+    const { recall, clock, select, save, roles } = setup();
+    const replaced = select();
+    save({ memoryRevision: 2, expiresAt: 100 });
+    expect(recall.markDelivered(replaced, 'writer')).toBe(false);
+    expect(recall.activity()).toEqual([]);
+    const changedRole = select();
+    roles.set('writer', 'reporter');
+    expect(recall.markDelivered(changedRole, 'writer')).toBe(false);
+    expect(recall.activity()).toEqual([]);
+    roles.set('writer', 'executor');
+    const expired = select();
+    expect(recall.markDelivered(expired, 'writer')).toBe(true);
+    const beforeExpiry = recall.exportSnapshot();
+    clock.advanceBy(100);
+    expect(recall.markCited(expired, 'writer')).toBe(false);
+    expect(recall.activity()).toEqual([]);
+    expect(recall.hasCooldown('writer')).toBe(false);
+    recall.restoreSnapshot(beforeExpiry);
+    expect(recall.exportSnapshot().cooldowns).toEqual([]);
+  });
+
+  it('bounds the ledger, rejects impossible timelines and reads legacy selections without inferring delivery', () => {
+    const { recall, clock, store, select } = setup();
+    for (let i = 0; i < 60; i++) {
+      select();
+      clock.advanceBy(1);
+    }
+    expect(recall.recentSignals()).toHaveLength(12);
+    expect(recall.activity()).toHaveLength(50);
+    expect(recall.activity().at(-1)?.issuedAt).toBe(10);
+    const snapshot = recall.exportSnapshot();
+    expect(snapshot.past).toHaveLength(38);
+    const reopened = new RecallEngine(store, clock);
+    reopened.restoreSnapshot(snapshot);
+    expect(reopened.activity()).toEqual(recall.activity());
+    const { id, role, ...legacy } = snapshot.recent[0]!;
+    reopened.restoreSnapshot({
+      projectId: store.projectId, recent: [legacy, { ...legacy, role, id, citedAt: 60 },
+        { ...legacy, role, id, deliveredAt: 10 }, { ...legacy, role, id, deliveredAt: 59, citedAt: 61 }],
+    });
+    expect(reopened.activity()).toEqual([{ role: 'executor', issuedAt: 59, status: 'selected' }]);
+  });
+});
 
 describe('M2.2 & M2.3 Adaptive Memory, Recall, Transitive Forgetting & Adaptation', () => {
   it('enforces role-asymmetric allowlists and blocks adversarial relabeling on reviewer/reporter', () => {
@@ -180,10 +424,10 @@ describe('M2.2 & M2.3 Adaptive Memory, Recall, Transitive Forgetting & Adaptatio
 
     // Cooldown D = 0 for n <= 2 turns
     recall.recordPrimaryTurn('exec-1');
-    expect(recall.computeCooldownD('exec-1', 'backup')).toBe(0);
+    expect(recall.computeCooldownD('exec-1', 'm-derived')).toBe(0);
     recall.recordPrimaryTurn('exec-1');
     recall.recordPrimaryTurn('exec-1'); // n = 3 -> (3-2)/4 = 0.25
-    expect(recall.computeCooldownD('exec-1', 'backup')).toBe(0.25);
+    expect(recall.computeCooldownD('exec-1', 'm-derived')).toBe(0.25);
 
     // Transitive forgetting: invalidate m-base -> invalidates m-derived & queued signal!
     const invalidated = store.invalidateTransitively(['m-base']);

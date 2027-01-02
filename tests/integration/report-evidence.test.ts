@@ -17,6 +17,24 @@ const denial = '이번 보고에서는 코드나 연구 문서를 고치지 않�
 const parse = (evidence: ReportEvidence) => JSON.parse(evidence.context().slice('REPORT_EVIDENCE\n'.length));
 
 describe('Current reporting turn evidence', () => {
+  it('distinguishes a historical EXEC checklist from an active execution', () => {
+    const execution = { runningMilestones: 0, handedOff: 1, historicalHandoffs: 1 };
+    const record = new ReportEvidence({ ...scope, execution: () => execution });
+    const draft = '인계 문서는 목록에 있고 과제 상태는 아직 실행 중(EXEC)입니다.';
+    expect(parse(record).execution).toEqual(execution);
+    expect(record.conflict(draft)).toContain('checklist phase');
+    expect(record.reconcileActivity(draft)).toContain('실행 중인 마일스톤은 없는 상태입니다.');
+    expect(record.conflict(record.reconcileActivity(draft))).toBeUndefined();
+    expect(record.reconcileActivity('The previous task is still running (EXEC).')).toContain('no running milestone');
+    expect(record.reconcileActivity('The task was running (EXEC) during inspection.')).toContain('was running');
+    expect(record.reconcileActivity('It was running (EXEC).')).toBe('It was running (EXEC).');
+    expect(record.reconcileActivity('It is not running (EXEC).')).toBe('It is not running (EXEC).');
+    expect(record.conflict('The checklist remains in EXEC. Runtime NOT_RUN.')).toBeUndefined();
+    execution.runningMilestones = 1;
+    expect(record.reconcileActivity(draft)).toBe(draft);
+    expect(new ReportEvidence(scope).reconcileActivity(draft)).toBe(draft);
+  });
+
   it('keeps scoped retrieval counts separate from corroboration and other turns', () => {
     const handoff = '.agent-idea/docs/handoffs/attempt-2.md';
     const evidence = new ReportEvidence({ ...scope, handoffRefs: [handoff] });

@@ -55,6 +55,7 @@ async function fixture() {
   const workspace = (opened.data as { project: { source: { managedWorkspaceRef: string } } }).project.source.managedWorkspaceRef;
   const backend = handler as unknown as {
     runtimes: Map<string, { runtime: ProjectRuntime }>;
+    projectMessages: Map<string, object[]>;
     runLiveProjectPipeline(id: string): Promise<void>;
     runLiveRoleSession(params: object): Promise<unknown>;
   };
@@ -98,6 +99,117 @@ function holdResponse(stream: Awaited<ReturnType<typeof fixture>>['stream']) {
 }
 
 describe('Quick Explorer through backend IPC with a scripted provider', () => {
+  it('resumes only the unanswered committed intake on exact resend without repeating Conversation', async () => {
+    const { handler, runtime, configure, backend, stream } = await fixture();
+    await configure();
+    const text = 'Reaudit the original study using the same independent criteria.';
+    backend.projectMessages.set(projectId, [{ id: 'last-user', role: 'user', text, timestamp: 1 }]);
+    for (const id of ['other', 'pending']) {
+      await runtime.commitDurableMutation('seed-' + id, id, 'CHECKLIST_COMMITTED', 'controller', {
+        checklist: { id, subject: id, generation: 1, state: 'NEW',
+          reasonId: id === 'pending' ? 'last-user' : 'other-user', activity: 'INVESTIGATE' },
+      });
+    }
+    const start = vi.mocked(backend.runLiveProjectPipeline).mockResolvedValue(undefined);
+    const result = await handler.handle({ type: 'CHAT_SEND', id: 'retry', projectId, text });
+    expect(result).toMatchObject({ ok: true, data: { resumedIntake: true } });
+    expect(start).toHaveBeenCalledWith(projectId, { checklists: new Map([['pending', 1]]), milestones: new Set() });
+    expect(stream).not.toHaveBeenCalled();
+    expect(Object.keys(runtime.getState().checklists)).toEqual(['other', 'pending']);
+    expect(backend.projectMessages.get(projectId)).toHaveLength(2);
+  });
+
+  it.each(['enabled', 'disabled', 'revoked', 'budget', 'unrelated', 'withdrawn', 'compact', 'late-spec'] as const)(
+    'handles the third-audit follow-up before planning, ending at coverage (%s)', async mode => {
+      const { handler, stream, permit, backend, runtime, configure } = await fixture();
+      await configure();
+      if (mode !== 'disabled') expect((await permit(input.modelId)).ok).toBe(true);
+      const source = (n: number) => `Independently audit the same simulation. Save a new private/reaudit-${n}-ko.md.`;
+      backend.projectMessages.set(projectId, [
+        { role: 'user', id: 'a', text: source(2) },
+        { role: 'user', id: 'b', text: mode === 'unrelated' ? 'Prepare an unrelated research note.' : source(3) },
+      ]);
+      for (const [id, reasonId, state] of [['previous', 'a', 'VERIFY'], ['next', 'b', 'NEW']] as const) {
+        await runtime.commitDurableMutation('seed-' + id, id, 'CHECKLIST_COMMITTED', 'controller', {
+          checklist: { id, subject: 'Review request ' + id, generation: 1, state, reasonId, activity: 'INVESTIGATE' },
+        });
+      }
+      await runtime.commitDurableMutation('seed-prior', 'prior', 'MILESTONE_UPSERTED', 'controller', {
+        milestone: { id: 'prior', state: 'BLOCKED', revision: 1, ownerCoordinatorId: 'coord-' + projectId,
+          ownershipEpoch: 1, workGroupId: 'wg-main', targetChecklistGenerations: { previous: 1 }, dependencyIds: [],
+          liveAttemptCount: 2, reviewVerdict: 'PARTIAL', reviewSummary: 'Tool provenance incomplete. private/review.md' },
+      });
+      if (mode === 'budget') vi.spyOn(runtime.budget, 'reserve').mockReturnValueOnce({
+        granted: false, reason: 'PROJECT_BUDGET_EXHAUSTED',
+      });
+      const order: string[] = [];
+      const turns: models.ModelTurnRequest[] = [];
+      const summaries: string[] = [];
+      const delivered = mode === 'enabled' || mode === 'withdrawn' || mode === 'compact' || mode === 'late-spec';
+      const extraRound = mode === 'withdrawn' || mode === 'compact';
+      let origin: unknown;
+      stream.mockImplementation(async function* (turn) {
+        if (turn.instructions.includes('context compactor')) {
+          summaries.push(JSON.stringify(turn.input));
+          yield completion({ lastCompletedAction: 'Planning' });
+          return;
+        }
+        if (turn.instructions.includes('Breakthrough Explorer in Quick mode')) {
+          order.push('explore');
+          expect(JSON.stringify(turn)).not.toContain('private/');
+          expect(turn).toMatchObject({ model: input.modelId, tools: [], disableRetries: true });
+          if (mode === 'revoked') await permit(null);
+          yield usage;
+          yield completion(recommendation);
+          return;
+        }
+        if (turn.tools?.some(t => t.name === 'plan.propose')) {
+          order.push('plan');
+          turns.push(structuredClone(turn));
+          if (turns.length === 1) {
+            const state = await handler.handle({ id: 'state', type: 'EXPLORER_GET_STATE', projectId });
+            origin = (state.data as { session?: { origin?: string } })?.session?.origin;
+          }
+          if (extraRound && turns.length === 1) {
+            if (mode === 'withdrawn') await permit(null);
+            else yield { ...usage, inputTokens: 1_000_000 };
+            yield { ...completion({}), toolCalls: [{
+              name: 'documents.list', callId: 'list', parsedArguments: {}, argumentsJson: '{}',
+            }] };
+            return;
+          }
+          const args = { proposal: { id: 'follow-up', checklistIds: ['next'], dependencyIds: ['prior'] } };
+          const doc = { docRef: '.agent-idea/docs/checklists/next.md', checklistId: 'next', content: 'Verify evidence.' };
+          const write = { name: 'documents.write', callId: 'spec', parsedArguments: doc, argumentsJson: JSON.stringify(doc) };
+          const plan = { name: 'plan.propose', callId: 'plan', parsedArguments: args, argumentsJson: JSON.stringify(args) };
+          yield { ...completion({}), toolCalls: mode !== 'late-spec' ? [write, plan] : turns.length === 1 ? [plan] : [write] };
+          return;
+        }
+        yield completion({});
+      });
+      await backend.runLiveProjectPipeline(projectId);
+      expect(order).toEqual([...(delivered || mode === 'revoked' ? ['explore'] : []), 'plan',
+        ...(extraRound || mode === 'late-spec' ? ['plan'] : [])]);
+      expect(origin).toBe(delivered ? 'automatic' : undefined);
+      expect(turns[0]!.tools?.some(t => t.name === 'explorer.consult')).toBe(mode === 'unrelated');
+      expect(JSON.stringify(turns[0]!.input).includes(recommendation.summary)).toBe(delivered);
+      if (mode === 'compact') expect(summaries.length).toBeGreaterThan(0);
+      expect(summaries.join('')).not.toContain(recommendation.summary);
+      if (extraRound) expect(JSON.stringify(turns[1]!.input).includes(recommendation.summary)).toBe(mode === 'compact');
+      expect(runtime.getState().milestones.prior?.state).toBe('BLOCKED');
+      expect(runtime.getState().checklists.next?.specification?.generation).toBe(1);
+      expect(runtime.getState().milestones['follow-up']?.state).toBe('PLANNED');
+      const snap = await handler.handle({ id: 'snap', type: 'STATUS_SNAPSHOT', projectId });
+      const sessions = (snap.data as { sessions: { events: { title: string }[] }[] }).sessions;
+      const events = sessions.flatMap(s => s.events).filter(e => e.title === 'Tool Call: explorer.consult');
+      expect(events).toHaveLength(['unrelated', 'disabled'].includes(mode) ? 0 : 1);
+      if (events.length) expect(events[0]).toMatchObject({
+        detail: { automatic: true, trigger: 'review', focus: 'measurement', ok: delivered },
+      });
+      expect(JSON.stringify(events)).not.toContain('private/');
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
   it.each(['disabled', 'enabled', 'revoked', 'budget'] as const)(
     'limits the Coordinator to a single optional consultation in a real planning loop (%s)', async mode => {
       const { handler, stream, state, permit, backend, runtime, configure } = await fixture();

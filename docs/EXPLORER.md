@@ -12,6 +12,10 @@ In Explorer, choose a separate model under **Coordinator consultations** and sel
 
 An eligible Coordinator can decide to ask before a plan or scoped revision. Missing evidence alone calls for verification. The project work budget, cancellation and revision checks apply. A denied, stale or unavailable consultation leaves ordinary planning available. Manual runs stay independent. Permission does not turn every review failure into a new model call.
 
+Before planning a new or revised request, the runtime also checks for the same unresolved work. An exact request match of at least 24 characters in the same activity can qualify, as can an explicit retry naming the earlier checklist. The comparison normalizes whitespace and numbered audit filenames. A blocked or failed milestone must still match current targets, have exhausted both attempts and have a qualifying FAIL or PARTIAL review. A service outage or a simple lack of evidence does not qualify. Loose paraphrases may need an explicit retry.
+
+The automatic path sends a short locally composed question and finding category with applicable guidance. Prior messages, checklist IDs and review text stay out of that brief. The panel identifies the automatic origin. This uses the same single consultation as the Coordinator. The other triggers remain discretionary.
+
 ## Five independent triggers
 
 Any one condition is sufficient. The user may ask directly. The Coordinator can consult Explorer during planning when the user enables automatic calls for this project. Merge overlapping triggers into one request. Never manufacture an extra failure to qualify.

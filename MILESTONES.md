@@ -59,21 +59,48 @@ For each disputed claim, separate **validity**, **quality** and **assistance**. 
 
 ## M4 — Maintenance and miner
 
+### M4.74 — Reuse individual memories across tasks
+
+- [x] Start the six-turn cooldown on the acknowledged delivery of one memory to one logical agent. Look beyond suppressed items before applying the candidate limit. Preserve direct lookup and restore only attributable legacy counters.
+- [x] Match the current request or assignment before and after compaction. Keep past status messages, identifiable one-off permissions and the new handoff out of automatic suggestions. Preserve role and source checks.
+- [x] Show each role how a reminder could change a check. Verify two different memories of the same kind lead a scripted Executor to two successful, separately attributed reads. Compare repeated queries on the saved fourth-audit data.
+- [ ] In a future authorized run, inspect the actions taken after delivery and check whether the cited lessons helped the work. Keep uncited outcomes unknown.
+
+### M4.73 — Observe decisions in a live audit
+
+- [x] Bind the system prompt suggestion to the enabled dice skill and eligible roles. Support spontaneous draws and intentional rerolls without a dice quota. Preserve the original face on retry.
+- [x] Recover an unanswered, committed intake on an exact resend. Plan the same first generation without repeating the initial draw.
+- [x] Observe an automatic Explorer response in Coordinator input after compaction. Check the specification for the adopted suggestion, rejected alternative and an extra check picked by a real draw. See the [research journal](docs/BLACK_HOLE.md).
+
+### M4.72 — Let the dice decide
+
+- [x] Bundle the [dice skill](fixtures/skills/dice/SKILL.md) and [method](fixtures/methodologies/dice/METHODOLOGY.md). Give a wild face a specific consequence beyond the original choices. Keep review, evidence and approvals independent.
+- [x] Draw locally from 32 random bytes using the specified matrix mean. Test fixed vectors, table changes, revocation and replay after compaction. Report face counts separately from deterministic tests.
+
+### M4.71 — Follow up on the third audit
+
+- [x] Share one authorized [Quick consultation](docs/EXPLORER.md) between the automatic retry check and the Coordinator. Verify scope, revocation, repeated failures, exclusions and compacted handoffs.
+- [x] Track selection, delivery and an explicit citation on a successful action. Keep calculation receipts across omitted excerpts. Reconcile historical EXEC labels and reserve the last submission round.
+- [x] Check the archived HTML offline and record editorial findings without rewriting the study. See the [verification ledger](docs/IMPLEMENTATION_STATUS.md).
+- [ ] Measure consultation and memory use on a future authorized live retry.
+
 ### M4.70 — Project guidance in memory and recent recalls
 
 - [x] Add and remove explicit norms and preferences in [Memory](docs/GETTING_STARTED.md#record-a-project-preference). Respect project and role boundaries. Roll back on persistence failure.
 - [x] Show recent valid recall signals after restart, retain cooldowns and remove expired or withdrawn content. Verify project switches and empty states.
+- [x] Distinguish signals selected during compaction from signals delivered to a model in the Memory pane. Keep role and evidence restrictions intact.
 
 ### M4.69 — Optional Coordinator consultations
 
 - [x] Offer [Quick Explorer](docs/EXPLORER.md#optional-coordinator-consultations) in planning only with an explicit project grant and selected model. Enforce one optional request per pipeline. Check revocation, budget denial and advisory delivery across compaction with scripted providers.
-- [ ] Measure adoption and outcomes in separately authorized live work with a matched baseline.
+- [x] Trace the grant, tool exposure and dispatch in a live planning session. The Coordinator received the option on ten requests and made no consultation.
+- [ ] Measure adoption and outcomes against a matched baseline when the Coordinator actually consults Explorer.
 
 ### M4.68 — Address the second audit
 
 - [x] Recover safe standalone search prose. Reduce repeated Reviewer payloads after fresh access checks. Support explicit section and full reads.
 - [x] Reconcile repeated reads and controller-created reports with final delivery. Match the selected search in the [recorded audit](docs/BLACK_HOLE.md#second-live-audit-after-m467) in both read orders.
-- [ ] Compare actual model behavior in a separately authorized trial. Keep file access counts, model input bytes, claim verification and report consistency separate.
+- [x] Compare file reads, observed response sizes, claim verification and report consistency in the [third approved audit](docs/BLACK_HOLE.md#third-live-audit).
 
 ### M4.67 — Reconcile reports with recorded work
 

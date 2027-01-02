@@ -12,6 +12,75 @@ export interface MemoryStoreSnapshot {
   tombstones: string[];
 }
 
+// A spontaneous cue is usually a whole request. Repeated words and grammatical
+// glue should not turn an incidental match into an unsolicited reminder.
+const functionWords = new Set(
+  ('an and are as at be been by can do for from has have if in is it of on or should that the ' +
+   'their these this to was were will with you your 그리고 그러나 또한 또는 대한 대해 위한 있는 하는 해줘 주세요')
+    .split(' '),
+);
+
+function cueTerms(text: string): Set<string> {
+  const terms = new Set<string>();
+  for (const word of text.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []) {
+    if (word.length < 2 || /^\p{N}+$/u.test(word) || functionWords.has(word)) continue;
+    const term = word.replace(/^([가-힣]{2,}?)(?:으로부터|에서는|에서|으로|에게|은|는|이|가|을|를|와|과|의|에|로)$/, '$1');
+    if (!functionWords.has(term)) terms.add(term);
+  }
+  return terms;
+}
+
+// Historical receipts and task-local permissions remain searchable on demand.
+// This is a relevance filter. No recalled record can grant authority.
+function isTaskHistory(entry: MemoryEntry): boolean {
+  if (entry.retentionClass === 'session-lesson') {
+    return /^(?:Attempt pending review for |Wave \d+ review \(|Tracked requirement |Completed .+ in warm slot )/.test(entry.content);
+  }
+  if (entry.retentionClass !== 'session-compaction') return false;
+  if (/^\w+ (?:last completed:|compacted at epoch \d+:)/.test(entry.content)) return true;
+  const text = entry.content;
+  return /\b(?:this (?:item|assignment|checklist|milestone|request)|the user requires?|allowed paths?)\b/i.test(text) ||
+    /\bonly (?:permitted |allowed |project |new )*(?:files?|outputs?|writes?|changes?|edits?|deliverables?)\b/i.test(text) ||
+    /\b(?:writes?|changes?|edits?) (?:are )?limited to\b/i.test(text) ||
+    /\b(?:do not|must not|never) (?:edit|alter|change|modify|overwrite) (?:the |any )?(?:existing|original|project) files?\b/i.test(text) ||
+    /(?:기존|원본)\s*파일[을은]?\s*(?:수정|변경)\s*(?:금지|불가|하지)/.test(text) ||
+    /(?:이번|해당)\s*(?:작업|요청|과제|마일스톤|체크리스트)|(?:파일|문서|결과물)만\s*(?:작성|수정|변경|생성)/.test(text);
+}
+
+function rankReminders(entries: MemoryEntry[], query: string, role: Role): MemoryEntry[] {
+  const requested = cueTerms(query);
+  if (!requested.size) return [];
+  // Count term frequency only within the caller's visible, eligible memories.
+  const frequency = new Map<string, number>();
+  const matches = [];
+  for (const entry of entries) {
+    if (isTaskHistory(entry)) continue;
+    const terms = cueTerms([
+      entry.content.replace(/^\w+ compacted at epoch \d+:\s*/, ''),
+      ...entry.applicableWhen.filter(tag => tag !== role),
+      ...entry.sourceRefs.filter(ref => !/^(?:session|epoch):/.test(ref)),
+    ].join(' '));
+    const hits = [...terms].filter(term => requested.has(term));
+    if (!hits.length) continue;
+    for (const term of hits) frequency.set(term, (frequency.get(term) ?? 0) + 1);
+    matches.push({ entry, hits, exact: Number(entry.content.toLowerCase().includes(query)) });
+  }
+  return matches
+    .map(({ entry, hits, exact }) => ({
+      entry, exact, count: hits.length,
+      specificity: hits.reduce((sum, term) => sum + 1 / frequency.get(term)!, 0),
+    }))
+    .sort((a, b) =>
+      b.exact - a.exact ||
+      b.count - a.count ||
+      b.specificity - a.specificity ||
+      Number(b.entry.evidenceKind === 'observed') - Number(a.entry.evidenceKind === 'observed') ||
+      b.entry.significance - a.entry.significance ||
+      b.entry.createdAt - a.entry.createdAt ||
+      a.entry.id.localeCompare(b.entry.id))
+    .map(({ entry }) => entry);
+}
+
 export class MemoryStore {
   private heads = new Map<string, string>(); // agentId -> commitId
   private commits = new Map<string, MemoryCommit>();
@@ -149,23 +218,27 @@ export class MemoryStore {
     return invalidated;
   }
 
-  search(agentId: string, query: string, now: number): MemoryEntry[] {
+  search(agentId: string, query: string, now: number, options: { spontaneous?: boolean } = {}): MemoryEntry[] {
     const role = this.agentRoles.get(agentId);
     if (!role) return [];
     const q = query.trim().toLowerCase();
+    const visible = [...this.entries.values()].filter(e =>
+      !this.tombstones.has(e.id) &&
+      e.validity === 'active' &&
+      (e.expiresAt === undefined || e.expiresAt > now) &&
+      e.scope.projectId === this.projectId &&
+      (e.scope.agentId === undefined || e.scope.agentId === agentId) &&
+      checkRoleMemoryAllowlist(role, e).allowed);
+    if (options.spontaneous) return rankReminders(visible, q, role);
+
+    // Explicit search still supports partial names, metadata and empty queries.
     const tokens = q
       .split(/[\s,.;:!?()[\]{}"'`/\\|-]+/)
       .map((t) => t.trim())
       .filter((t) => t.length >= 2);
 
     const scored: Array<{ entry: MemoryEntry; exact: number; tokenHits: number }> = [];
-    for (const e of this.entries.values()) {
-      if (this.tombstones.has(e.id)) continue;
-      if (e.validity !== 'active') continue;
-      if (e.expiresAt !== undefined && e.expiresAt <= now) continue;
-      if (e.scope.projectId !== this.projectId) continue;
-      if (!checkRoleMemoryAllowlist(role, e).allowed) continue;
-
+    for (const e of visible) {
       const haystack = `${e.content} ${e.kind} ${e.applicableWhen.join(' ')} ${e.sourceRefs.join(' ')}`.toLowerCase();
       if (!q) {
         scored.push({ entry: e, exact: 1, tokenHits: 1 });

@@ -6,22 +6,69 @@
 
 | 범위 | 확인한 결과 | 검증 한계 |
 | --- | --- | --- |
-| 런타임과 백엔드 | WSL에서 빌드, 타입 검사와 자동 검사 322건 통과 | 실서비스 모델 호출과 Windows 패키징은 별도입니다. |
+| 런타임과 백엔드 | WSL에서 빌드, 타입 검사와 자동 검사 376건 통과 | 실서비스 모델 호출과 Windows 패키징은 별도입니다. |
 | 데스크톱 | 프로젝트 문맥·Explorer·질문 카드는 각각 언어·테마·폭 조합 8건, 가독성은 화면 9종과 관찰자 폭 3종 통과 | 빌드한 화면에 모의 브리지를 연결한 브라우저 검사입니다. |
 | 제공업체 | Fusion은 OpenAI와 Anthropic 혼합, Fighter는 Claude로 진행했습니다. xAI 음성 생성 2건에 성공했습니다. | xAI 대화·이미지·영상 실호출은 하지 않았습니다. 배치 처리는 [연구](BATCH_MODE.md) 단계입니다. |
 | 게임 예제 | Miner 최초 Vulkan 감사는 실패했습니다. 별도 C++ 재제출본과 Fighter, Fusion은 아래에 대상 환경 검증 결과를 기록했습니다. | 내부 판정과 특정 실행본의 실제 동작, 재미를 따로 평가합니다. |
 | 프로젝트 기능 | 질문 카드에 작업 차단 조건을 연결하고, 참조 폴더를 읽기 전용으로 열며, 안전한 시점에 지침을 갱신합니다. Quick Explorer는 제안을 담당합니다. | 유료 지침 검토, 심층 탐구와 단일 모델 대조 실험은 미실행 또는 제안 단계입니다. |
 
+## M4.74 · 2027-01-02
+
+[4차 감사](BLACK_HOLE.md#네-번째-실제-감사)에서는 기억이 한 건 전달됐고 인용은 없었습니다. [D-4.74](../DECISIONS.md)에 따라 각 프로젝트의 논리 에이전트별로 기억 ID 단위의 반복 억제를 적용합니다. 전달이 확인되면 여섯 턴에 걸쳐 가중치를 회복합니다. 다시 열어도 에이전트별로 최대 64건의 억제 기록이 유지됩니다. 이전 방식의 기록 13건 중 전달된 기억을 특정할 수 있는 한 건만 이관했습니다. 나머지 억제 기록을 제외해도 원래 기억은 보존됩니다.
+
+실행자의 배정 마일스톤 등 현재 과제에서 중복을 뺀 단어, 한국어 조사, 드물게 등장하는 단어를 고려해 검색합니다. 반복 억제된 항목을 건너뛴 뒤 후보 8건, 최종 추천 최대 3건을 고릅니다. 압축 시 새 인계 내용을 저장하기 전에 이전 경험을 찾습니다. 첫 오프라인 실험에서 예전 검토 기록과 파일 제한 문구가 추천돼서, 식별 가능한 과거 작업 기록은 직접 검색할 때만 나오도록 조정했습니다. 표현이 달라지면 이 필터를 통과할 수 있습니다.
+
+오프라인 대조에서는 4차 감사 후 저장한 기억 408건에 대해 역할별로 같은 4차 요청을 두 번 검색했습니다. 첫 선택의 전달을 메모리 안에서 모의 처리하고 주 세션을 한 턴 진행했습니다. 억제 기록을 비우고 단어 검색 순위를 통일하면 첫 선택은 두 버전 모두 12건, 두 번째 선택은 기존 5건과 개선판 12건이었습니다. 여기에 **처음 선택한 기억 ID 12개까지 동일하게 고정**했을 때의 두 번째 선택 건수는 아래와 같습니다.
+
+| 두 번째 선택 | 조율 | 실행 | 검토 | 보고 | 합계 |
+| --- | --- | --- | --- | --- | --- |
+| 기존 | 2 | 1 | 1 | 2 | 6 |
+| 개선판 | 3 | 3 | 3 | 3 | 12 |
+
+대화 세션에는 적합한 기억이 없었습니다. 개선판은 같은 역할에 같은 ID를 다시 선택하지 않았습니다. 12건 중 10건은 처음에 선택했던 것과 같은 종류의 다른 기억입니다. 한 요청에서 선택 가능한 기억의 수를 비교한 결과입니다.
+
+백엔드 모의 검사에서는 같은 실행자가 같은 종류의 서로 다른 기억에 따라 로컬 파일 두 개를 차례로 읽었습니다. 읽기 두 건이 성공하고 해당 기억이 각각 인용됐습니다. 세 번째 요청에서는 둘 다 반복되지 않았습니다. 전달과 인용 기록 경로를 확인했습니다. 추가 유료 실행으로 실제 모델의 자발적인 활용이나 답변 품질을 측정하지는 않았습니다.
+
+격리한 WSL 사본에서 빌드 두 건과 전체 타입 검사, **54개 파일 376건**의 자동 검사를 통과했습니다. 실행 명령은 `corepack pnpm --filter @agent-idea/memory build`, `corepack pnpm --filter @agent-idea/backend build`, `corepack pnpm -r typecheck`, `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`입니다. 앞선 부분 검사 때 Vitest에서 모듈을 불러오다가 시간 초과가 발생했습니다. 이후 제한 시간을 변경하지 않고 같은 항목이 통과했습니다.
+
+## M4.73 · 2027-01-02
+
+주사위 스킬의 활성 상태에 따라 대화·조율·실행 세션에서 도구와 권유 문구, 프롬프트 캐시 키를 함께 바꿉니다. 별도 방법론 활성화나 실패 횟수 조건은 없습니다. 새 추첨 ID를 쓰면 다시 굴립니다. 압축 시 최근 12건을 전달하며 같은 역할 실행 중에는 더 오래된 추첨도 같은 이름과 ID로 복구할 수 있습니다.
+
+실제 접수 성공 후 대화 세션 오류가 발생했습니다. 응답을 받지 못한 원문을 다시 보내서 기존 NEW 체크리스트 1세대부터 재개했습니다. 새 체크리스트를 만들거나 대화 세션을 재호출하지 않았습니다. 이후 원래 요청에 대화 세션의 최근 추첨 기록을 참고 자료로 전달하도록 보완하고 관련 요청과 무관한 요청을 나누어 자동 검사했습니다. 이 후속 변경은 진행 중인 감사에는 적용되지 않았습니다. [연구 일지](BLACK_HOLE.md)와 [D-4.73](../DECISIONS.md)에 기록했습니다.
+
+격리한 WSL 사본에서 `corepack pnpm --filter @agent-idea/backend build`와 `corepack pnpm -r typecheck`가 통과했습니다. `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`으로 **53개 파일 353건**이 통과했습니다. 앞서 데스크톱 시작 중 체크리스트 조회와 QEMU 직렬 출력 검사에서 시간 초과가 발생했습니다. 제한 시간과 검증 조건을 유지한 전체 재검사에서 두 항목도 통과했습니다.
+
+실제 [4차 감사](BLACK_HOLE.md#네-번째-실제-감사)에서 자동 자문 1회, 주사위 성공 3회, 수치 후보표 거절 1회, 전달 후 인용되지 않은 기억 1건을 확인했습니다. 후속 백엔드 빌드와 `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000 tests/integration/dice.test.ts tests/integration/methodologies.test.ts tests/integration/explorer-session.test.ts`로 새 선택지 회귀 검사를 포함해 **3개 파일 26건**이 통과했습니다. 앞선 검사와 중복되며 추가 유료 감사는 실행하지 않았습니다.
+
+## M4.71–M4.72 · 2027-01-02
+
+격리한 WSL 사본에서 `corepack pnpm -r build`, `corepack pnpm -r typecheck`가 통과했습니다. 기존 Vite 대형 번들 경고가 있었습니다. `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`으로 QEMU 직렬 출력 검사를 포함해 **53개 파일 351건**이 통과했습니다. [결정 기록](../DECISIONS.md)의 D-4.71과 D-4.72를 참고하세요.
+
+### 주사위 실험
+
+고정 입력 세 개로 행렬 계산을 검증했습니다. 0부터 31까지의 바이트를 넣으면 평균은 70130943936437이고 20면체에서 18이 나옵니다. 모의 제공자를 연결한 실제 도구 실행 경로에서 로컬 추첨 결과가 자동 압축 후에도 유지되고 허용을 해제하면 도구가 사라짐을 확인했습니다.
+
+빌드 후 `node tests/e2e/dice-distribution.mjs`로 6면체 두 방식을 각각 600,000번 돌렸습니다. 행렬 평균을 6으로 나눈 나머지를 사용했을 때 1~6의 빈도는 차례로 100511, 99673, 99766, 100515, 99816, 99719회였습니다. 별도 `randomInt` 대조군은 100223, 99413, 100059, 99794, 100236, 100275회였습니다. 모든 눈이 나왔으며 한 차례의 표본으로 정확한 균등성을 입증할 수는 없습니다. 빈도 측정은 회귀 검사와 별도로 진행했습니다.
+
+### 세 번째 감사 후 달라진 점
+
+[3차 감사](BLACK_HOLE.md)에서 자동 자문을 허용했지만 조율자는 10번 제공된 기회를 한 번도 사용하지 않았습니다. 저장된 22 → 23번 요청 쌍과 23번의 회차만 바꾼 모의 후속 요청에 당시 두 번째 검토 내용과 재구성한 체크리스트 정보를 적용했습니다. 두 사례 모두 검토에서 드러난 측정 문제로 분류됐습니다. 이 재생은 조건 판정만 확인합니다. 별도 모의 세션에서 호출, 권한 철회, 압축, 전달과 성공한 작업의 유효한 기억 인용을 확인했습니다. 인용은 모델의 자기 보고이며 결과에 미친 영향은 알 수 없습니다. 유료 재감사는 진행하지 않았습니다.
+
+Edge와 모의 브리지에서 `node tests/e2e/desktop-memory.cjs`와 `node tests/e2e/desktop-explorer.cjs`는 각각 한국어·영어, 밝은·어두운 테마, 폭 1024·1440 px의 8가지 조합을 통과했습니다. `node tests/e2e/desktop-readability.cjs`로 화면 구성 9개와 관찰 창 너비 3개를 확인했습니다. 메모리 내역에서 선택·전달·인용을 구분하고 인용한 작업 이름을 확인할 수 있습니다.
+
+`node tests/e2e/black-hole.cjs`로 보존된 보고서를 Edge에서 오프라인으로 열었습니다. `#newsearch` 링크를 누르면 7절로 이동했습니다. 잘못된 입력 14건을 수정한 뒤의 복구를 포함해 수치표 검사 21건이 통과했고 표본과 지평선이 겹쳐도 13행 중 지평선은 한 번만 나왔습니다. 폭 390·768·1440 px에서 확인했습니다. 본문에는 내부 열람 메모가 남아 있고 물리 노트의 핵심 연결식 `Δa/L = 4/(9u²)`이 빠졌습니다. 연구 원본은 보존하고 통합 작성 지침을 개선했습니다. 이번 검사에 Godot 실행과 Windows 패키징은 포함하지 않았습니다.
+
 ## M4.68–M4.70 · 2027-01-02
 
-격리한 WSL 사본에서 `corepack pnpm -r build`, `corepack pnpm -r typecheck`가 통과했습니다. Vite의 대형 번들 경고가 있었습니다. `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`으로 QEMU 직렬 출력 검사를 포함해 **51개 파일 322건**이 통과했습니다. 변경한 소스·검사 파일 30개의 SHA-256이 작업 폴더와 일치했습니다. 마지막 검사에는 모델 요청 사이에 회상 원본을 철회하는 경우도 포함했습니다. 이번 수정은 기존 기록과 모의 제공자로 검증했고 추가 유료 감사와 Windows 패키징은 진행하지 않았습니다.
+격리한 WSL 사본에서 `corepack pnpm -r build`, `corepack pnpm -r typecheck`가 통과했습니다. Vite의 대형 번들 경고가 있었습니다. `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`으로 QEMU 직렬 출력 검사를 포함해 **51개 파일 322건**이 통과했습니다. 변경한 소스·검사 파일 30개의 SHA-256이 작업 폴더와 일치했습니다. 마지막 검사에는 모델 요청 사이에 회상 원본을 철회하는 경우도 포함했습니다. 해당 검사는 기존 기록과 모의 제공자를 사용했고 유료 작업과 Windows 패키징은 제외했습니다.
 
 ### 근거와 보고서 전달
 
 수정 전 D-4.67 사본에서 검사 10건이 실패했습니다. 첫 집중 재검사에서 6개 파일의 38건이 통과했습니다. [D-4.68](../DECISIONS.md#d-468--preserve-useful-evidence-through-review-and-delivery)에서도 독립 검토와 기존 도구 권한 검사를 유지합니다.
 
 - [검색 요약 검사](../../tests/integration/research-tool-evidence.test.ts)에서는 한·영 문장과 수식, 검색어 반복, 민감한 문구, 반복 압축을 다뤘습니다. 발췌 전체가 부적합해도 안전하고 완결된 문장은 남길 수 있습니다. 이전 실행의 검색 원문은 보관하지 않아 당시 누락 원인을 그대로 재현하지는 못했습니다.
-- [검토자 검사](../../tests/integration/review-reads.test.ts)에서 변경 없는 8,851바이트 본문을 다시 요청했을 때 모델에는 286바이트의 조회 기록이 전달됐습니다. 매번 게이트웨이를 거쳐 읽습니다. 구간을 지정하거나 강제 갱신하면 본문을 받습니다. 새 검토 회차는 이전 회차의 해시를 이어받지 않습니다. 실제 파일 조회 횟수의 변화는 측정 전입니다.
+- [검토자 검사](../../tests/integration/review-reads.test.ts)에서 변경 없는 8,851바이트 본문을 다시 요청했을 때 모델에는 286바이트의 조회 기록이 전달됐습니다. 매번 게이트웨이를 거쳐 읽습니다. 구간을 지정하거나 강제 갱신하면 본문을 받습니다. 새 검토 회차는 이전 회차의 해시를 이어받지 않습니다. 실제 조회 횟수는 아래의 세 번째 감사에서 비교했습니다.
 - [실제 감사 기록](BLACK_HOLE.md#m467-적용-후-재감사)을 읽기 전용으로 재검사하자 두 문서 중 어느 쪽을 먼저 읽어도 세 번째 검색의 3번과 8번만 일치했습니다. [출처 대조 검사](../../tests/integration/search-references.test.ts)는 시험한 형식에서 순번을 명시한 독자용 인용을 인식합니다. 주소 일치만으로 주장이 입증되지는 않습니다.
 - 같은 재검사에서 재조회 부인과 지정 파일 미작성 문구의 모순을 탐지했습니다. [모의 전달 검사](../../tests/integration/audit-reconciliation.test.ts)는 직접 저장, 컨트롤러 사본 저장 성공과 거부를 구분합니다. 문장 보정은 명확하게 인식한 표현에만 적용합니다. 원래 연구, 답변과 PARTIAL 판정은 그대로 보존했습니다.
 
@@ -32,6 +79,12 @@
 [규범과 선호 검사](../../tests/integration/memory-guidance.test.ts)에서는 프로젝트 격리, 역할 필터, 삭제, 최근 200개 표시 한도와 저장 실패를 다뤘습니다. 첫 복구 검사에서 저장소를 되돌려도 화면에 무효화된 항목이 남았습니다. 복원한 저장소에서 표시 목록을 다시 만들도록 고쳤습니다. [인지 신호 검사](../../tests/integration/memory-signals.test.ts)에서는 원본 개정, 역할 권한, 만료, 재시작 후 반복 억제와 모델 요청 사이의 원본 철회를 확인합니다. 최근 신호는 본문 없이 참조와 평가 정보로 복원합니다. 다시 연 프로젝트의 신호가 0건일 수도 있습니다.
 
 [Explorer](../../tests/e2e/desktop-explorer.cjs)와 [메모리](../../tests/e2e/desktop-memory.cjs)는 빌드한 화면과 모의 IPC로 Edge에서 한국어·영어, 밝은·어두운 테마, 1,024·1,440픽셀 폭 조합을 각각 8건씩 검사했습니다. [D-4.69](../DECISIONS.md#d-469--coordinator-consultation-with-quick-explorer)와 [D-4.70](../DECISIONS.md#d-470--explicit-project-preferences-and-observable-recall)을 참고하세요.
+
+### `68c8a10`에서 진행한 세 번째 실제 감사
+
+승인받은 혼합 모델 요청 한 건을 Electron으로 보내 [세 번째 감사](BLACK_HOLE.md#세-번째-실제-감사)와 [비교 기록](../evidence/black-hole-reaudit-3.json)을 남겼습니다. 검토 두 번 모두 PARTIAL이었습니다. 작성자는 수신자 반경을 바로잡았습니다. 이전 보고에서 보인 전달 부인은 사라졌지만 과거 부록의 HANDOFF 마일스톤을 실행 중으로 설명했습니다. 계획 입력 10회에 Explorer가 제공됐고 조율자가 호출한 횟수는 0회였습니다. 스냅샷에서 관찰한 서로 다른 신호 문구 19건 중 9건이 모델 입력에 들어갔습니다. 선택과 전달을 별도로 추적해야 합니다. 원본, 이전 판정과 런타임 코드는 보존했습니다.
+
+같은 시간에 별도 WSL 환경에서 `corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000 tests/integration/memory-signals.test.ts tests/integration/memory-guidance.test.ts tests/integration/explorer-session.test.ts tests/integration/explorer-agent.test.ts`으로 **4개 파일의 24건**이 통과했습니다. 자문 호출, 철회, 만료와 지침 변경을 검사했고 실제 프로젝트에 시험용 규범·선호를 넣지 않았습니다.
 
 ## M4.67 · 2027-01-02
 

@@ -110,12 +110,17 @@ export class AnthropicMessagesProvider implements ModelProvider {
         names.set(name, t.name);
         return { name, description: t.description, input_schema: { ...t.parameters, type: 'object' as const } };
       });
+      const required = request.anthropicSubmission;
+      if (required && (request.toolChoiceNone || !tools.some(t => names.get(t.name) === required))) {
+        throw new Error('SUBMISSION_NOT_OFFERED');
+      }
       const stream = this.client.messages.stream({
         model: request.model, max_tokens: request.maxOutputTokens ?? 16_384,
         system: request.instructions ? [{ type: 'text', text: request.instructions, cache_control: { type: 'ephemeral' } }] : undefined,
         messages: toMessages(request.input, this.continuations),
         ...(tools.length ? { tools } : {}),
-        ...(tools.length && request.toolChoiceNone ? { tool_choice: { type: 'none' as const } } : {}),
+        ...(required ? { tool_choice: { type: 'tool' as const, name: toolName(required), disable_parallel_tool_use: true } }
+          : tools.length && request.toolChoiceNone ? { tool_choice: { type: 'none' as const } } : {}),
       }, { signal: AbortSignal.any([signal, idle.signal]) });
       let lastActivity = -Infinity;
       for await (const event of stream) {
@@ -142,7 +147,8 @@ export class AnthropicMessagesProvider implements ModelProvider {
         if (block.type === 'text') outputText += block.text;
         if (block.type !== 'tool_use') continue;
         const name = names.get(block.name);
-        if (request.toolChoiceNone || !name || toolCalls.some(c => c.callId === block.id)) throw new Error('UNEXPECTED_TOOL');
+        if (request.toolChoiceNone || !name || (required && (name !== required || toolCalls.length > 0)) ||
+            toolCalls.some(c => c.callId === block.id)) throw new Error('UNEXPECTED_TOOL');
         toolCalls.push({ callId: block.id, name, parsedArguments: block.input, argumentsJson: JSON.stringify(block.input) });
       }
       if ((message.stop_reason === 'tool_use') !== !!toolCalls.length) throw new Error('INVALID_TOOL_TURN');

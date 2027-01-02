@@ -2,10 +2,12 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
+import { useMemorySignals } from '../utils/memory-signals';
 import type { SessionTimelineEntry } from '../types/runtime';
 import DecisionLinks from './DecisionLinks.vue';
 
 const store = useRuntimeStore();
+const signals = useMemorySignals();
 const { t } = useI18n();
 const docFilter = ref<'all' | 'checklist' | 'handoff' | 'report' | 'artifact'>('all');
 
@@ -275,7 +277,7 @@ watch(
       <div class="panel-title" style="display: flex; justify-content: space-between; align-items: center;">
         <span>{{ t('pipeline.memoryTitle', { epoch: store.memorySummary.validityEpoch }) }}</span>
         <div style="display: flex; gap: 6px; align-items: center;">
-          <span class="pill pill-info">{{ t('pipeline.memoryCounts', { lessons: store.memorySummary.entries.length, signals: store.memorySummary.recentSignals.length }) }}</span>
+          <span class="pill pill-info">{{ t('pipeline.memoryCounts', { lessons: store.memorySummary.totalCount ?? store.memorySummary.entries.length, signals: signals.length }) }}</span>
           <button class="btn-secondary btn-xs" @click="store.openMdiTab('memory', t('tabs.memory'))">
             {{ t('memory.openExplorerBtn') }}
           </button>
@@ -310,14 +312,14 @@ watch(
         </div>
         <div class="dag-panel">
           <div class="panel-title" style="font-size: 12px;">{{ t('pipeline.cognitiveSignals') }}</div>
-          <div v-for="sig in store.memorySummary.recentSignals" :key="sig.id" class="dag-card">
+          <div v-for="sig in signals" :key="sig.id" class="dag-card">
             <div class="dag-card-head">
-              <span class="pill pill-warn">{{ sig.type }}</span>
-              <code>{{ sig.id.slice(0, 18) }}</code>
+              <span class="pill pill-info">{{ sig.status ? t('memory.status.' + sig.status) : sig.type }}</span>
+              <span v-if="sig.role">{{ t('settings.role.' + sig.role) }}</span>
             </div>
             <div style="margin-top: 4px;">{{ sig.content }}</div>
           </div>
-          <div v-if="store.memorySummary.recentSignals.length === 0" class="muted-text">
+          <div v-if="signals.length === 0" class="muted-text">
             {{ t('pipeline.noSignals') }}
           </div>
         </div>

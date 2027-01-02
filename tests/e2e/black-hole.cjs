@@ -70,6 +70,13 @@ async function verify() {
     const broken = await page.locator('a[href^="#"]').evaluateAll(links =>
       links.filter(a => !document.getElementById(decodeURIComponent(a.hash.slice(1)))).map(a => a.hash));
     assert.deepEqual(broken, []);
+    await page.locator('a[href="#newsearch"]').click();
+    await page.waitForURL(url + '#newsearch');
+    assert.equal(await page.locator('#newsearch').count(), 1);
+    assert.ok(await page.locator('#newsearch').evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.bottom > 0 && r.top < innerHeight && scrollY > 0;
+    }), 'The search note should be visible after following its actual link');
     // Wave 1 computed the correct trajectory but misstated the worst L/r in the prose.
     const text = await page.locator('main').innerText();
     const ratio = text.match(/L\s*\/\s*r[^\n]{0,60}?(0\.\d{4,})/);
@@ -90,16 +97,34 @@ async function verify() {
       await submit(m, x);
       await checkTable(page, m, x);
     }
+    // Choose x0 so sample 6 of 12 coincides with the horizon in proper time.
+    const coincident = (2 - 0.05 ** 1.5) ** (2 / 3);
+    await submit(10, coincident);
+    assert.equal(await page.locator('#rows tr').count(), 13);
+    assert.equal(await page.locator('#rows tr.horizon').count(), 1);
+    assert.equal(await page.locator('#rows tr').nth(6).locator('td').nth(2).innerText(), '1.000000');
     await page.locator('#mass').focus();
     await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'start');
-    for (const [m, x] of [[2, 3], [1e11, 2], [10, 1], [10, 101], ['', 2], [10, '']]) {
+    const invalid = [
+      [2, 3], [1e11, 2], [10, 1], [10, 101], ['', 2], [10, ''],
+      [-1, 2], [10, -1], [0, 2], [10, 0],
+      // Adjacent representable doubles just outside the inclusive bounds.
+      [3 - 2 ** -51, 2], [1e10 + 2 ** -19, 2], [10, 1.001 - 2 ** -52], [10, 100 + 2 ** -46],
+    ];
+    for (const [m, x] of invalid) {
       await submit(m, x);
       assert.match(await page.locator('#status').innerText(), /오류/);
       assert.ok(await page.locator('#result').isHidden());
       assert.equal(await page.locator('#rows tr').count(), 0);
       const field = m === '' || m < 3 || m > 1e10 ? 'mass' : 'start';
       assert.equal(await page.evaluate(() => document.activeElement.id), field);
+      assert.equal(await page.locator('#' + field).getAttribute('aria-invalid'), 'true');
+      await page.locator('#' + field).fill(field === 'mass' ? '10' : '2');
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('#controls [aria-invalid=true]').count(), 0);
+      assert.ok(await page.locator('#result').isVisible());
+      await checkTable(page, 10, field === 'mass' ? x : 2);
     }
     await page.locator('#massive').click();
     await checkTable(page, 4000000, 2);
@@ -114,7 +139,8 @@ async function verify() {
       assert.ok(accessible, `Unreachable results or page overflow at ${width}px`);
     }
     assert.deepEqual(errors, []);
-    console.log('Black hole study passed: 7 calculations, 6 invalid inputs, 3 widths, local anchors and offline loading.');
+    console.log('Black hole study passed: ' + (7 + invalid.length) + ' table checks, coincident horizon, ' +
+      invalid.length + ' invalid inputs and recoveries, 3 widths, local anchors and offline loading.');
   } finally {
     await browser.close();
   }

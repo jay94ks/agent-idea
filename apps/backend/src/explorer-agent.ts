@@ -16,6 +16,7 @@ export const ExplorerInputSchema = z.object({
 
 export type ExplorerInput = z.infer<typeof ExplorerInputSchema>;
 export const ConsultationSchema = ExplorerInputSchema.omit({ language: true, modelId: true });
+export type ExplorerBrief = z.infer<typeof ConsultationSchema>;
 export const consultationTool: ToolDefinition = {
   type: 'function',
   name: 'explorer.consult',

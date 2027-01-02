@@ -2,9 +2,10 @@
 import { computed, ref, useId, watch } from 'vue';
 import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
+import { useMemorySignals } from '../utils/memory-signals';
 
 const store = useRuntimeStore();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 type MemoryTab = 'all' | 'project-domain' | 'procedures' | 'norms-prefs' | 'signals';
 const activeTab = ref<MemoryTab>('all');
@@ -36,26 +37,23 @@ const guidance = computed(() => {
 });
 const visibleEntries = computed(() => activeTab.value === 'norms-prefs' ? guidance.value : entries.value.slice().reverse());
 
-// Do not keep showing expired signals on a quiet project with no new pushes.
-const now = ref(Date.now());
-watch(() => store.memorySummary.recentSignals, (items, _, onCleanup) => {
-  let timer: ReturnType<typeof setTimeout>;
-  function expire() {
-    now.value = Date.now();
-    const next = Math.min(...(items ?? []).map(s => s.expiresAt ?? 0).filter(t => t > now.value));
-    if (Number.isFinite(next)) timer = setTimeout(expire, Math.min(next - now.value, 60_000));
-  }
-  expire();
-  onCleanup(() => clearTimeout(timer));
-}, { immediate: true });
-const signals = computed(() => (store.memorySummary.recentSignals ?? []).filter(s => !s.expiresAt || s.expiresAt > now.value));
+const signals = useMemorySignals();
+const activity = computed(() => store.memorySummary.recallActivity ?? []);
+const recallCounts = computed(() => ({
+  selected: activity.value.length,
+  delivered: activity.value.filter(s => s.status === 'delivered' || s.status === 'cited').length,
+  cited: activity.value.filter(s => s.status === 'cited').length,
+}));
+const timeFormat = computed(() => new Intl.DateTimeFormat(locale.value, {
+  month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+}));
 
 const tabCounts = computed(() => ({
   all: entries.value.length,
   'project-domain': entries.value.filter((e) => TAB_KINDS['project-domain'].includes(e.kind)).length,
   procedures: entries.value.filter((e) => TAB_KINDS.procedures.includes(e.kind)).length,
   'norms-prefs': guidance.value.length,
-  signals: signals.value.length,
+  signals: activity.value.length || signals.value.length,
 }));
 
 const availableKinds = computed(() => {
@@ -166,7 +164,7 @@ function pct(n?: number): string {
         </div>
       </div>
       <div class="memory-actions">
-        <span class="pill pill-info">{{ t('memory.entriesCount', { count: entries.length }) }}</span>
+        <span class="pill pill-info">{{ t('memory.entriesCount', { count: store.memorySummary.totalCount ?? entries.length }) }}</span>
         <span class="pill pill-warn">{{ t('memory.signalsCount', { count: signals.length }) }}</span>
         <button class="btn-secondary btn-xs" :aria-label="t('memory.refresh')" @click="store.refreshProjectInspector()">↻</button>
       </div>
@@ -217,19 +215,42 @@ function pct(n?: number): string {
       <p v-if="failure" role="alert">{{ t(failure) }}</p>
       <p v-else-if="feedback" role="status">{{ t(feedback) }}</p>
     </form>
-    <div v-if="activeTab === 'signals'" class="memory-note">{{ t('memory.signalWindow') }}</div>
+    <section v-if="activeTab === 'signals'" class="recall-summary" :aria-label="t('memory.recallHistory')">
+      <h4>{{ t('memory.recallHistory') }}</h4>
+      <dl class="recall-counts">
+        <div v-for="(count, stage) in recallCounts" :key="stage">
+          <dt>{{ t('memory.stage.' + stage) }}</dt>
+          <dd :data-memory-count="stage">{{ count }}</dd>
+        </div>
+      </dl>
+      <p>{{ t('memory.recallExplanation') }}</p>
+      <details v-if="activity.length" :key="store.currentProject.projectId" data-memory="activity">
+        <summary>{{ t('memory.recallDetails') }}</summary>
+        <ol>
+          <li v-for="(row, index) in activity" :key="index">
+            <strong>{{ t('settings.role.' + row.role) }}</strong>
+            <span class="pill" :class="row.status === 'selected' ? 'pill-muted' : 'pill-info'">
+              {{ t('memory.status.' + row.status) }}
+            </span>
+            <code v-if="row.status === 'cited' && row.citedVia">{{ row.citedVia }}</code>
+            <time>{{ timeFormat.format(row.citedAt ?? row.deliveredAt ?? row.issuedAt) }}</time>
+          </li>
+        </ol>
+      </details>
+      <div class="memory-note">{{ t('memory.signalWindow') }}</div>
+    </section>
     <div v-else-if="activeTab === 'norms-prefs'" class="memory-note">{{ t('memory.guidanceWindow') }}</div>
     <div v-else-if="(store.memorySummary.totalCount ?? 0) > entries.length" class="memory-note">
       {{ t('memory.recent', { shown: entries.length, total: store.memorySummary.totalCount ?? 0 }) }}
     </div>
 
     <!-- Filters -->
-    <div class="memory-filters">
+    <div v-if="activeTab !== 'signals' || signals.length" class="memory-filters">
       <input
         v-model="searchQuery"
         type="text"
-        :placeholder="t('memory.searchPlaceholder')"
-        :aria-label="t('memory.searchPlaceholder')"
+        :placeholder="t(activeTab === 'signals' ? 'memory.signalSearch' : 'memory.searchPlaceholder')"
+        :aria-label="t(activeTab === 'signals' ? 'memory.signalSearch' : 'memory.searchPlaceholder')"
         class="input-light"
         style="flex: 1 1 180px; min-width: 0;"
       />
@@ -273,7 +294,7 @@ function pct(n?: number): string {
     </div>
 
     <!-- Cognitive Signals List -->
-    <div v-if="tabCounts[activeTab] > 0 && !(activeTab === 'signals' ? filteredSignals.length : filteredEntries.length)"
+    <div v-if="activeTab === 'signals' ? signals.length && !filteredSignals.length : tabCounts[activeTab] && !filteredEntries.length"
       class="memory-actions empty-hint" data-memory="filtered">
       {{ t('memory.filtered') }}
       <button type="button" class="btn-xs" data-memory="clear" @click="resetFilters">{{ t('memory.reset') }}</button>
@@ -281,14 +302,14 @@ function pct(n?: number): string {
     <section v-else-if="activeTab === 'signals'" class="mem-grid">
       <div v-for="sig in filteredSignals" :key="sig.id" class="mem-card signal-card">
         <div class="mem-card-top">
-          <span class="pill pill-warn">{{ sig.type }}</span>
-          <code style="font-size: 10px;">{{ sig.id }}</code>
+          <strong v-if="sig.role">{{ t('settings.role.' + sig.role) }}</strong>
+          <span class="pill pill-info">{{ sig.status ? t('memory.status.' + sig.status) : sig.type }}</span>
         </div>
         <div class="mem-content">{{ sig.content }}</div>
         <div class="mem-meta">
-          <span v-if="typeof sig.relevance === 'number'">rel: {{ pct(sig.relevance) }}</span>
+          <span v-if="typeof sig.relevance === 'number'">{{ t('memory.relevance') }} {{ pct(sig.relevance) }}</span>
           <span v-if="typeof sig.confidence === 'number'">{{ t('memory.confidence') }}: {{ pct(sig.confidence) }}</span>
-          <span v-if="typeof sig.expectedUtility === 'number'">util: {{ pct(sig.expectedUtility) }}</span>
+          <span v-if="typeof sig.expectedUtility === 'number'">{{ t('memory.utility') }} {{ pct(sig.expectedUtility) }}</span>
         </div>
         <div v-if="sig.sourceRefs.length > 0" class="mem-refs">
           <template v-for="refPath in sig.sourceRefs" :key="refPath">
@@ -366,7 +387,7 @@ function pct(n?: number): string {
 .memory-pane button, .memory-pane select { max-width: 100%; white-space: normal; }
 .memory-pane button:disabled { opacity: .6; cursor: default; }
 .memory-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 13px; }
-.guidance-form {
+.guidance-form, .recall-summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
@@ -376,7 +397,26 @@ function pct(n?: number): string {
   background: var(--surface);
 }
 .guidance-form .memory-actions { justify-content: space-between; }
-.guidance-form p, .guidance-form small, .memory-note { color: var(--ink-muted); font-size: 13px; line-height: 1.5; margin: 0; }
+.guidance-form p, .guidance-form small, .memory-note, .recall-summary p { color: var(--ink-muted); font-size: 13px; line-height: 1.5; margin: 0; }
+.recall-summary { font-size: 13px; }
+.recall-summary h4, .recall-counts, .recall-counts dd { margin: 0; }
+.recall-summary h4 { font-size: 14px; }
+.recall-summary code { overflow-wrap: anywhere; min-width: 0; font-size: 13px; }
+.recall-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(122px, 100%), 1fr)); gap: 6px; }
+.recall-counts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--surface-alt);
+  border-radius: 6px;
+}
+.recall-counts dd { font-size: 18px; font-weight: 700; }
+.recall-summary summary { color: var(--accent); cursor: pointer; font-weight: 600; padding-block: 4px; }
+.recall-summary ol { list-style: none; margin: 0; padding: 0; }
+.recall-summary li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-block: 6px; border-top: 1px solid var(--border); }
+.recall-summary time { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
 .guidance-form [role=alert] { color: var(--danger); }
 .guidance-form textarea { width: 100%; min-width: 0; resize: vertical; line-height: 1.5; }
 .memory-header {

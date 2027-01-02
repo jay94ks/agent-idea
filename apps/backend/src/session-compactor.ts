@@ -1,4 +1,5 @@
 import type { Clock, Role, StatusProjection } from '@agent-idea/contracts';
+import { selectReminders } from './task-recall.js';
 import {
   type CognitiveSignal,
   type MemoryEntry,
@@ -55,6 +56,7 @@ export interface CompactSessionParams {
   statusProjection: StatusProjection;
   memoryStore: MemoryStore;
   recallEngine: RecallEngine;
+  recallCue?: string;
   clock: Clock;
   openAiApiKey?: string | null;
   anthropicApiKey?: string | null;
@@ -118,13 +120,14 @@ function scopedSummaryHistory(input: ModelTurnRequest['input'], reconciliation: 
   for (const item of input) {
     if ('type' in item && item.type === 'function_call' &&
         ['workspace.read', 'workspace.write', 'documents.read', 'documents.write', 'report.submit',
-          'builtin.apply_patch', 'builtin.web_search', 'builtin.code_interpreter', 'explorer.consult'].includes(item.name)) privateCalls.add(item.call_id);
+          'builtin.apply_patch', 'builtin.web_search', 'builtin.code_interpreter', 'explorer.consult', 'dice.roll'].includes(item.name)) privateCalls.add(item.call_id);
   }
   return input.filter(item => 'type' in item ? !privateCalls.has(item.call_id)
     : !(typeof item.content === 'string' && (
       item.content.startsWith('WORKSPACE_CHANGE_RECEIPT:\n') || item.content.startsWith('RESEARCH_TOOL_EVIDENCE\n') ||
       item.content.startsWith('RESEARCH_OBSERVATIONS\n') || item.content.startsWith('REPORT_EVIDENCE\n') ||
       item.content.startsWith('SEARCH_REFERENCE_MATCHES\n') || item.content.startsWith('EXPLORER_ADVICE\n') ||
+      item.content.startsWith('DICE_RESULTS ') ||
       (reconciliation && item.content.startsWith('WORKING_CONTEXT:\n')))));
 }
 
@@ -267,7 +270,8 @@ async function summarizeWithProvider(params: {
       {
         model: params.modelId,
         instructions:
-          'You are a concise session context compactor. Return ONLY valid JSON with keys: lastCompletedAction (string), completedWork (string[]), pendingNextSteps (string[]), openRisksOrBlockers (string[]), lessons (array of { kind: "procedural"|"domain"|"project"|"episodic", content: string, sourceRefs: string[], applicableWhen: string[] }). Do not include secrets.',
+          'You are a concise session context compactor. Return ONLY valid JSON with keys: lastCompletedAction (string), completedWork (string[]), pendingNextSteps (string[]), openRisksOrBlockers (string[]), lessons (array of { kind: "procedural"|"domain"|"project"|"episodic", content: string, sourceRefs: string[], applicableWhen: string[] }). Do not include secrets. ' +
+          'Store only reusable lessons. Describe a specific check, its reason and when it applies. Use concrete task terms in applicableWhen. Keep one-off permissions, assignments, status and verdicts in the handoff fields. Return an empty lessons array if nothing transfers.',
         input: [
           {
             role: 'user',
@@ -404,6 +408,11 @@ export async function compactSessionContext(
   const nextContextEpoch = params.currentContextEpoch + 1;
   const committedEntries: MemoryEntry[] = [];
 
+  // A just-written summary is already in the handoff. Do not echo it back as
+  // independent prior experience or let it displace a matching earlier lesson.
+  const reflectionCue = [params.recallCue ?? extracted.lastCompletedAction, ...extracted.pendingNextSteps].join('\n');
+  const recalledSignals = selectReminders(params.recallEngine, logicalAgentId, params.role, nextContextEpoch, reflectionCue);
+
   const lessonsToCommit =
     extracted.lessons.length > 0
       ? extracted.lessons
@@ -452,26 +461,6 @@ export async function compactSessionContext(
       committedEntries.push(entry);
     }
   }
-
-  // Reflect on committed & prior memories ("기억을 되돌아보고 진행")
-  const reflectionCue = `${extracted.lastCompletedAction} ${extracted.pendingNextSteps.join(' ')}`.trim();
-  const candidates = params.recallEngine.retrieveCandidates(logicalAgentId, params.role, reflectionCue);
-  const recalledSignals =
-    candidates.length > 0
-      ? params.recallEngine.evaluateSpontaneousRecall(
-          logicalAgentId,
-          params.role,
-          nextContextEpoch,
-          {},
-          candidates.map((c) => ({
-            memoryId: c.id,
-            relevance: 'MEDIUM' as const,
-            expectedUtility: 'MEDIUM' as const,
-            confidence: c.evidenceKind === 'observed' ? ('HIGH' as const) : ('MEDIUM' as const),
-            cueFamily: c.kind,
-          })),
-        )
-      : [];
 
   // Persist provenance only. The caller revalidates the selected sources at dispatch.
   const recalledMemoryIds = recalledSignals.flatMap(s => s.sourceMemoryRevisions.map(ref => ref.id));

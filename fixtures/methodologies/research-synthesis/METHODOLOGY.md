@@ -39,9 +39,17 @@ Show inputs, units and an independent limiting case for calculations. A repeat o
 - Correct a good-faith error with a counterexample. For an honest limit, explain its basis and how the question could be narrowed. Record hints separately from correctness.
 - Allow the author to challenge the reviewer with the original constraint and counterevidence. Retain both decisions and explain what changed. Do not infer intent or write a permanent lesson from one disputed result.
 
+## Edit for the reader
+
+Open with the answer and its most important condition. Give each section a question or finding as its heading. Explain a figure's axes, units and comparison in the caption. Keep the equation or inference connecting an observation to a conclusion, define each symbol and show how a counterexample changes the answer. Cite the supporting passage or data where the reader needs it. After merging drafts, check that the summary, body, figures and references still agree.
+
+Keep uncertainty visible at the point of use. If a source was unavailable, explain which inference remains uncertain and why. Place search receipts, tool attempts, review exchanges and superseded calculations in the research log. Summarize any correction that changes the answer in the publication. Put task progress and file delivery details in the handoff.
+
 ## Deliver and check
 
-Write a short answer before technical detail. Keep each qualifier beside its conclusion. Supply a clear entry point, a map from major claims to sources and a list of unresolved checks. Test Markdown links and page references, HTML anchors and figure paths, and equation readability in the intended viewer. For an interactive report, rederive one numerical claim from the surrounding text at a boundary of the allowed controls. Record any mismatch even if the presets work. Report which checks actually ran. A static file check does not assess the validity of a scientific conclusion.
+Open the intended entry point in the target viewer. Check Markdown links, page references and figure paths. Follow each HTML section link, reload the fragment and navigate back. Verify that the target heading stays visible and that equations remain readable on a narrow screen.
+
+For interactive reports, test a preset, an interior value and combinations of control extremes. Independently derive a boundary result from the published assumptions. Clear a field, enter an invalid value, then correct it and reset. Check that the page explains invalid input, avoids presenting stale output as current and updates every dependent value, unit and plot after recovery. Record discrepancies and untested cases. A static file check cannot establish interactive behavior or scientific validity.
 
 Before assigning a new document, inspect its intended path. A usage guide and a study note have different readers. If the note already exists, choose an unused path for the guide and verify that both still open. For a requested revision, retain the previous version or a retrievable reference and compare the changed claims. Record the evidence available at handoff, including the exact files and prior findings checked. After context compaction, recheck uncertain claims against the files. Distinguish a recorded read from a claim you can still substantiate.
 

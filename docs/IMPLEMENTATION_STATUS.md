@@ -6,22 +6,69 @@
 
 | Scope | Observed result | Remaining boundary |
 | --- | --- | --- |
-| Runtime and backend | Build, typecheck and 322 automated tests passed in WSL. | This count excludes live provider calls and Windows packaging. |
+| Runtime and backend | Build, typecheck and 376 automated tests passed in WSL. | This count excludes live provider calls and Windows packaging. |
 | Desktop | Project context, Explorer and decision screens passed eight language, theme and width combinations each. Readability passed nine layouts and three observer widths. | These were browser checks of built UI with a simulated bridge. |
 | Providers | OpenAI and Anthropic collaborated on Fusion. Claude handled Fighter. Two xAI speech calls succeeded. | No live xAI chat, image or video run in these trials. Batch mode remains [research](BATCH_MODE.md). |
 | Examples | The original Miner Vulkan audit failed. The separate C++ resubmission, Fighter and Fusion have independent target checks below. | Internal review, a tested build and subjective play quality have distinct outcomes. |
 | Project features | Desk cards can hold named work. References are read-only. Project guidance refreshes at safe boundaries. Quick Explorer is advisory. | Paid guidance review, deeper exploration and the single-model comparison remain untested or proposed. |
 
+## M4.74 · 2027-01-02
+
+The [fourth audit](BLACK_HOLE.md#fourth-live-audit) recorded one delivered reminder and no citation. [D-4.74](DECISIONS.md) changes the unit of suppression to the memory ID within each project and logical agent. Acknowledged delivery starts the six-turn recovery curve. Up to 64 counters per agent survive a restart. The loader recovered one of the 13 legacy counters from an unambiguous delivered item. It discarded the other counters without changing the underlying memories.
+
+Automatic search uses the current task, including the assigned milestone for an Executor. It accounts for distinct words, Korean particles and uncommon terms. It looks past suppressed matches before taking eight candidates and at most three reminders. Compaction searches earlier lessons before saving the latest handoff. A first dry run surfaced old review receipts and file restrictions. Recognizable task history now stays in explicit lookup. This text filter can miss paraphrases.
+
+For an offline comparison, each role queried the same 408-entry post-audit snapshot twice with the fourth request. The harness acknowledged the first selections in memory and advanced one primary turn. With empty counters and the same lexical ranking, both versions selected 12 items first. On the second query the old engine selected 5 and the new engine selected 12. Fixing the **same first 12 IDs** as well gave the following second-query counts.
+
+| Second query | Coordinator | Executor | Reviewer | Reporter | Total |
+| --- | --- | --- | --- | --- | --- |
+| Previous engine | 2 | 1 | 1 | 2 | 6 |
+| Updated engine | 3 | 3 | 3 | 3 | 12 |
+
+Conversation had no eligible match. The updated engine repeated no IDs within a role. Ten of the 12 selections shared a kind with an earlier selection. These counts measure selection capacity on one query.
+
+In a scripted backend test, a reused Executor read two different local files using successive reminders of the same kind. Both successful reads carried the appropriate citation. A third request received neither reminder. This verifies the delivery and attribution path. No new paid model run measured voluntary use or answer quality.
+
+In a disposable WSL copy, both builds, recursive typechecking and **376 tests in 54 files** passed. Commands were `corepack pnpm --filter @agent-idea/memory build`, `corepack pnpm --filter @agent-idea/backend build`, `corepack pnpm -r typecheck`, `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`. An earlier focused run timed out in Vitest during module loading. The same checks subsequently passed without changing timeouts.
+
+## M4.73 · 2027-01-02
+
+The enabled dice skill now controls the tool, suggestion and prompt cache key for Conversation, Coordinator and Executor. No separate methodology switch or failure count is required. A new draw ID permits another roll. Compaction carries the last twelve draws while an earlier named result remains retrievable within the role invocation.
+
+After a live Conversation error following a committed intake, an exact resend recovered the unanswered NEW checklist at generation 1. The retry did not create a checklist or rerun Conversation. A separate follow-up change now passes the most recent Conversation draws on the originating message as advisory data. Its automated check covers the original message and an unrelated one. This follow-up was not in the running audit. See [the research journal](BLACK_HOLE.md) and [D-4.73](DECISIONS.md).
+
+In an isolated WSL copy, `corepack pnpm --filter @agent-idea/backend build` and `corepack pnpm -r typecheck` passed. `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000` passed **353 tests in 53 files**. An earlier run during desktop startup timed out on a checklist lookup and the QEMU serial check. Both passed without changing their timeouts or assertions.
+
+The live [fourth audit](BLACK_HOLE.md#fourth-live-audit) logged one automatic consultation, three successful draws, one rejected numerical table and one delivered but uncited memory. The follow-up backend build and `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000 tests/integration/dice.test.ts tests/integration/methodologies.test.ts tests/integration/explorer-session.test.ts` passed **26 tests in 3 files**, including the new label regression. These overlap the preceding suite. No further live audit was run.
+
+## M4.71–M4.72 · 2027-01-02
+
+In an isolated WSL copy, `corepack pnpm -r build` and `corepack pnpm -r typecheck` passed with the existing Vite bundle size warning. `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000` passed **351 tests in 53 files**, including the QEMU serial check. See D-4.71 and D-4.72 in the [decision log](DECISIONS.md).
+
+### Dice experiment
+
+Three fixed samples verify the matrix calculation. Bytes 0 through 31 give a mean of 70130943936437 and face 18 on a twenty-sided die. The live tool loop with a scripted provider made a local draw, recovered it after automatic compaction and hid the tool after revocation.
+
+After building, `node tests/e2e/dice-distribution.mjs` sampled each six-sided method 600,000 times. The matrix mean modulo six gave counts of 100511, 99673, 99766, 100515, 99816 and 99719 for faces 1–6. The separate `randomInt` control gave 100223, 99413, 100059, 99794, 100236 and 100275. All faces occurred. One sample cannot establish exact uniformity. The frequency check is separate from the regression suite.
+
+### What the third audit changed
+
+The enabled Coordinator received ten offers and used none in [audit 3](BLACK_HOLE.md). We replayed the saved request pair 22 → 23 and a synthetic numbered follow-up to 23 with the recorded second reviews and reconstructed checklist metadata. Both matched the measurement problem under the review trigger. This tests selection only. Scripted sessions separately covered dispatch, revocation, compaction, delivery and a successful action citing an active memory. A citation records what the model declared. Its effect on the result remains unknown. No new paid audit ran.
+
+With Edge and a simulated bridge, `node tests/e2e/desktop-memory.cjs` and `node tests/e2e/desktop-explorer.cjs` each passed eight combinations of Korean or English, light or dark and 1024 or 1440 px. `node tests/e2e/desktop-readability.cjs` covered nine layouts and three observer widths. The memory history shows the action name for a citation and separates selected, delivered and cited reminders.
+
+In Edge, `node tests/e2e/black-hole.cjs` loaded the archived report offline. The actual `#newsearch` link scrolled to section 7. All 21 numerical table checks passed, including recovery from 14 invalid inputs and one horizon row among 13 when samples coincide. We checked widths of 390, 768 and 1440 px. The publication still contains internal access notes and omits the bridge equation `Δa/L = 4/(9u²)` from the physics note. We updated the synthesis guidance and left the study intact. No Godot run or Windows packaging was part of this check.
+
 ## M4.68–M4.70 · 2027-01-02
 
-In an isolated WSL copy, `corepack pnpm -r build` and `corepack pnpm -r typecheck` passed with a Vite bundle size warning. `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000` passed **322 tests in 51 files** with the QEMU serial check enabled. SHA-256 matched the 30 changed source and test files. The final suite includes withdrawal of a recall source between two provider rounds. We used recorded evidence and scripted providers for these changes. No additional paid audit or Windows packaging ran.
+In an isolated WSL copy, `corepack pnpm -r build` and `corepack pnpm -r typecheck` passed with a Vite bundle size warning. `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000` passed **322 tests in 51 files** with the QEMU serial check enabled. SHA-256 matched the 30 changed source and test files. The final suite includes withdrawal of a recall source between two provider rounds. We used recorded evidence and scripted providers for these changes. That suite excluded paid work and Windows packaging.
 
 ### Evidence and delivery
 
 Ten checks failed against the pre-change D-4.67 copy. The first focused rerun passed 38 tests in six files. [D-4.68](DECISIONS.md#d-468--preserve-useful-evidence-through-review-and-delivery) retains the independent review gate and the existing tool grants.
 
 - The [mixed summary tests](../tests/integration/research-tool-evidence.test.ts) cover Korean and English prose, equations, echoed queries, unsafe text and repeated compaction. When the whole excerpt is unsuitable, a complete safe sentence can survive. The previous live run retained no raw search prose, so the exact omission could not be reproduced.
-- In a [Reviewer fixture](../tests/integration/review-reads.test.ts), an unchanged 8,851-byte response became a 286-byte receipt on repeat. Each request still reads through the gateway. A targeted section and an explicit refresh return text. A new wave starts without the previous wave’s fingerprints. Live file-read volume remains unmeasured.
+- In a [Reviewer fixture](../tests/integration/review-reads.test.ts), an unchanged 8,851-byte response became a 286-byte receipt on repeat. Each request still reads through the gateway. A targeted section and an explicit refresh return text. A new wave starts without the previous wave’s fingerprints. See the live comparison below for the measured read counts.
 - A read-only replay of the [archived case](BLACK_HOLE.md#second-live-audit-after-m467) found only positions 3 and 8 of search 3, in either document order. The [matcher](../tests/integration/search-references.test.ts) recognizes explicit numbered reader links in the tested formats. A URL match cannot establish a claim.
 - The same replay detected the false reread denial and the named-file contradiction. [Scripted delivery checks](../tests/integration/audit-reconciliation.test.ts) cover direct save, successful controller copy and denied copy. Corrections apply to narrowly recognized statements. The original research, response and PARTIAL verdicts remain unchanged.
 
@@ -32,6 +79,12 @@ Ten checks failed against the pre-change D-4.67 copy. The first focused rerun pa
 [Explicit guidance](../tests/integration/memory-guidance.test.ts) covers project isolation, role filters, deletion, the 200-entry display window and write failure. The first rollback test caught invalidated objects still visible after restoring storage. Rebuilding the display from the restored store fixed it. [Signal tests](../tests/integration/memory-signals.test.ts) check source revisions, role authorization, expiry, cooldown across restart and withdrawal between model requests. Only references and scores are kept in the recent signal list. A reopened project can legitimately have zero signals.
 
 [Explorer](../tests/e2e/desktop-explorer.cjs) and [Memory](../tests/e2e/desktop-memory.cjs) each exercised eight combinations of English/Korean, light/dark and 1,024/1,440 pixel widths in Edge, using built UI and a simulated IPC bridge. See [D-4.69](DECISIONS.md#d-469--coordinator-consultation-with-quick-explorer) and [D-4.70](DECISIONS.md#d-470--explicit-project-preferences-and-observable-recall).
+
+### Third live audit on `68c8a10`
+
+One authorized mixed-provider request through Electron produced a [third audit](BLACK_HOLE.md#third-live-audit) and a [comparison record](evidence/black-hole-reaudit-3.json). Both reviews returned PARTIAL. The author corrected the receiver radius. The previous delivery denial disappeared, but the report described a prior HANDOFF milestone as running. Ten planning inputs offered Explorer and the Coordinator made zero calls. Nine of 19 distinct signal texts observed in snapshots reached model inputs. Track selection and delivery separately. Original files, earlier verdicts and runtime code were preserved.
+
+In parallel, `corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000 tests/integration/memory-signals.test.ts tests/integration/memory-guidance.test.ts tests/integration/explorer-session.test.ts tests/integration/explorer-agent.test.ts` passed **24 tests in four files** in isolated WSL fixtures. These checks cover consultation, withdrawal, expiry and guidance changes. We added no test guidance to the live project.
 
 ## M4.67 · 2027-01-02
 

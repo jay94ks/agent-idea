@@ -7,7 +7,7 @@ import { buildExplorerTurn, ExplorerInputSchema, parseExplorerResult } from './e
 type Input = z.infer<typeof ExplorerInputSchema>;
 type Usage = { inputTokens: number; outputTokens: number };
 type Session = Pick<Input, 'modelId' | 'trigger' | 'focus'> & {
-  origin?: 'coordinator';
+  origin?: 'coordinator' | 'automatic';
   requestId: string;
   timestamp: number;
   usage?: Usage;
@@ -86,7 +86,7 @@ export class ExplorerSessions {
 
   async run(projectId: string, runtime: ProjectRuntime, requestId: string, input: Input,
     provider: ModelProvider, allowed: () => boolean, notify: () => void, now: () => number, guidance?: string,
-    origin?: 'coordinator'): Promise<Outcome> {
+    origin?: Session['origin']): Promise<Outcome> {
     if (this.active.has(projectId)) return { error: 'EXPLORER_BUSY' };
     const initial = revision(runtime);
     const current = () => allowed() && !runtime.getState().stoppedScopes.includes('*') && revision(runtime) === initial;

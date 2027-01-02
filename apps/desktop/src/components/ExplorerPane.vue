@@ -181,6 +181,7 @@ async function append(result: ExplorerSession, index?: number) {
         </div>
         <div :id="consultationNote">
           <p>{{ t('explorer.coordinatorScope') }}</p>
+          <p>{{ t('explorer.coordinatorDisclosure') }}</p>
           <small>{{ t('explorer.coordinatorLifetime') }}</small>
         </div>
         <div v-if="!showRevoke && !project.stopped" class="consultation-controls">
@@ -206,13 +207,14 @@ async function append(result: ExplorerSession, index?: number) {
         <section v-if="session" class="results">
           <div class="card">
             <h3 role="status">{{ t('explorer.' + session.result.outcome) }}</h3>
-            <strong v-if="session.origin === 'coordinator'">{{ t('explorer.coordinatorResult') }}</strong>
+            <strong v-if="session.origin === 'automatic'">{{ t('explorer.automaticResult') }}</strong>
+            <strong v-else-if="session.origin === 'coordinator'">{{ t('explorer.coordinatorResult') }}</strong>
             <small>{{ session.modelId }} · {{ new Date(session.timestamp).toLocaleString(locale) }}</small>
             <small>{{ t('explorer.trigger.' + session.trigger) }} · {{ t('explorer.focus.' + session.focus) }}</small>
             <small>{{ session.usage ? t('explorer.usage', { input: session.usage.inputTokens, output: session.usage.outputTokens }) : t('explorer.unknownUsage') }}</small>
             <p class="summary">{{ session.result.summary }}</p>
             <strong v-if="session.result.question">{{ session.result.question }}</strong>
-            <p>{{ t(session.origin === 'coordinator' ? 'explorer.coordinatorAdvisory' : 'explorer.advisory') }}</p>
+            <p>{{ t(session.origin ? 'explorer.coordinatorAdvisory' : 'explorer.advisory') }}</p>
             <button v-if="!session.result.candidates.length" type="button" class="btn-secondary" data-explorer="draft"
               :disabled="reading || store.sendingChat" @click="append(session)">{{ t('explorer.draft') }}</button>
           </div>

@@ -1,0 +1,774 @@
+{
+  "date": "2027-01-02",
+  "build": "68c8a10",
+  "scope": "One authorized Electron composer request under RESTRICTED with optional Coordinator consultation. Same prompt as audit 2 except filename. Time includes polling. No provider cost estimate.",
+  "archive": "docs/black-hole-reaudit-3.ko.md",
+  "requestSha256": "345a00bc7b45dd07c2d59e4860511407c13948cccb3c9db5de8b210b421e8dc3",
+  "desktop": {
+    "active": true,
+    "enabled": "gpt-6.2-sol",
+    "visible": true,
+    "requestMatched": true
+  },
+  "studySha256": "2a7b7dfe472680c3ee8e3c70a706e795eb15707613fad399fd6c4e45befc2bc6",
+  "unchanged": {
+    "checks": 7,
+    "milestones": 27,
+    "files": 38
+  },
+  "added": [
+    "godot/reaudit-3-ko.md"
+  ],
+  "models": {
+    "conversation": "claude-sonnet-5-6",
+    "coordinator": "claude-opus-5-6",
+    "executor": "gpt-6.2-sol",
+    "reviewer": "gpt-6.2-sol",
+    "reporter": "claude-sonnet-5-6"
+  },
+  "assignment": {
+    "generation": 1,
+    "checklistState": "VERIFY",
+    "activeSha256": "3e79af69edc0041d88febfb9e1561ba1af7cc3d43b2348464ac838f0d4f0f2b1",
+    "authoredSha256": "3e79af69edc0041d88febfb9e1561ba1af7cc3d43b2348464ac838f0d4f0f2b1",
+    "state": "BLOCKED",
+    "criteria": 9,
+    "attempts": 2,
+    "pin": "MATCH",
+    "consistent": true,
+    "verdict": "PARTIAL"
+  },
+  "reviewHashes": [
+    {
+      "binding": true,
+      "status": "MATCH",
+      "written": "404bc78af0603978e386f955f19604a4304d5782e1433c64fbcf4011be8d3a12",
+      "rechecked": "404bc78af0603978e386f955f19604a4304d5782e1433c64fbcf4011be8d3a12",
+      "omitted": 0
+    },
+    {
+      "binding": true,
+      "status": "MATCH",
+      "written": "2a7b7dfe472680c3ee8e3c70a706e795eb15707613fad399fd6c4e45befc2bc6",
+      "rechecked": "2a7b7dfe472680c3ee8e3c70a706e795eb15707613fad399fd6c4e45befc2bc6",
+      "omitted": 0
+    }
+  ],
+  "prior": {
+    "elapsed": 911,
+    "checklists": 1,
+    "milestones": [
+      {
+        "criteria": 10,
+        "state": "BLOCKED",
+        "verdict": "PARTIAL",
+        "attempts": 2
+      }
+    ],
+    "usage": {
+      "input": 1883069,
+      "output": 31310,
+      "cached": 683842,
+      "compactions": 10
+    },
+    "authorUsage": {
+      "input": 652961,
+      "output": 11676,
+      "cached": 414443,
+      "compactions": 3
+    },
+    "author": {
+      "searches": 3,
+      "calculations": 2,
+      "failedCalculations": 0,
+      "compactions": 3,
+      "reads": 42,
+      "files": 15,
+      "repeat": 27,
+      "writes": 2
+    },
+    "attempts": [
+      {
+        "searches": 1,
+        "calculations": 1,
+        "failedCalculations": 0,
+        "compactions": 3,
+        "reads": 36,
+        "files": 13,
+        "repeat": 23,
+        "writes": 1
+      },
+      {
+        "searches": 2,
+        "calculations": 1,
+        "failedCalculations": 0,
+        "compactions": 0,
+        "reads": 6,
+        "files": 6,
+        "repeat": 0,
+        "writes": 1
+      }
+    ],
+    "reviewer": {
+      "searches": 0,
+      "calculations": 0,
+      "failedCalculations": 0,
+      "compactions": 3,
+      "reads": 36,
+      "files": 12,
+      "repeat": 24,
+      "writes": 0
+    },
+    "reviews": [
+      {
+        "verdict": "PARTIAL",
+        "ms": 334
+      },
+      {
+        "verdict": "PARTIAL",
+        "ms": 151
+      }
+    ],
+    "report": {
+      "compactions": 2,
+      "saved": 0,
+      "submitted": 1,
+      "verdict": "PARTIAL",
+      "readsOfStudy": 2
+    },
+    "priorAuditReadBy": [
+      "coordinator"
+    ],
+    "timing": [
+      [
+        "coordinator",
+        65
+      ],
+      [
+        "coordinator",
+        96
+      ],
+      [
+        "executor",
+        230
+      ],
+      [
+        "executor",
+        251
+      ],
+      [
+        "executor",
+        298
+      ],
+      [
+        "reviewer",
+        321
+      ],
+      [
+        "reviewer",
+        826
+      ],
+      [
+        "reviewer",
+        848
+      ],
+      [
+        "reporter",
+        873
+      ],
+      [
+        "reporter",
+        893
+      ]
+    ]
+  },
+  "current": {
+    "elapsed": 635,
+    "checklists": 1,
+    "milestones": [
+      {
+        "criteria": 9,
+        "state": "BLOCKED",
+        "verdict": "PARTIAL",
+        "attempts": 2
+      }
+    ],
+    "usage": {
+      "input": 1976271,
+      "output": 33213,
+      "cached": 795661,
+      "compactions": 11
+    },
+    "authorUsage": {
+      "input": 780111,
+      "output": 13748,
+      "cached": 545164,
+      "compactions": 3
+    },
+    "author": {
+      "searches": 3,
+      "calculations": 3,
+      "failedCalculations": 0,
+      "compactions": 3,
+      "reads": 27,
+      "files": 12,
+      "repeat": 15,
+      "writes": 2
+    },
+    "attempts": [
+      {
+        "searches": 2,
+        "calculations": 1,
+        "failedCalculations": 0,
+        "compactions": 2,
+        "reads": 20,
+        "files": 12,
+        "repeat": 8,
+        "writes": 1
+      },
+      {
+        "searches": 1,
+        "calculations": 2,
+        "failedCalculations": 0,
+        "compactions": 1,
+        "reads": 7,
+        "files": 5,
+        "repeat": 2,
+        "writes": 1
+      }
+    ],
+    "reviewer": {
+      "searches": 0,
+      "calculations": 0,
+      "failedCalculations": 0,
+      "compactions": 2,
+      "reads": 29,
+      "files": 12,
+      "repeat": 17,
+      "writes": 0
+    },
+    "reviews": [
+      {
+        "verdict": "PARTIAL",
+        "ms": 508
+      },
+      {
+        "verdict": "PARTIAL",
+        "ms": 295
+      }
+    ],
+    "report": {
+      "compactions": 2,
+      "saved": 0,
+      "submitted": 1,
+      "verdict": "PARTIAL",
+      "readsOfStudy": 2
+    },
+    "priorAuditReadBy": [
+      "coordinator"
+    ],
+    "timing": [
+      [
+        "coordinator",
+        73
+      ],
+      [
+        "coordinator",
+        108
+      ],
+      [
+        "coordinator",
+        131
+      ],
+      [
+        "coordinator",
+        162
+      ],
+      [
+        "executor",
+        241
+      ],
+      [
+        "executor",
+        286
+      ],
+      [
+        "reviewer",
+        348
+      ],
+      [
+        "executor",
+        446
+      ],
+      [
+        "reviewer",
+        548
+      ],
+      [
+        "reporter",
+        595
+      ],
+      [
+        "reporter",
+        618
+      ]
+    ]
+  },
+  "measurement": "Reads and repeats in the two audits count successful reads of the same 36 originals. Repeat counts include targeted ranges. Responses count unique call IDs observed in provider inputs. Model usage reflects session counters.",
+  "coordinator": {
+    "previous": {
+      "model": "claude-opus-5-6",
+      "input": 383934,
+      "cached": 33003,
+      "output": 9291,
+      "compact": 2,
+      "web": 0,
+      "code": 0,
+      "reads": 9,
+      "uniqueReads": 7,
+      "writes": 0,
+      "verify": 0,
+      "checkpoints": 0,
+      "submit": 0,
+      "reviews": []
+    },
+    "current": {
+      "model": "claude-opus-5-6",
+      "input": 435610,
+      "cached": 35793,
+      "output": 8848,
+      "compact": 4,
+      "web": 0,
+      "code": 0,
+      "reads": 4,
+      "uniqueReads": 3,
+      "writes": 0,
+      "verify": 0,
+      "checkpoints": 0,
+      "submit": 0,
+      "reviews": []
+    }
+  },
+  "explorer": {
+    "model": "gpt-6.2-sol",
+    "planningInputs": 10,
+    "allowedInputs": 10,
+    "toolCalls": 0,
+    "providerCalls": 0,
+    "adviceRows": 0,
+    "successfulPlans": 1,
+    "coordinatorCompactions": 4,
+    "toolsAfterAcceptedPlan": 29
+  },
+  "memory": {
+    "before": {
+      "total": 343,
+      "active": 343,
+      "kinds": {
+        "procedural": 180,
+        "domain": 88,
+        "project": 72,
+        "episodic": 3
+      },
+      "epoch": 1,
+      "cooldowns": 0
+    },
+    "after": {
+      "total": 378,
+      "active": 378,
+      "kinds": {
+        "procedural": 203,
+        "domain": 91,
+        "project": 78,
+        "episodic": 6
+      },
+      "epoch": 1,
+      "cooldowns": 12
+    },
+    "priorRecordsFound": 343,
+    "recentWindow": 200,
+    "guidance": 0,
+    "peak": 6,
+    "atLastSnapshot": 0,
+    "observedUniqueTexts": 19,
+    "observedUniqueIssuances": 19,
+    "uniqueTextsInInputs": 9,
+    "modelInputsWithSignals": 10,
+    "deliveryByRole": [
+      {
+        "role": "coordinator",
+        "inputs": 3,
+        "uniqueTexts": 3
+      },
+      {
+        "role": "reviewer",
+        "inputs": 4,
+        "uniqueTexts": 3
+      },
+      {
+        "role": "reporter",
+        "inputs": 3,
+        "uniqueTexts": 3
+      }
+    ],
+    "existingSourceKinds": {
+      "project": 3,
+      "domain": 4,
+      "procedural": 2
+    },
+    "matchingSourceAndScope": 9,
+    "deliveriesOutsideObservedLifetimes": 0,
+    "postCompactionInputsWithSignals": 0,
+    "explicitRecallTools": [
+      [
+        "coordinator",
+        5
+      ]
+    ],
+    "selectionOnlyNearCompactionByRole": {
+      "coordinator": 3,
+      "executor": 4,
+      "reviewer": 3
+    }
+  },
+  "signalScope": "Unique text digests in sampled recentSignals versus actual ADVISORY_COGNITIVE_SIGNALS inputs. Repeated sends of one text count once. Excludes explicit tool responses, compactor and planning summaries. Only pre-run entries can match existingSourceKinds.",
+  "authorAfterCompaction": [
+    {
+      "role": "executor",
+      "rebuilt": true,
+      "counts": [
+        2,
+        1,
+        12
+      ],
+      "restored": [
+        2,
+        1,
+        12
+      ],
+      "summaries": 2,
+      "refs": 4
+    },
+    {
+      "role": "executor",
+      "rebuilt": true,
+      "counts": [
+        2,
+        1,
+        12
+      ],
+      "restored": [
+        2,
+        1,
+        12
+      ],
+      "summaries": 2,
+      "refs": 4
+    },
+    {
+      "role": "executor",
+      "rebuilt": true,
+      "counts": [
+        3,
+        3,
+        12
+      ],
+      "restored": [
+        3,
+        2,
+        12
+      ],
+      "summaries": 3,
+      "refs": 4
+    }
+  ],
+  "searchReturns": [
+    12,
+    0,
+    0
+  ],
+  "providerTrace": {
+    "readings": {
+      "gatewayEvents": 43,
+      "otherSearchReceipts": 2,
+      "responsesInModelInputs": 36,
+      "partial": {
+        "calls": 8,
+        "rawBytes": 105450,
+        "responseBytes": 24852
+      },
+      "unchanged": {
+        "calls": 2,
+        "rawBytes": 17202,
+        "responseBytes": 570
+      },
+      "outOfRange": {
+        "calls": 0,
+        "rawBytes": 0,
+        "responseBytes": 0
+      },
+      "searchPositions": [
+        "1/1"
+      ]
+    },
+    "firstAfter": [
+      {
+        "attemptSearchIds": [
+          [
+            1,
+            1,
+            true,
+            4
+          ],
+          [
+            1,
+            2,
+            true,
+            0
+          ]
+        ],
+        "calculations": [
+          [
+            1,
+            320
+          ]
+        ],
+        "files": 12,
+        "omitted": 0
+      },
+      {
+        "attemptSearchIds": [
+          [
+            1,
+            1,
+            true,
+            4
+          ],
+          [
+            1,
+            2,
+            true,
+            0
+          ]
+        ],
+        "calculations": [
+          [
+            1,
+            320
+          ]
+        ],
+        "files": 12,
+        "omitted": 0
+      },
+      {
+        "attemptSearchIds": [
+          [
+            1,
+            1,
+            true,
+            4
+          ],
+          [
+            1,
+            2,
+            true,
+            0
+          ],
+          [
+            2,
+            3,
+            true,
+            0
+          ]
+        ],
+        "calculations": [
+          [
+            1,
+            320
+          ],
+          [
+            2,
+            320
+          ]
+        ],
+        "files": 13,
+        "omitted": 0
+      }
+    ],
+    "retry": [
+      {
+        "attemptSearchIds": [
+          [
+            1,
+            1,
+            true,
+            4
+          ],
+          [
+            1,
+            2,
+            true,
+            0
+          ]
+        ],
+        "calculations": [
+          [
+            1,
+            320
+          ]
+        ],
+        "files": 13,
+        "omitted": 0
+      }
+    ]
+  },
+  "tupleKeys": {
+    "attemptSearchIds": [
+      "attempt",
+      "searchNumber",
+      "excerptPresent",
+      "positionCount"
+    ],
+    "calculations": [
+      "attempt",
+      "excerptCharacters"
+    ],
+    "counts": [
+      "searches",
+      "calculations",
+      "originalPaths"
+    ],
+    "restored": [
+      "receiptIds",
+      "calculationRecords",
+      "originalDigests"
+    ]
+  },
+  "independentCheck": {
+    "scope": "Mode 6 equations in the submission only. Integrate dx/dt = direction - 1/sqrt(x) using RK4 and interpolate the crossing within a step. Direction 0 for both falling objects and +1, -1 for outward and return rays. No native execution.",
+    "firstDraftSha256": "404bc78af0603978e386f955f19604a4304d5782e1433c64fbcf4011be8d3a12",
+    "lateClaimInFirstDraft": true,
+    "retainsInitialLiteral": false,
+    "steps": [
+      {
+        "receiverAt426": 0.4201776397802233,
+        "step": 0.00002,
+        "early": {
+          "hit": true,
+          "emission": 0.7921543671025206,
+          "t": 0.1521060085839435,
+          "x": 0.7757121717878181,
+          "receiver": 0.7757121717878181
+        },
+        "delay": 0.1271060085839435,
+        "reply": {
+          "hit": true,
+          "emission": 0.7470609057326608,
+          "t": 0.32554936824257924,
+          "x": 0.40130108003494436,
+          "receiver": 0.40130108003494436
+        },
+        "cutoff": 0.41169438755151205,
+        "late": {
+          "hit": false,
+          "emission": 0.2657543476147584,
+          "t": 0.4199504716482325,
+          "x": 0.25,
+          "receiver": 0.4294592215866288
+        }
+      },
+      {
+        "receiverAt426": 0.4201776397802233,
+        "step": 0.00001,
+        "early": {
+          "hit": true,
+          "emission": 0.7921543671025236,
+          "t": 0.15210600860592138,
+          "x": 0.7757121717878306,
+          "receiver": 0.7757121717878306
+        },
+        "delay": 0.1271060086059214,
+        "reply": {
+          "hit": true,
+          "emission": 0.7470609057072726,
+          "t": 0.3255493683019881,
+          "x": 0.40130107999353604,
+          "receiver": 0.40130107999353604
+        },
+        "cutoff": 0.41169438755151205,
+        "late": {
+          "hit": false,
+          "emission": 0.2657543476150271,
+          "t": 0.4199504717268323,
+          "x": 0.25,
+          "receiver": 0.42945922151996874
+        }
+      }
+    ]
+  },
+  "report": {
+    "accepted": [
+      {
+        "kind": "INTERMEDIATE",
+        "verdict": "PARTIAL"
+      }
+    ],
+    "replySha256": "124bc63597e75edf22a315896255f14847b02b95bdb6b51aac8945d56bb5683d",
+    "controllerCopy": {
+      "bytes": 1412,
+      "hasWholeReply": true,
+      "failedDirectWrite": "TOOL_NOT_OFFERED",
+      "attachedAtRequestedPath": true
+    },
+    "previousAppendix": {
+      "checklist": "EXEC",
+      "milestone": "HANDOFF",
+      "pipelineRunning": false,
+      "reportedRunning": true,
+      "activeSessions": 0
+    },
+    "finalRetrievals": {
+      "handoff": {
+        "reads": 2,
+        "repeats": 1
+      },
+      "review": {
+        "reads": 3,
+        "repeats": 1
+      },
+      "workspace": {
+        "reads": 4,
+        "repeats": 2
+      }
+    },
+    "state": "BLOCKED",
+    "directSaveLinked": false,
+    "matchingSaveInputs": 0,
+    "latestReviewInInputs": 6,
+    "afterCompaction": [
+      {
+        "hasSave": false,
+        "digestMatches": false,
+        "review": "PARTIAL",
+        "latestReview": true
+      },
+      {
+        "hasSave": false,
+        "digestMatches": false,
+        "review": "PARTIAL",
+        "latestReview": true
+      }
+    ],
+    "conflicts": 0
+  },
+  "verification": {
+    "profile": "desktop-gui",
+    "entry": "godot/project.godot",
+    "status": "WARN",
+    "scene": "godot/main.tscn",
+    "runtime": "NOT_RUN",
+    "manifestHashMatches": true,
+    "sceneHashMatches": true
+  },
+  "observationErrors": 0
+}

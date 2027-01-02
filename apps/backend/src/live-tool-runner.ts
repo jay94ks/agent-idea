@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import type { TurnDice } from './dice.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, join, relative, sep } from 'node:path';
 import type { ForwardReference } from './assignment-feedback.js';
@@ -13,7 +14,7 @@ export { hasXaiToolKey, isXaiMediaTool } from './xai-media.js';
 import type { CapabilityDescriptor, CapabilityRegistry, MethodologyManager, SkillManager } from '@agent-idea/capabilities';
 import { CODEX_BUILTIN_FEATURES } from '@agent-idea/capabilities';
 import { ActivitySchema, type Clock, type Role } from '@agent-idea/contracts';
-import { getCanonicalToolProfile, type ToolCallItem } from '@agent-idea/model-openai';
+import { diceRoles, getCanonicalToolProfile, type ToolCallItem } from '@agent-idea/model-openai';
 import { deskConditions, type ProjectDomainState, type ProjectRuntime } from '@agent-idea/runtime';
 import {
   type ExecutionMode,
@@ -61,6 +62,7 @@ export interface LiveToolRunnerContext {
   signal?: AbortSignal;
   builtinAllowed?: (id: string) => boolean;
   offeredTools?: ReadonlySet<string>;
+  dice?: TurnDice;
   consultExplorer?: (brief: import('zod').infer<typeof ConsultationSchema>) => Promise<LiveToolCallResult>;
   referenceGrant?: (alias: string) => ReferenceGrant | undefined;
   intakeSource?: { id: string; text: string };
@@ -305,6 +307,18 @@ export async function executeLiveToolCall(
     if (ctx.signal?.aborted) throw new Error('PROJECT_STOPPED_RESUME_REQUIRED');
     if (ctx.assignmentCurrent?.() === false) throw new Error('STALE_ASSIGNMENT');
     if (ctx.offeredTools && !ctx.offeredTools.has(call.name)) throw new Error('TOOL_NOT_OFFERED');
+    if (call.name === 'dice.roll') {
+      const state = ctx.runtime.getState();
+      if (!ctx.dice || !diceRoles.has(ctx.role) || !ctx.offeredTools?.has(call.name) ||
+          !ctx.skillAllowed?.('skill.dice') ||
+          state.stoppedScopes.some(id => id === '*' || id === ctx.sessionId) ||
+          state.revokedSessions.includes(ctx.sessionId) || ctx.runtime.isScopeFenced(ctx.sessionId)) {
+        throw new Error('DICE_NOT_AVAILABLE');
+      }
+      const result = ctx.dice.roll(call.parsedArguments);
+      return { ok: true, output: JSON.stringify(result),
+        summary: [result.decision, 'd' + result.faces.length, result.face, result.choice, result.replay ? '(replay)' : ''].join(' ').trim() };
+    }
     if (call.name === 'explorer.consult') {
       const brief = ConsultationSchema.safeParse(args);
       if (!ctx.offeredTools?.has(call.name) || ctx.role !== 'coordinator' || !ctx.consultExplorer || !brief.success) {
@@ -661,7 +675,8 @@ export async function executeLiveToolCall(
       if (ctx.role === 'coordinator' && [...holds.protectedPlans].some(id =>
           id === args.checklistId || relPath === ctx.runtime.getState().checklists[id]?.activeDocumentRef ||
           relPath === `.agent-idea/docs/checklists/${id}.md`)) throw new Error('DESK_DECISION_REQUIRED');
-      const content = String(args.content ?? '');
+      const body = String(args.content ?? '');
+      const content = ctx.role === 'reporter' && ctx.reportEvidence ? ctx.reportEvidence.reconcileActivity(body) : body;
       const checklistId = typeof args.checklistId === 'string' ? args.checklistId.trim() : undefined;
       const checklists = ctx.runtime.getState().checklists;
       const existing = checklistId && Object.hasOwn(checklists, checklistId) ? checklists[checklistId] : undefined;
@@ -1112,7 +1127,7 @@ export async function executeLiveToolCall(
         throw new Error('REPORT_TARGET_INCOMPLETE');
       }
       if (!summary) throw new Error('REPORT_SUMMARY_REQUIRED');
-      const reconciled = ctx.reportEvidence?.reconcileReads(summary) ?? summary;
+      const reconciled = ctx.reportEvidence?.reconcileReads(ctx.reportEvidence.reconcileActivity(summary)) ?? summary;
       const conflict = ctx.reportEvidence?.checkSubmission(reconciled, verdict);
       if (conflict) throw new Error('REPORT_EVIDENCE_CONFLICT: ' + conflict);
       ctx.onReportSubmitted?.({ kind, summary: reconciled, checklistIds, verdict });

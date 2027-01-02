@@ -15,6 +15,21 @@ export type CanonicalToolProfileId =
   | 'reviewer-readonly'
   | 'reporter-readonly';
 
+export const diceRoles: ReadonlySet<string> = new Set(['conversation', 'coordinator', 'executor']);
+const diceTool: ToolDefinition = {
+  type: 'function', name: 'dice.roll',
+  description: 'Roll anytime (운빨). Use short labels. A wild face can leave the shortlist. Reuse a draw on retry. Never roll for truth, authority, consent or a verdict.',
+  parameters: {
+    type: 'object', additionalProperties: false, required: ['decision', 'faces'],
+    properties: {
+      decision: { type: 'string', description: 'Stable short name for this decision. Reuse on retry.' },
+      drawId: { type: 'string', description: 'Optional short label. Use a fresh ID for each intentional reroll. Reuse the ID on retry.' },
+      faces: { type: 'array', minItems: 2, maxItems: 20,
+        items: { type: 'string' }, description: 'Ordered short labels, 1 to 48 characters each. Duplicate labels give weight.' },
+    },
+  },
+};
+
 const DELIVERABLE_INSPECT_TOOL: ToolDefinition = {
   type: 'function',
   name: 'deliverable.inspect',
@@ -656,6 +671,9 @@ export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
         additionalProperties: false,
       },
     });
+  }
+  if (diceRoles.has(input.role) && input.availableSkills?.some(s => s.id === 'skill.dice')) {
+    tools.push(diceTool);
   }
   if (input.availableBuiltinFeatures) {
     for (const feat of input.availableBuiltinFeatures) {

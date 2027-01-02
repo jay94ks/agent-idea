@@ -1,0 +1,38 @@
+{
+  "domain": "dice",
+  "status": "NOT RUN",
+  "observed": null,
+  "synthetic": true,
+  "replay": [
+    {
+      "decision": "loop",
+      "faces": [
+        "race",
+        "trade",
+        "wild"
+      ],
+      "face": 3,
+      "choice": "wild"
+    },
+    {
+      "decision": "stress",
+      "faces": [
+        "empty",
+        "blocked",
+        "collision"
+      ],
+      "face": 3,
+      "choice": "collision"
+    }
+  ],
+  "record": {
+    "decision": null,
+    "faces": [],
+    "wildConsequence": null,
+    "face": null,
+    "choice": null,
+    "action": null,
+    "blockedBy": null,
+    "observation": null
+  }
+}

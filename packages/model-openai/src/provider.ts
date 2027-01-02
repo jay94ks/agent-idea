@@ -56,6 +56,8 @@ export interface ModelTurnRequest {
   tools?: ToolDefinition[];
   allowedTools?: string[];
   toolChoiceNone?: boolean;
+  /** Keep Claude's signed tool schemas intact while reserving a terminal submission. */
+  anthropicSubmission?: 'report.submit' | 'review.submit_verdict';
   maxOutputTokens?: number;
   /** A bounded advisory session can opt out of SDK-level retries. */
   disableRetries?: boolean;

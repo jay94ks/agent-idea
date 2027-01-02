@@ -52,6 +52,30 @@ function respond(res: ServerResponse, names: string[], stop = names.length ? 'to
 }
 
 describe('Claude Messages and provider isolation', () => {
+  it.each(['report.submit', 'review.submit_verdict'] as const)('reserves only %s without breaking the signed tool list', async required => {
+    const bodies: any[] = [];
+    const baseURL = await local((res, _path, body) => {
+      bodies.push(body);
+      respond(res, [body.tools[bodies.length === 1 ? 0 : 1].name]);
+    });
+    const provider = new AnthropicMessagesProvider({ apiKey: 'test-only', baseURL });
+    const req: ModelTurnRequest = { ...request, tools: ['documents.read', required].map(name => ({
+      type: 'function', name, description: name, parameters: { type: 'object' },
+    })) };
+    const initial = (await collect(provider, req)).find(e => e.type === 'completed');
+    const call = initial!.toolCalls[0]!;
+    const result = await collect(provider, { ...req, anthropicSubmission: required, input: [...req.input,
+      { type: 'function_call', name: call.name, call_id: call.callId, arguments: call.argumentsJson },
+      { type: 'function_call_output', call_id: call.callId, output: 'ok' },
+    ] });
+    expect(bodies[1].tools).toEqual(bodies[0].tools);
+    expect(bodies[1].tool_choice).toEqual({ type: 'tool', name: bodies[0].tools[1].name, disable_parallel_tool_use: true });
+    expect(result.at(-1)).toMatchObject({ type: 'completed', toolCalls: [{ name: required }] });
+    const bad = await collect(provider, { ...req, anthropicSubmission: required, allowedTools: ['documents.read'] });
+    expect(bad.at(-1)?.type).toBe('error');
+    expect(bodies).toHaveLength(2);
+  });
+
   it('discovers active pages and honors capability flags, limits and the account scope', async () => {
     const baseURL = await local((res, path) => {
       const next = path.includes('after_id=');
