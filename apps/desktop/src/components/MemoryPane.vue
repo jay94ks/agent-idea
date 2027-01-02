@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
 
@@ -12,6 +12,14 @@ const kindFilter = ref<string>('ALL');
 const validityFilter = ref<string>('ALL');
 const roleFilter = ref<string>('ALL');
 const searchQuery = ref('');
+const guidanceKind = ref<'norm' | 'preference'>('norm');
+const content = ref('');
+const guidanceHint = useId();
+const pendingRemoval = ref('');
+const feedback = ref('');
+const failure = ref('');
+const pending = computed(() => !!store.currentProject?.memoryGuidancePending);
+const valid = computed(() => !!content.value.trim() && content.value.length <= 280 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u.test(content.value));
 
 const TAB_KINDS: Record<Exclude<MemoryTab, 'all' | 'signals'>, string[]> = {
   'project-domain': ['project', 'domain', 'semantic'],
@@ -20,19 +28,39 @@ const TAB_KINDS: Record<Exclude<MemoryTab, 'all' | 'signals'>, string[]> = {
 };
 
 const entries = computed(() => store.memorySummary.entries ?? []);
-const signals = computed(() => store.memorySummary.recentSignals ?? []);
+const guidance = computed(() => {
+  const recent = entries.value.filter(e => TAB_KINDS['norms-prefs'].includes(e.kind)).reverse();
+  const extra = store.memorySummary.guidanceEntries ?? [];
+  const seen = new Set(extra.map(e => e.id));
+  return [...extra, ...recent.filter(e => !seen.has(e.id))];
+});
+const visibleEntries = computed(() => activeTab.value === 'norms-prefs' ? guidance.value : entries.value.slice().reverse());
+
+// Do not keep showing expired signals on a quiet project with no new pushes.
+const now = ref(Date.now());
+watch(() => store.memorySummary.recentSignals, (items, _, onCleanup) => {
+  let timer: ReturnType<typeof setTimeout>;
+  function expire() {
+    now.value = Date.now();
+    const next = Math.min(...(items ?? []).map(s => s.expiresAt ?? 0).filter(t => t > now.value));
+    if (Number.isFinite(next)) timer = setTimeout(expire, Math.min(next - now.value, 60_000));
+  }
+  expire();
+  onCleanup(() => clearTimeout(timer));
+}, { immediate: true });
+const signals = computed(() => (store.memorySummary.recentSignals ?? []).filter(s => !s.expiresAt || s.expiresAt > now.value));
 
 const tabCounts = computed(() => ({
   all: entries.value.length,
   'project-domain': entries.value.filter((e) => TAB_KINDS['project-domain'].includes(e.kind)).length,
   procedures: entries.value.filter((e) => TAB_KINDS.procedures.includes(e.kind)).length,
-  'norms-prefs': entries.value.filter((e) => TAB_KINDS['norms-prefs'].includes(e.kind)).length,
+  'norms-prefs': guidance.value.length,
   signals: signals.value.length,
 }));
 
 const availableKinds = computed(() => {
   const counts = new Map<string, number>();
-  for (const e of entries.value) {
+  for (const e of visibleEntries.value) {
     if (activeTab.value !== 'all' && activeTab.value !== 'signals') {
       if (!TAB_KINDS[activeTab.value].includes(e.kind)) continue;
     }
@@ -43,7 +71,7 @@ const availableKinds = computed(() => {
 
 const availableRoles = computed(() => {
   const set = new Set<string>();
-  for (const e of entries.value) {
+  for (const e of visibleEntries.value) {
     if (e.agentId) set.add(e.agentId.split('-')[0] ?? e.agentId);
   }
   return Array.from(set).sort();
@@ -51,7 +79,7 @@ const availableRoles = computed(() => {
 
 const filteredEntries = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
-  return entries.value
+  return visibleEntries.value
     .filter((e) => {
       if (activeTab.value !== 'all' && activeTab.value !== 'signals') {
         if (!TAB_KINDS[activeTab.value].includes(e.kind)) return false;
@@ -67,9 +95,7 @@ const filteredEntries = computed(() => {
         if (!hay.includes(q)) return false;
       }
       return true;
-    })
-    .slice()
-    .reverse();
+    });
 });
 
 const filteredSignals = computed(() => {
@@ -83,6 +109,39 @@ const filteredSignals = computed(() => {
 function selectTab(tab: MemoryTab) {
   activeTab.value = tab;
   kindFilter.value = 'ALL';
+  pendingRemoval.value = '';
+}
+
+function resetFilters() {
+  kindFilter.value = validityFilter.value = roleFilter.value = 'ALL';
+  searchQuery.value = '';
+}
+
+watch(() => store.currentProject, () => {
+  resetFilters();
+  guidanceKind.value = 'norm';
+  content.value = pendingRemoval.value = feedback.value = failure.value = '';
+}, { flush: 'sync' });
+
+async function save(memoryId?: string) {
+  const project = store.currentProject;
+  if (!project || pending.value || activeTab.value !== 'norms-prefs') return;
+  if (memoryId ? memoryId !== pendingRemoval.value : !valid.value || project.stopped) return;
+  pendingRemoval.value = feedback.value = failure.value = '';
+  const error = await store.changeMemoryGuidance(project.projectId, memoryId
+    ? { type: 'MEMORY_REMOVE_GUIDANCE', memoryId }
+    : { type: 'MEMORY_ADD_GUIDANCE', kind: guidanceKind.value, content: content.value.trim() });
+  if (store.currentProject !== project) return;
+  if (error) { failure.value = error; return; }
+  if (!memoryId) {
+    content.value = '';
+    resetFilters();
+  }
+  feedback.value = memoryId ? 'memory.removed' : 'memory.saved';
+}
+
+function kindLabel(kind: string) {
+  return kind === 'norm' || kind === 'preference' ? t('memory.' + kind) : kind;
 }
 
 function validityClass(v: string): string {
@@ -106,10 +165,10 @@ function pct(n?: number): string {
           {{ t('memory.subtitle', { epoch: store.memorySummary.validityEpoch }) }}
         </div>
       </div>
-      <div style="display: flex; gap: 6px; align-items: center;">
+      <div class="memory-actions">
         <span class="pill pill-info">{{ t('memory.entriesCount', { count: entries.length }) }}</span>
         <span class="pill pill-warn">{{ t('memory.signalsCount', { count: signals.length }) }}</span>
-        <button class="btn-secondary btn-xs" @click="store.refreshProjectInspector()">↻</button>
+        <button class="btn-secondary btn-xs" :aria-label="t('memory.refresh')" @click="store.refreshProjectInspector()">↻</button>
       </div>
     </header>
 
@@ -124,13 +183,45 @@ function pct(n?: number): string {
       <button :class="['mem-tab', { active: activeTab === 'procedures' }]" @click="selectTab('procedures')">
         {{ t('memory.tabProcedures') }} <span class="tab-count">{{ tabCounts.procedures }}</span>
       </button>
-      <button :class="['mem-tab', { active: activeTab === 'norms-prefs' }]" @click="selectTab('norms-prefs')">
+      <button data-memory="guidance" :aria-pressed="activeTab === 'norms-prefs'"
+        :class="['mem-tab', { active: activeTab === 'norms-prefs' }]" @click="selectTab('norms-prefs')">
         {{ t('memory.tabNormsPrefs') }} <span class="tab-count">{{ tabCounts['norms-prefs'] }}</span>
       </button>
-      <button :class="['mem-tab', { active: activeTab === 'signals' }]" @click="selectTab('signals')">
+      <button data-memory="signals" :aria-pressed="activeTab === 'signals'"
+        :class="['mem-tab', { active: activeTab === 'signals' }]" @click="selectTab('signals')">
         {{ t('memory.tabSignals') }} <span class="tab-count">{{ tabCounts.signals }}</span>
       </button>
     </nav>
+
+    <form v-if="activeTab === 'norms-prefs'" class="guidance-form" @submit.prevent="save()">
+      <div class="memory-actions">
+        <strong>{{ t('memory.addTo', { project: store.currentProject.name }) }}</strong>
+        <select v-model="guidanceKind" class="select-light" name="guidanceKind"
+          :aria-label="t('memory.kind')" :disabled="pending || store.currentProject.stopped">
+          <option value="norm">{{ t('memory.norm') }}</option>
+          <option value="preference">{{ t('memory.preference') }}</option>
+        </select>
+      </div>
+      <p :id="guidanceHint">{{ t('memory.disclosure') }}</p>
+      <textarea v-model="content" name="guidanceContent" class="input-light" rows="2" maxlength="280"
+        :aria-label="t('memory.' + guidanceKind)" :aria-describedby="guidanceHint"
+        :placeholder="t('memory.' + guidanceKind + 'Hint')" :disabled="pending || store.currentProject.stopped" />
+      <div class="memory-actions">
+        <small>{{ content.length }} / 280</small>
+        <span v-if="store.currentProject.stopped">{{ t('memory.stopped') }}</span>
+        <span v-else-if="content.trim() && !valid">{{ t('memory.invalid') }}</span>
+        <button class="btn-primary" type="submit" data-memory="add" :disabled="pending || !valid || store.currentProject.stopped">
+          {{ t('memory.add') }}
+        </button>
+      </div>
+      <p v-if="failure" role="alert">{{ t(failure) }}</p>
+      <p v-else-if="feedback" role="status">{{ t(feedback) }}</p>
+    </form>
+    <div v-if="activeTab === 'signals'" class="memory-note">{{ t('memory.signalWindow') }}</div>
+    <div v-else-if="activeTab === 'norms-prefs'" class="memory-note">{{ t('memory.guidanceWindow') }}</div>
+    <div v-else-if="(store.memorySummary.totalCount ?? 0) > entries.length" class="memory-note">
+      {{ t('memory.recent', { shown: entries.length, total: store.memorySummary.totalCount ?? 0 }) }}
+    </div>
 
     <!-- Filters -->
     <div class="memory-filters">
@@ -138,17 +229,18 @@ function pct(n?: number): string {
         v-model="searchQuery"
         type="text"
         :placeholder="t('memory.searchPlaceholder')"
+        :aria-label="t('memory.searchPlaceholder')"
         class="input-light"
-        style="flex: 1; min-width: 180px;"
+        style="flex: 1 1 180px; min-width: 0;"
       />
-      <select v-if="activeTab !== 'signals'" v-model="validityFilter" class="select-light">
+      <select v-if="activeTab !== 'signals'" v-model="validityFilter" :aria-label="t('memory.validityAll')" class="select-light">
         <option value="ALL">{{ t('memory.validityAll') }}</option>
         <option value="active">active</option>
         <option value="historical">historical</option>
         <option value="superseded">superseded</option>
         <option value="invalidated">invalidated</option>
       </select>
-      <select v-if="activeTab !== 'signals'" v-model="roleFilter" class="select-light">
+      <select v-if="activeTab !== 'signals'" v-model="roleFilter" :aria-label="t('memory.roleAll')" class="select-light">
         <option value="ALL">{{ t('memory.roleAll') }}</option>
         <option v-for="r in availableRoles" :key="r" :value="r">{{ r }}</option>
       </select>
@@ -160,7 +252,7 @@ function pct(n?: number): string {
         :class="['btn-xs', kindFilter === 'ALL' ? 'btn-active' : '']"
         @click="kindFilter = 'ALL'"
       >
-        ALL ({{ filteredEntries.length }})
+        {{ t('memory.tabAll') }} ({{ tabCounts[activeTab] }})
       </button>
       <button
         v-for="[kind, cnt] in availableKinds"
@@ -168,12 +260,12 @@ function pct(n?: number): string {
         :class="['btn-xs', kindFilter === kind ? 'btn-active' : '']"
         @click="kindFilter = kind"
       >
-        {{ kind }} ({{ cnt }})
+        {{ kindLabel(kind) }} ({{ cnt }})
       </button>
     </div>
 
     <!-- Agent Memory Heads -->
-    <div v-if="Object.keys(store.memorySummary.heads).length > 0" class="heads-strip">
+    <div v-if="activeTab === 'all' && Object.keys(store.memorySummary.heads).length > 0" class="heads-strip">
       <strong style="font-size: 11px;">{{ t('memory.headsTitle') }}:</strong>
       <span v-for="(head, agentId) in store.memorySummary.heads" :key="agentId" class="head-chip">
         <span>{{ agentId.split('-')[0] }}</span>: <code>{{ head }}</code>
@@ -181,7 +273,12 @@ function pct(n?: number): string {
     </div>
 
     <!-- Cognitive Signals List -->
-    <section v-if="activeTab === 'signals'" class="mem-grid">
+    <div v-if="tabCounts[activeTab] > 0 && !(activeTab === 'signals' ? filteredSignals.length : filteredEntries.length)"
+      class="memory-actions empty-hint" data-memory="filtered">
+      {{ t('memory.filtered') }}
+      <button type="button" class="btn-xs" data-memory="clear" @click="resetFilters">{{ t('memory.reset') }}</button>
+    </div>
+    <section v-else-if="activeTab === 'signals'" class="mem-grid">
       <div v-for="sig in filteredSignals" :key="sig.id" class="mem-card signal-card">
         <div class="mem-card-top">
           <span class="pill pill-warn">{{ sig.type }}</span>
@@ -194,17 +291,13 @@ function pct(n?: number): string {
           <span v-if="typeof sig.expectedUtility === 'number'">util: {{ pct(sig.expectedUtility) }}</span>
         </div>
         <div v-if="sig.sourceRefs.length > 0" class="mem-refs">
-          <button
-            v-for="refPath in sig.sourceRefs"
-            :key="refPath"
-            class="btn-link"
-            @click="store.openDocumentInPipeline(refPath)"
-          >
-            {{ refPath }}
-          </button>
+          <template v-for="refPath in sig.sourceRefs" :key="refPath">
+            <span v-if="refPath.startsWith('user-guidance:')">{{ t('memory.fromUser') }}</span>
+            <button v-else class="btn-link" @click="store.openDocumentInPipeline(refPath)">{{ refPath }}</button>
+          </template>
         </div>
       </div>
-      <div v-if="filteredSignals.length === 0" class="empty-hint" style="grid-column: 1 / -1;">
+      <div v-if="filteredSignals.length === 0" class="empty-hint" data-memory="empty-signals" style="grid-column: 1 / -1;">
         {{ t('memory.emptySignals') }}
       </div>
     </section>
@@ -214,7 +307,7 @@ function pct(n?: number): string {
       <article v-for="me in filteredEntries" :key="me.id" class="mem-card">
         <div class="mem-card-top">
           <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-            <span class="pill pill-info">{{ me.kind }}</span>
+            <span class="pill pill-info">{{ kindLabel(me.kind) }}</span>
             <span :class="['pill', validityClass(me.validity)]">{{ me.validity }}</span>
             <span v-if="me.evidenceKind" class="pill pill-muted">{{ t('memory.evidence') }}: {{ me.evidenceKind }}</span>
           </div>
@@ -223,6 +316,16 @@ function pct(n?: number): string {
           </span>
         </div>
         <div class="mem-content">{{ me.content }}</div>
+        <div v-if="activeTab === 'norms-prefs' && me.retentionClass === 'user-guidance' && (me.kind === 'norm' || me.kind === 'preference')"
+          class="memory-actions">
+          <template v-if="pendingRemoval === me.id">
+            <strong>{{ t('memory.removePrompt') }}</strong>
+            <button type="button" class="btn-secondary" data-memory="confirm" :disabled="pending" @click="save(me.id)">{{ t('memory.remove') }}</button>
+            <button type="button" class="btn-xs" data-memory="cancel" @click="pendingRemoval = ''">{{ t('memory.cancel') }}</button>
+          </template>
+          <button v-else type="button" class="btn-xs" data-memory="remove" :disabled="pending"
+            @click="pendingRemoval = me.id">{{ t('memory.remove') }}</button>
+        </div>
         <div class="mem-meta">
           <span v-if="me.agentId">role: <code>{{ me.agentId.split('-')[0] }}</code></span>
           <span v-if="typeof me.confidence === 'number'">{{ t('memory.confidence') }}: <strong>{{ pct(me.confidence) }}</strong></span>
@@ -233,18 +336,14 @@ function pct(n?: number): string {
           <span v-for="tag in me.applicableWhen" :key="tag" class="tag-chip">#{{ tag }}</span>
         </div>
         <div v-if="me.sourceRefs.length > 0" class="mem-refs">
-          <button
-            v-for="refPath in me.sourceRefs"
-            :key="refPath"
-            class="btn-link"
-            @click="store.openDocumentInPipeline(refPath)"
-          >
-            📄 {{ refPath }}
-          </button>
+          <template v-for="refPath in me.sourceRefs" :key="refPath">
+            <span v-if="refPath.startsWith('user-guidance:')">{{ t('memory.fromUser') }}</span>
+            <button v-else class="btn-link" @click="store.openDocumentInPipeline(refPath)">📄 {{ refPath }}</button>
+          </template>
         </div>
       </article>
-      <div v-if="filteredEntries.length === 0" class="empty-hint" style="grid-column: 1 / -1;">
-        {{ t('memory.emptyEntries') }}
+      <div v-if="filteredEntries.length === 0" class="empty-hint" data-memory="empty" style="grid-column: 1 / -1;">
+        {{ t(activeTab === 'norms-prefs' ? 'memory.emptyGuidance' : 'memory.emptyEntries') }}
       </div>
     </section>
   </div>
@@ -259,7 +358,27 @@ function pct(n?: number): string {
   gap: 12px;
   height: 100%;
   width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow-wrap: anywhere;
 }
+.memory-pane > * { flex: none; min-width: 0; }
+.memory-pane button, .memory-pane select { max-width: 100%; white-space: normal; }
+.memory-pane button:disabled { opacity: .6; cursor: default; }
+.memory-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 13px; }
+.guidance-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.guidance-form .memory-actions { justify-content: space-between; }
+.guidance-form p, .guidance-form small, .memory-note { color: var(--ink-muted); font-size: 13px; line-height: 1.5; margin: 0; }
+.guidance-form [role=alert] { color: var(--danger); }
+.guidance-form textarea { width: 100%; min-width: 0; resize: vertical; line-height: 1.5; }
 .memory-header {
   display: flex;
   justify-content: space-between;
@@ -325,7 +444,7 @@ function pct(n?: number): string {
 }
 .mem-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
   gap: 10px;
 }
 .mem-card {
@@ -343,6 +462,7 @@ function pct(n?: number): string {
 }
 .mem-card-top {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 6px;

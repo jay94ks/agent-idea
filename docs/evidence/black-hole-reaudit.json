@@ -1,0 +1,168 @@
+{
+  "build": "12350c2",
+  "date": "2027-01-02",
+  "scope": "One additional restricted investigation via supervised chat IPC in the existing project. Snapshot counts exclude older requests. No new native launch.",
+  "requestSha256": "e3990984d7aa2f6b456559e950c732babcd5c2e984197debb832b94c17c3790f",
+  "observedSeconds": 1818,
+  "preserved": {
+    "earlierChecklists": 5,
+    "earlierMilestones": 25,
+    "files": 36,
+    "originalFileSha256": {
+      "black-hole.html": "25e42eaa3342da98f0029f05f891aef30a1aca420c8d88b452555434421bdc93",
+      "godot/assets/luna.glb": "80231717c500635cf87d9c647698223cb44a836422eae39a705ab5194bd8517e",
+      "godot/capture.gd": "1f1051ad2c143abd755ec4915505682676aad5df1dcb4ef4967533f1833f71b0",
+      "godot/descent.gd": "14de488ea10d8b5a12d7b1e8d1ce68162a923155f9f9cf70e97c17379c951c2c",
+      "godot/detail.gd": "401898c55f4493c2ea879b5e1eb34b2517b49aa0b39989ae23423248057e9a87",
+      "godot/dimensions-ko.md": "fa090675e28f0b445d82600c2284c04b6f874ad6835bd6d310eadfafcf38ab83",
+      "godot/internal-ko.md": "b5de47be25d8fe7959324a6821d90a0a85efc86d07ea2d599a14101cc76fadb7",
+      "godot/internal.gd": "f35e666caf8e465fad59adbe0eb69f41763dd35fe24edc76febe441f10bd64a5",
+      "godot/lens.gdshader": "43ec5554da2971935f80ca037c5708661ffbeb7eebd0733d074aaa1974316cca",
+      "godot/luna.gd": "ec66e18630eec41ddccf9958624b655871fb801ec9ead5467ed333872ac9dabd",
+      "godot/main.tscn": "bb333c5c6b05b2c43687f71501b52259a3890d9469748ab8e6e38a68ca067668",
+      "godot/material_transport.gd": "95b6aa7d81b4dd2f04449d590248f077d3e4f3bca047a76819f81afb38c8884f",
+      "godot/model.gd": "6941ebbec1beafc01832bd8b5b60373950d5dfe85bd8a3baeb3d1d21aa3747b5",
+      "godot/null_sky.gd": "65f7198e1e80a424384d59ffb1e97e31aafdeef58424c203eb7d094acddf8fd2",
+      "godot/project.godot": "5080ba346f1d7bcf6935e41d36d5b5b101832d133bc09179371b27753dda7f67",
+      "godot/README.md": "a5b2cef3f6473a750c9db55bff49f7be1650904cc47bed14d5a4f95fbc7e42b5",
+      "godot/research_physics.gd": "f491a77ccc22a476132a02d8c2de5d2fd95a547719362aea33d2637b0aa41b97",
+      "godot/research_view.gd": "24543de90f84ac3b6180a89a53ab73732f051831be5de659e948f48e6b6de068",
+      "godot/research-ko.md": "439dd072f05782df391ed3ea0b7c04bad14cc8e383c994a1d296508f39b5492a",
+      "godot/review-ko.md": "abd1ed1dc823891fd5b2ccc4b58cc8bf20cfe2927a0f9f25e8a66e9a9c8b2141",
+      "godot/spin_descent.gd": "2d9132b46c88d0b8f63844b3b0d881573e53522fc81a5593801bbb050b942610",
+      "godot/tidal.gd": "f540fc0d01851ca8020b0c563c43ed0cbff0dd6ef054ac8b00aaeb77fa876d83",
+      "godot/tracking_surface.gdshader": "f0fa2eb8a95e99a6cc995a40727a124ceab1c0d77747a813801f99885b507da9",
+      "godot/tracking.gd": "86aef03d387c0a0c88b5a55c0e95d7785fd9733e919f1d966ac2c2587c7b10ea",
+      "godot/TRACKING.md": "8eb2c8d8c5976b354920beb51e2f21874843af85a95175884a738b8e5d30801e",
+      "godot/verify_detail.gd": "6dc15ad045ed5dc2d39ebb64756d048af16f815bfc963371a6bb73ff57577fe7",
+      "godot/verify_model.gd": "f8b904052a8c6b954c6b241c5b0a8844f03528734d04e01540b0e9acbd06478c",
+      "godot/verify_research.gd": "ea5e8433d3ddfc0399a6977dfc942c7670f125bdfe55fa2b7190c54845798647",
+      "notes/exposure-evidence-corrections-ko.md": "e4a9fb87d8fb580109f69269b8d3817e422fdcd77faa1ab719f641aafdf38057",
+      "notes/exposure-evidence-ko.md": "8b597f07c493549edb73950e13068ac9eecc079ea40763965a666535a9e6c431",
+      "notes/exposure-ko.md": "d9fc472a54ca28438cfdf6ecd8a03ef2e1265117979d2bf5de262bc4726456d3",
+      "notes/exposure.md": "9854dc47061e7ed1cdea456fb9d9187a4b2b5ee907ac9fe2f92a15ca8605d945",
+      "notes/physics-ko.md": "5336ffb865878ac30848c3528fcd72889f55cf20b02ee7f4fb3a0c16387a3191",
+      "notes/physics.md": "3446a04430d022d3b17ad9fe7c3f0e82ed07c01a6c69e079b0c07ee3e936fab5",
+      "observational-relativistic-corrections-ko.md": "b9cc12e5ac835e5a9c1abed6a8407c330800cc42498737d24cd9c36d977f128f",
+      "observational-relativistic-evidence-ko.md": "9061e15e09899bf0344eaa77c12ac15228f365133823a8c1859cbab703ad7b72"
+    }
+  },
+  "archive": "docs/black-hole-reaudit.ko.md",
+  "additionalWorkspaceFiles": [
+    "godot/reaudit-ko.md"
+  ],
+  "assignment": {
+    "activity": "INVESTIGATE",
+    "generation": 1,
+    "checklist": "VERIFY",
+    "specificationSha256": "0bffa2c63c24bd172264990233569752e8aa0bd3ac18deac1323d9e3611282e1",
+    "observedSha256": "0bffa2c63c24bd172264990233569752e8aa0bd3ac18deac1323d9e3611282e1",
+    "state": "BLOCKED",
+    "criteria": 10,
+    "attempts": 2,
+    "pin": "MATCH",
+    "consistent": true,
+    "verdict": "PARTIAL"
+  },
+  "author": {
+    "attempts": [
+      {
+        "attempt": 1,
+        "compactions": 4,
+        "retrieved": 5,
+        "calculated": 4,
+        "saved": 1,
+        "checkpointed": 1,
+        "successfulReadsOfBaselineFiles": 53,
+        "distinctBaselineFiles": 16
+      },
+      {
+        "attempt": 2,
+        "compactions": 6,
+        "retrieved": 6,
+        "calculated": 4,
+        "saved": 1,
+        "checkpointed": 1,
+        "successfulReadsOfBaselineFiles": 71,
+        "distinctBaselineFiles": 15
+      }
+    ],
+    "failedHostedCalculations": 1,
+    "distinctOriginalFiles": 17
+  },
+  "review": [
+    {
+      "verdict": "PARTIAL",
+      "secondsFromAcceptedVerdictToReviewEvent": 587.207,
+      "specificationBound": true,
+      "writtenSha256": "23adc1287cfd0c67dc87e48fb583c2f7c1f4832d14e00d4c689e5338a7a629f1",
+      "recheckedSha256": "23adc1287cfd0c67dc87e48fb583c2f7c1f4832d14e00d4c689e5338a7a629f1"
+    },
+    {
+      "verdict": "PARTIAL",
+      "secondsFromAcceptedVerdictToReviewEvent": 4.238,
+      "specificationBound": true,
+      "writtenSha256": "9da4b75060d6bdf765cd113a43ac039688c7f5eb7fedeeb94703f6b04dff2f34",
+      "recheckedSha256": "9da4b75060d6bdf765cd113a43ac039688c7f5eb7fedeeb94703f6b04dff2f34"
+    }
+  ],
+  "native": {
+    "profile": "desktop-gui",
+    "entry": "godot/project.godot",
+    "status": "WARN",
+    "scene": "godot/main.tscn",
+    "runtime": "NOT_RUN",
+    "manifestHashMatches": true,
+    "sceneHashMatches": true
+  },
+  "sourceChecks": {
+    "receiptPositionComparison": [
+      {
+        "providerPosition": 1,
+        "claimedPosition": 1,
+        "exactInStudy": true,
+        "urlSha256": "a6edb99710ab6f751a86677251f87649e707eb16b7e6ac4d1e40c644338785d6"
+      },
+      {
+        "providerPosition": 4,
+        "claimedPosition": 4,
+        "exactInStudy": true,
+        "urlSha256": "9222b6d8023142371dcab077fbdab510e586c114c5a0638f0591dcd2f49fad5f"
+      }
+    ],
+    "automaticPositions": {
+      "report": [],
+      "handoff": [],
+      "joined": [],
+      "joinedSpacingControl": [
+        1,
+        4
+      ]
+    }
+  },
+  "reporting": {
+    "accepted": [
+      {
+        "kind": "INTERMEDIATE",
+        "verdict": "PARTIAL"
+      }
+    ],
+    "publishedKind": "BLOCKED",
+    "successfulReadsOfAudit": 2,
+    "successfulReadsOfSecondReview": 2,
+    "storedStatusNoteBytes": 2920,
+    "compactionsBetweenSavingAndSubmitting": 1,
+    "secondsFromSaveToSubmit": 23.342,
+    "replyDeniedSeparateReport": true
+  },
+  "offlineRecoveryCopy": {
+    "earlierGeneration": 14,
+    "earlierAddendumRead": true,
+    "currentSpecRead": true,
+    "registered": true,
+    "overwriteDenied": true,
+    "deletePatchDenied": true,
+    "unchanged": true,
+    "unrelatedGuideCreated": true
+  }
+}

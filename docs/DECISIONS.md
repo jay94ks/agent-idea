@@ -302,6 +302,40 @@ After the fighter trial and an offline pilot check, create a separate example fo
 
 The first research plan specified offline work despite project-level search and calculation grants. This may be a legitimate plan choice. Disambiguate sandbox networking from per-session hosted tools, retain user exclusions and gate calls on the current grant. Keep optional tools optional. Test both enabled and withheld tools without provider calls and leave the first trial unchanged.
 
+### D-4.68 — Preserve useful evidence through review and delivery
+
+Keep D-4.67 limits and access checks. A mixed search response can supply a short, safe, standalone prose excerpt even when a different passage is unsuitable. Discard unsafe material, uncertain boundaries and echoed queries. Keep links tied to receipts. Where an authorized handoff explicitly selects a reader URL and position in prose, scope that link to the stated search. Do not guess between conflicting claims.
+
+For a single review, preserve a bounded account of already returned material and give targeted reread guidance after compaction. Avoid replaying identical large results. A deliberate refresh must still be possible through the gateway. Changed results, failed grants and new waves must never reuse stale contents. Keep the Reviewer's evidence separate from the author's.
+
+Track the Reporter's successful reads in the current turn across compaction. Distinguish retrieval from verification. Reconcile the accepted text, actual document write and linked fallback at delivery. A controller-created copy must be identifiable and must not claim that it was saved by the model. Preserve the verdict, target generations, cancellation and existing tool budgets. Test with bounded fixtures and offline replays. Keep prior trial records unchanged.
+
+Only the Reviewer may request a one-based start line (up to 40 lines and 4,096 UTF-16 units) or refresh the full text. Keep fingerprints of 24 recent reads per invocation. For an unchanged full read of at least 4 KiB a digest and line count may replace the duplicate model payload. Evaluate citations against authorized results before reducing the payload. Count successful Reporter reads by type and track repeat reads with up to 24 recent fingerprints, without storing their paths or bodies.
+
+### D-4.69 — Coordinator consultation with Quick Explorer
+
+Let the user opt into Coordinator consultation for an open project with an explicit Explorer model. Keep the permission off by default, in memory only, and revocable. Offer a planning Coordinator one optional Quick consultation per pipeline. Let it choose among all five triggers, state the question, focus and supporting evidence, and decide how to use the result. The user need not draft a separate prompt. Validate project, model, role, active work, stop state and budget through the existing advisory route. No automatic retries or changes to plans, grants or verdicts by Explorer. Keep suggestions untrusted, record the outcome without logging the brief, and continue ordinary planning on unavailability. Test with scripted providers only.
+
+### D-4.70 — Explicit project preferences and observable recall
+
+Give the user a direct project-scoped way to record and remove a norm or preference from the Memory pane. Limit each entry to 280 characters and require real user input. Keep these entries advisory and separate from binding requirements. Never infer preferences from praise or backfill categories with examples. Preserve the existing role filters and provenance. Show a bounded recent slice for norms even when 200 newer entries exist.
+
+Keep up to twelve real recent recall signals across restart by referring to source IDs and revisions. Reconstruct only valid unexpired signals and never replay an entry solely to populate the UI. Preserve the existing rubric. Expire the display at the earlier of the source expiry and 60 seconds. Keep up to 64 hashed cooldown families per role for six completed turns. Show up to 50 norms and preferences with active entries first. Explain empty and partial views, and keep the records isolated by project.
+
+### D-4.67 — Keep the observations behind an audit
+
+Restore bounded, redacted observations from successful authorized calls across automatic compaction. Keep short excerpts as untrusted data for the caller only and keep counts distinct from evidence of use. Scope records to the active work and discard them on exit. Do not persist raw results, private paths or credentials in memory, logs or snapshots. Repeated file reads may refresh an observation. Never bypass a fresh gateway check or assert that retrieved material was understood.
+
+Anchor reporting to observed saves, the current task and its latest independent review. Rebuild this context after compaction and keep the accepted submission authoritative through delivery. Surface conflicts and missing observations without inventing successful work. A valid verdict closes the review tool phase. Preserve cancellation, review downgrades and existing budgets. Match exact search URL hashes across authorized reads within one review, including Korean Markdown boundaries. Keep URL matches separate from claim verification. Use deterministic regressions and leave the recorded live audit untouched.
+
+Keep up to eight search and eight calculation observations with excerpts of 320 characters each, four eligible URLs per search and 24 recent project reads. Limit each URL or relative read path to 192 characters and the observation JSON to 16 KiB. A change of Executor session or model discards the excerpts. Keep a reporting turn's latest save with a 1,200-character excerpt, the last two current review reads and the verdict summary with 800 characters each, and runtime references up to 240 characters. Reject explicit English or Korean denials of an observed report save and a submitted PASS contrary to the current review. Arbitrary factual claims still require review.
+
+For citation checks inspect up to 256 Ki UTF-16 units and 24 IDs per read. Keep up to 24 recent report reads, 256 candidate links and 24 matches in one review. Only the current wave's authored handoffs can supply identifiers across documents.
+
+Keep the Reviewer's own retrieval observations within that turn, separate from the author's counts. During active work use up to twelve recent tool names and outcomes from the controller to summarize progress. Never infer a successful operation from generated prose. Preserve the reason for rejecting a report until the next submission. Skip a redundant final rewrite when an accepted report would require immediate compaction. Recheck current target generations before accepting an overall PASS.
+
+When a handoff lists a search ID and numbered URLs under a search heading, match the declared address and one-based position against that receipt only. A receipt listed in unrelated activity cannot override that declaration. Keep at most twelve positions for each of 24 IDs. For hosted tool errors keep the HTTP status and a recognized error category only. Never repeat a provider's free-form diagnostic or automatically retry uncertain calls.
+
 ### D-4.66 — Apply the audit findings in Agent Idea
 
 Protect authored research when a later implementation creates guides. Existing study documents must survive both whole-file writes and structured edits outside their authorized scope. Keep revisions of a current research assignment subject to ownership and content checks. Do not infer permission from a filename or from model text. Keep ordinary source maintenance usable.

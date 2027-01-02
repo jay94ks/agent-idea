@@ -33,6 +33,10 @@ export class MemoryStore {
     return this.memoryValidityEpoch;
   }
 
+  roleFor(agentId: string): Role | undefined {
+    return this.agentRoles.get(agentId);
+  }
+
   isTombstoned(id: string): boolean {
     return this.tombstones.has(id);
   }

@@ -1,0 +1,587 @@
+{
+  "date": "2027-01-02",
+  "scope": "One additional supervised CHAT_SEND, restricted. No prior article or review edited. Elapsed seconds include polling and startup. Counts are local observations, not an invoice.",
+  "archive": "docs/black-hole-reaudit-2.ko.md",
+  "requestSha256": "7fb38e50996a42574b96fa006b51a14d9abcf5dace25a73c510a7d8386fa201e",
+  "updatedBackendHashes": {
+    "apps/backend/dist/cli.js": "656320e059681ed5dd88340e5b503428414d09c1a9d59e60b94b9e6b3143336e",
+    "apps/backend/dist/ipc-server.js": "1c441bc0ec6423625936e5613391b22711a90a27c5fb019919f4d5f40f90a88c",
+    "apps/backend/dist/live-tool-runner.js": "8b64032f888cdce052039518d6484c21850e53411d377fd19ac1f6d1491850f6",
+    "apps/backend/dist/session-compactor.js": "2bacb6601ce0d732022a473e0975548f26804690bd34c879965a2dc27b9ed166",
+    "apps/backend/dist/report-evidence.js": "698489a28f2d340ca3065af7be803a665109d7c74462b15b9d3628fa17ada512",
+    "apps/backend/dist/research-tool-evidence.js": "7a47d660267dcfb3609e5b08232fc9388338cc679fbe4a324c0e5fe95afde902",
+    "apps/backend/dist/research-observations.js": "0d3191e3f71df334f8d43b6f9124d119152dc2b24f2d253d78fc53078ac9639e",
+    "apps/backend/dist/search-references.js": "b1c62aa48198d3b38524bcfd3801ed8f6194515e2f0b280fe36a5fc5bd3b2f7b"
+  },
+  "previousBuild": "12350c2",
+  "unchanged": {
+    "checks": 6,
+    "milestones": 26,
+    "files": 37
+  },
+  "added": [
+    "godot/reaudit-2-ko.md"
+  ],
+  "models": {
+    "conversation": "claude-sonnet-5-6",
+    "coordinator": "claude-opus-5-6",
+    "executor": "gpt-6.2-sol",
+    "reviewer": "gpt-6.2-sol",
+    "reporter": "claude-sonnet-5-6"
+  },
+  "assignment": {
+    "generation": 1,
+    "activeSha256": "420475b77fee8f8a2a5b36e6f224c0092f159a710649cf905031dcb41171e9e6",
+    "authoredSha256": "420475b77fee8f8a2a5b36e6f224c0092f159a710649cf905031dcb41171e9e6",
+    "criteria": 10,
+    "attempts": 2,
+    "pin": "MATCH",
+    "consistent": true,
+    "verdict": "PARTIAL",
+    "checklistState": "VERIFY",
+    "milestoneState": "BLOCKED"
+  },
+  "reviewHashes": [
+    {
+      "binding": true,
+      "status": "MATCH",
+      "written": "9aeb5d6e5f3535d9fa575b1435f952af4ffa27d935d93b34d9ccbca2e3f8bc1a",
+      "rechecked": "9aeb5d6e5f3535d9fa575b1435f952af4ffa27d935d93b34d9ccbca2e3f8bc1a",
+      "omitted": 0
+    },
+    {
+      "binding": true,
+      "status": "MATCH",
+      "written": "4f6cfa27385077d2d1f35c623ccb5165a6a32bd478a029ddec1dca54911e87ad",
+      "rechecked": "4f6cfa27385077d2d1f35c623ccb5165a6a32bd478a029ddec1dca54911e87ad",
+      "omitted": 0
+    }
+  ],
+  "prior": {
+    "elapsed": 1818,
+    "checklists": 1,
+    "milestones": [
+      {
+        "criteria": 10,
+        "state": "BLOCKED",
+        "verdict": "PARTIAL",
+        "attempts": 2
+      }
+    ],
+    "usage": {
+      "input": 2361319,
+      "output": 86974,
+      "cached": 446705,
+      "compactions": 14
+    },
+    "authorUsage": {
+      "input": 1150648,
+      "output": 64718,
+      "cached": 112999,
+      "compactions": 10
+    },
+    "author": {
+      "searches": 11,
+      "calculations": 8,
+      "failedCalculations": 1,
+      "compactions": 10,
+      "reads": 124,
+      "files": 17,
+      "repeat": 107,
+      "writes": 2
+    },
+    "attempts": [
+      {
+        "searches": 5,
+        "calculations": 4,
+        "failedCalculations": 0,
+        "compactions": 4,
+        "reads": 53,
+        "files": 16,
+        "repeat": 37,
+        "writes": 1
+      },
+      {
+        "searches": 6,
+        "calculations": 4,
+        "failedCalculations": 1,
+        "compactions": 6,
+        "reads": 71,
+        "files": 15,
+        "repeat": 56,
+        "writes": 1
+      }
+    ],
+    "reviewer": {
+      "searches": 2,
+      "calculations": 1,
+      "failedCalculations": 0,
+      "compactions": 1,
+      "reads": 18,
+      "files": 9,
+      "repeat": 9,
+      "writes": 0
+    },
+    "reviews": [
+      {
+        "verdict": "PARTIAL",
+        "ms": 587207
+      },
+      {
+        "verdict": "PARTIAL",
+        "ms": 4238
+      }
+    ],
+    "report": {
+      "compactions": 2,
+      "saved": 1,
+      "submitted": 1,
+      "verdict": "PARTIAL",
+      "compactionsAfterSave": 1,
+      "readsOfStudy": 2
+    },
+    "priorAuditReadBy": [],
+    "timing": [
+      [
+        "coordinator",
+        79
+      ],
+      [
+        "executor",
+        184
+      ],
+      [
+        "executor",
+        276
+      ],
+      [
+        "executor",
+        397
+      ],
+      [
+        "executor",
+        467
+      ],
+      [
+        "executor",
+        1260
+      ],
+      [
+        "executor",
+        1282
+      ],
+      [
+        "executor",
+        1307
+      ],
+      [
+        "executor",
+        1437
+      ],
+      [
+        "executor",
+        1477
+      ],
+      [
+        "executor",
+        1594
+      ],
+      [
+        "reviewer",
+        1623
+      ],
+      [
+        "reporter",
+        1753
+      ],
+      [
+        "reporter",
+        1797
+      ]
+    ]
+  },
+  "current": {
+    "elapsed": 911,
+    "checklists": 1,
+    "milestones": [
+      {
+        "criteria": 10,
+        "state": "BLOCKED",
+        "verdict": "PARTIAL",
+        "attempts": 2
+      }
+    ],
+    "usage": {
+      "input": 1883069,
+      "output": 31310,
+      "cached": 683842,
+      "compactions": 10
+    },
+    "authorUsage": {
+      "input": 652961,
+      "output": 11676,
+      "cached": 414443,
+      "compactions": 3
+    },
+    "author": {
+      "searches": 3,
+      "calculations": 2,
+      "failedCalculations": 0,
+      "compactions": 3,
+      "reads": 42,
+      "files": 15,
+      "repeat": 27,
+      "writes": 2
+    },
+    "attempts": [
+      {
+        "searches": 1,
+        "calculations": 1,
+        "failedCalculations": 0,
+        "compactions": 3,
+        "reads": 36,
+        "files": 13,
+        "repeat": 23,
+        "writes": 1
+      },
+      {
+        "searches": 2,
+        "calculations": 1,
+        "failedCalculations": 0,
+        "compactions": 0,
+        "reads": 6,
+        "files": 6,
+        "repeat": 0,
+        "writes": 1
+      }
+    ],
+    "reviewer": {
+      "searches": 0,
+      "calculations": 0,
+      "failedCalculations": 0,
+      "compactions": 3,
+      "reads": 36,
+      "files": 12,
+      "repeat": 24,
+      "writes": 0
+    },
+    "reviews": [
+      {
+        "verdict": "PARTIAL",
+        "ms": 334
+      },
+      {
+        "verdict": "PARTIAL",
+        "ms": 151
+      }
+    ],
+    "report": {
+      "compactions": 2,
+      "saved": 0,
+      "submitted": 1,
+      "verdict": "PARTIAL",
+      "readsOfStudy": 2
+    },
+    "priorAuditReadBy": [
+      "coordinator"
+    ],
+    "timing": [
+      [
+        "coordinator",
+        65
+      ],
+      [
+        "coordinator",
+        96
+      ],
+      [
+        "executor",
+        230
+      ],
+      [
+        "executor",
+        251
+      ],
+      [
+        "executor",
+        298
+      ],
+      [
+        "reviewer",
+        321
+      ],
+      [
+        "reviewer",
+        826
+      ],
+      [
+        "reviewer",
+        848
+      ],
+      [
+        "reporter",
+        873
+      ],
+      [
+        "reporter",
+        893
+      ]
+    ]
+  },
+  "measurement": "Role input telemetry measures selected observations passed to provider adapters on the second follow-up only. File comparisons count successful workspace.read calls for the 36 original paths. Review ms run from accepted submission to recorded verdict. Model inputs include cached tokens.",
+  "executorAfterCompaction": [
+    {
+      "urls": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "summary": false,
+      "codeHashMatchesHandoff": true,
+      "calculationChars": 211,
+      "priorFileHashes": 13
+    },
+    {
+      "urls": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "summary": false,
+      "codeHashMatchesHandoff": true,
+      "calculationChars": 211,
+      "priorFileHashes": 13
+    },
+    {
+      "urls": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "summary": false,
+      "codeHashMatchesHandoff": true,
+      "calculationChars": 211,
+      "priorFileHashes": 13
+    }
+  ],
+  "executorAtRetry": {
+    "urls": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "summary": false,
+    "codeHashMatchesHandoff": true,
+    "calculationChars": 211,
+    "priorFileHashes": 13
+  },
+  "receiptPositions": [
+    {
+      "search": 2,
+      "declared": 3,
+      "position": 3,
+      "readerLink": false
+    },
+    {
+      "search": 2,
+      "declared": 1,
+      "position": 1,
+      "readerLink": false
+    },
+    {
+      "search": 2,
+      "declared": 9,
+      "position": 9,
+      "readerLink": true
+    },
+    {
+      "search": 3,
+      "declared": 3,
+      "position": 3,
+      "readerLink": true
+    },
+    {
+      "search": 3,
+      "declared": 8,
+      "position": 8,
+      "readerLink": true
+    },
+    {
+      "search": 3,
+      "declared": 4,
+      "position": 4,
+      "readerLink": false
+    },
+    {
+      "search": 3,
+      "declared": 2,
+      "position": 2,
+      "readerLink": false
+    },
+    {
+      "search": 1,
+      "declared": 1,
+      "position": 1,
+      "readerLink": false
+    },
+    {
+      "search": 1,
+      "declared": 2,
+      "position": 2,
+      "readerLink": false
+    },
+    {
+      "search": 1,
+      "declared": 3,
+      "position": 3,
+      "readerLink": false
+    },
+    {
+      "search": 1,
+      "declared": 4,
+      "position": 4,
+      "readerLink": false
+    }
+  ],
+  "readerLinks": 2,
+  "reviewerMatchedSearchPositions": [
+    "3/3",
+    "2/9",
+    "3/8"
+  ],
+  "report": {
+    "accepted": [
+      {
+        "kind": "INTERMEDIATE",
+        "verdict": "PARTIAL"
+      }
+    ],
+    "state": "BLOCKED",
+    "matchingSaveInputs": 0,
+    "latestReviewInInputs": 6,
+    "afterCompaction": [
+      {
+        "hasSave": false,
+        "digestMatches": false,
+        "review": "PARTIAL",
+        "latestReview": true
+      },
+      {
+        "hasSave": false,
+        "digestMatches": false,
+        "review": "PARTIAL",
+        "latestReview": true
+      }
+    ],
+    "conflicts": 0,
+    "observedSavesBeforeSubmit": 0,
+    "latestHandoffReads": 2,
+    "workingPaperReads": 2,
+    "deniedReread": true,
+    "controllerFallback": {
+      "bytes": 2300,
+      "linked": true,
+      "bodyEqualsReply": true,
+      "replySaysRequestedFileNotWritten": true,
+      "sha256": "ccd6762ac3d1d0041f4d2aa54749784e5f0ed0f30094a23ad7c7b837a7e2598b"
+    },
+    "scope": "The Reporter did not call documents.write. After submission the controller materialized the summary at the named path. Post-save compaction was not exercised."
+  },
+  "verification": {
+    "profile": "desktop-gui",
+    "entry": "godot/project.godot",
+    "status": "WARN",
+    "scene": "godot/main.tscn",
+    "runtime": "NOT_RUN",
+    "manifestHashMatches": true,
+    "sceneHashMatches": true
+  },
+  "observationErrors": 0,
+  "authorReadsIncludingDraft": 45,
+  "firstSearch": {
+    "positions": 12,
+    "hasSummary": true,
+    "referenceLimit": 4
+  },
+  "readerPositionsInHandoff": [
+    "3/3",
+    "3/8"
+  ],
+  "executorReadObservations": [
+    {
+      "callsSinceAssignmentOrWave": 13,
+      "distinctReadDigests": 13,
+      "restoredReadCount": 13,
+      "timeFromCompactorRequestToEventMs": 70057
+    },
+    {
+      "callsSinceAssignmentOrWave": 26,
+      "distinctReadDigests": 13,
+      "restoredReadCount": 26,
+      "timeFromCompactorRequestToEventMs": 9249
+    },
+    {
+      "callsSinceAssignmentOrWave": 36,
+      "distinctReadDigests": 13,
+      "restoredReadCount": 36,
+      "timeFromCompactorRequestToEventMs": 6976
+    }
+  ],
+  "reviewerReadObservations": [
+    {
+      "callsSinceAssignmentOrWave": 13,
+      "distinctReadDigests": 13,
+      "restoredReadCount": 13,
+      "timeFromCompactorRequestToEventMs": 4588
+    },
+    {
+      "callsSinceAssignmentOrWave": 10,
+      "distinctReadDigests": 10,
+      "restoredReadCount": 10,
+      "timeFromCompactorRequestToEventMs": 366777
+    },
+    {
+      "callsSinceAssignmentOrWave": 21,
+      "distinctReadDigests": 13,
+      "restoredReadCount": 21,
+      "timeFromCompactorRequestToEventMs": 5176
+    }
+  ],
+  "independentCheck": {
+    "method": "RK4, x from 1.25 to 0.8, zero initial relative velocity, duration and radial and transverse length ratios, rounded to six decimal places",
+    "steps": [
+      500,
+      1000
+    ],
+    "samples": [
+      {
+        "D": 4,
+        "values": [
+          "0.454667",
+          "1.081920",
+          "0.960000"
+        ]
+      },
+      {
+        "D": 5,
+        "values": [
+          "0.461250",
+          "1.237411",
+          "0.925624"
+        ]
+      },
+      {
+        "D": 11,
+        "values": [
+          "0.544816",
+          "4.132018",
+          "0.797409"
+        ]
+      }
+    ]
+  }
+}

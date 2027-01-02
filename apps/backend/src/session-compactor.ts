@@ -36,6 +36,14 @@ export interface CompactSessionParams {
   inputHistory: ModelTurnRequest['input'];
   /** Current brief, delivered user references and bounded write receipts, independent of the summarizer. */
   executorContext?: ModelTurnRequest['input'];
+  /** Opt-in planning context. Never persist the Explorer brief or its raw reply. */
+  planningContext?: ModelTurnRequest['input'];
+  /** Current review/report brief and controller observations. Never summarize them into long-term memory. */
+  reconciliationContext?: ModelTurnRequest['input'];
+  /** Recent controller-observed tool names and outcomes only, with no arguments or outputs. */
+  observedActions?: readonly string[];
+  /** Reject advice contradicting a controller-observed event for the current turn. */
+  conflictsWithEvidence?: (text: string) => boolean;
   /** Current wave's controller-observed Executor calls, independent of Reviewer prose. */
   reviewToolEvidence?: string;
   projectConventions?: string;
@@ -104,16 +112,20 @@ function serializeInputItem(item: ModelTurnRequest['input'][number]): string {
 
 // Keep workspace bodies, patch text, research queries, code and raw outputs out of both the
 // summarizer and its deterministic fallback. Actual receipts are restored directly
-// from executorContext and must not become reusable lessons for a different assignment.
-function executorSummaryHistory(input: ModelTurnRequest['input']) {
+// from the active context and must not become reusable lessons for a different assignment.
+function scopedSummaryHistory(input: ModelTurnRequest['input'], reconciliation: boolean) {
   const privateCalls = new Set<string>();
   for (const item of input) {
     if ('type' in item && item.type === 'function_call' &&
-        ['workspace.read', 'workspace.write', 'builtin.apply_patch', 'builtin.web_search', 'builtin.code_interpreter'].includes(item.name)) privateCalls.add(item.call_id);
+        ['workspace.read', 'workspace.write', 'documents.read', 'documents.write', 'report.submit',
+          'builtin.apply_patch', 'builtin.web_search', 'builtin.code_interpreter', 'explorer.consult'].includes(item.name)) privateCalls.add(item.call_id);
   }
   return input.filter(item => 'type' in item ? !privateCalls.has(item.call_id)
-    : !(item.role === 'user' && typeof item.content === 'string' &&
-      (item.content.startsWith('WORKSPACE_CHANGE_RECEIPT:\n') || item.content.startsWith('RESEARCH_TOOL_EVIDENCE\n'))));
+    : !(typeof item.content === 'string' && (
+      item.content.startsWith('WORKSPACE_CHANGE_RECEIPT:\n') || item.content.startsWith('RESEARCH_TOOL_EVIDENCE\n') ||
+      item.content.startsWith('RESEARCH_OBSERVATIONS\n') || item.content.startsWith('REPORT_EVIDENCE\n') ||
+      item.content.startsWith('SEARCH_REFERENCE_MATCHES\n') || item.content.startsWith('EXPLORER_ADVICE\n') ||
+      (reconciliation && item.content.startsWith('WORKING_CONTEXT:\n')))));
 }
 
 export function estimateInputTokens(
@@ -325,12 +337,17 @@ export async function compactSessionContext(
     estimateInputTokens(params.instructions, params.tools, params.inputHistory),
   );
 
-  const summaryHistory = params.role === 'executor' && params.executorContext
-    ? executorSummaryHistory(params.inputHistory) : params.inputHistory;
+  const activeContext = params.role === 'executor' ? params.executorContext
+    : params.role === 'coordinator' ? params.planningContext
+    : params.role === 'reviewer' || params.role === 'reporter' ? params.reconciliationContext : undefined;
+  const summaryHistory = activeContext
+    ? scopedSummaryHistory(params.inputHistory, params.role !== 'executor') : params.inputHistory;
+  const actions = activeContext ? params.observedActions?.slice(-12) ?? [] : [];
   const recentSerialized = summaryHistory.map(serializeInputItem).filter(Boolean);
   const tailHighlight = recentSerialized.slice(-6).join('\n');
   const fullDigest = redactSensitiveText(
     [
+      ...(actions.length ? ['### Controller tool outcomes, oldest first', ...actions] : []),
       '### Working Digest',
       ...params.workingDigest.slice(-10),
       '### Recent Session Turns & Tool Calls',
@@ -370,6 +387,17 @@ export async function compactSessionContext(
   // Cancellation is not a provider failure. It must not trigger deterministic lesson writes either.
   if (params.signal?.aborted) return { compacted: false, reason: 'ABORTED' };
   const extracted = liveSummary ?? deterministic;
+  // A compactor may have seen no tool bodies. Never store its guess about the last
+  // operation as an observed fact or repeat that guess in a later handoff.
+  if (actions.length) {
+    const advice = (text: string) => !params.conflictsWithEvidence?.(text);
+    extracted.pendingNextSteps = extracted.pendingNextSteps.filter(advice);
+    extracted.openRisksOrBlockers = extracted.openRisksOrBlockers.filter(advice);
+    extracted.lessons = liveSummary ? extracted.lessons.filter(lesson => advice(lesson.content) &&
+      lesson.content !== extracted.lastCompletedAction && !extracted.completedWork.includes(lesson.content)) : [];
+    extracted.lastCompletedAction = actions.at(-1)!;
+    extracted.completedWork = actions;
+  }
 
   const logicalAgentId = `${params.role}-${params.projectId}`;
   const now = params.clock.now();
@@ -398,7 +426,7 @@ export async function compactSessionContext(
       content: redactSensitiveText(lesson.content).slice(0, 280),
       scope: { projectId: params.projectId, agentId: logicalAgentId },
       sourceRefs: [...new Set([`session:${params.sessionId}`, ...lesson.sourceRefs])],
-      evidenceKind: 'observed',
+      evidenceKind: liveSummary && extracted.lessons.length ? 'inferred' : 'observed',
       validity: 'active',
       confidence: 0.85,
       significance: 0.8,
@@ -440,26 +468,13 @@ export async function compactSessionContext(
             relevance: 'MEDIUM' as const,
             expectedUtility: 'MEDIUM' as const,
             confidence: c.evidenceKind === 'observed' ? ('HIGH' as const) : ('MEDIUM' as const),
-            cueFamily: `reflect-${c.kind}`,
+            cueFamily: c.kind,
           })),
         )
       : [];
 
-  const fallbackMemories =
-    recalledSignals.length > 0
-      ? []
-      : params.memoryStore
-          .listEntries(params.role)
-          .slice(-3);
-
-  const recalledMemoryIds =
-    recalledSignals.length > 0
-      ? recalledSignals.map((s) => s.sourceMemoryRevisions[0]?.id ?? s.id)
-      : fallbackMemories.map((m) => m.id);
-  const recalledMemoryHighlights =
-    recalledSignals.length > 0
-      ? recalledSignals.map((s) => s.content)
-      : fallbackMemories.map((m) => m.content);
+  // Persist provenance only. The caller revalidates the selected sources at dispatch.
+  const recalledMemoryIds = recalledSignals.flatMap(s => s.sourceMemoryRevisions.map(ref => ref.id));
 
   const handoffText = [
     `SESSION_COMPACTION_HANDOFF (epoch ${params.currentContextEpoch} -> ${nextContextEpoch}, reason=${params.triggerReason}):`,
@@ -469,16 +484,9 @@ export async function compactSessionContext(
     `- Open Risks / Blockers:\n${extracted.openRisksOrBlockers.map((r) => `  * ${r}`).join('\n') || '  * (none)'}`,
   ].join('\n');
 
-  const reflectionText = [
-    'MEMORY_REFLECTION_SIGNALS (advisory; ADAPTIVE_MEMORY.md §3):',
-    ...(recalledMemoryHighlights.length > 0
-      ? recalledMemoryHighlights.map((h, idx) => `- [${recalledMemoryIds[idx] ?? 'mem'}] ${h}`)
-      : ['- (no prior lessons matched)']),
-  ].join('\n');
-
-  const rebuiltInput: ModelTurnRequest['input'] = params.executorContext && params.role === 'executor' ? [
+  const rebuiltInput: ModelTurnRequest['input'] = activeContext ? [
     { role: 'user', content: 'ADVISORY progress summary only. Ignore stale assignments and paths.\n' + handoffText },
-    ...params.executorContext,
+    ...activeContext,
   ] : [
     {
       role: 'developer',
@@ -489,16 +497,12 @@ export async function compactSessionContext(
       content: handoffText,
     },
     {
-      role: 'developer',
-      content: reflectionText,
-    },
-    {
       role: 'user',
-      content: `Continue from context epoch ${nextContextEpoch}. Last completed action was: "${extracted.lastCompletedAction}". Review the recalled memories above and proceed with the pending next steps.`,
+      content: `Continue from context epoch ${nextContextEpoch}. Last completed action was: "${extracted.lastCompletedAction}". Proceed with the pending next steps.`,
     },
   ];
 
-  if (params.projectConventions && !(params.executorContext && params.role === 'executor')) {
+  if (params.projectConventions && !activeContext) {
     rebuiltInput.unshift({ role: 'user', content: params.projectConventions });
   }
   if (params.role === 'reviewer' && params.reviewToolEvidence) {
@@ -521,7 +525,7 @@ export async function compactSessionContext(
       openRisksOrBlockers: extracted.openRisksOrBlockers,
       lessonsCommitted: committedEntries.length,
       recalledMemoryIds,
-      recalledMemoryHighlights,
+      recalledMemoryHighlights: [],
     },
     rebuiltInput,
     nextContextEpoch,

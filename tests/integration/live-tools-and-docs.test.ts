@@ -597,6 +597,23 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     } finally { fetch.mockRestore(); }
   });
 
+  it('keeps only a recognized category on a hosted calculation failure without retrying', async () => {
+    const { call } = fixture();
+    const ctx = { builtinAllowed: () => true, openAiApiKey: 'fake' };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected network'));
+    try {
+      for (const type of ['invalid_request_error', 'private_category']) {
+        fetch.mockResolvedValueOnce(Response.json({ error: { type, code: 'private_id', message: 'private content' } }, { status: 400 }));
+        const result = await call('builtin.code_interpreter', { code: 'print(42)' }, ctx);
+        expect(result).toMatchObject({ ok: false, hostedError: { status: 400 } });
+        expect(result.output).toContain('CODE_INTERPRETER_400');
+        expect(result.hostedError?.category).toBe(type === 'invalid_request_error' ? type : undefined);
+        expect(JSON.stringify(result)).not.toContain('private');
+      }
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally { fetch.mockRestore(); }
+  });
+
   it('distinguishes provider tool execution from an unsupported textual answer', async () => {
     const { call } = fixture();
     const ctx = { builtinAllowed: () => true, openAiApiKey: 'fake' };

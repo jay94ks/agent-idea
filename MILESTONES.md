@@ -59,13 +59,37 @@ For each disputed claim, separate **validity**, **quality** and **assistance**. 
 
 ## M4 — Maintenance and miner
 
+### M4.70 — Project guidance in memory and recent recalls
+
+- [x] Add and remove explicit norms and preferences in [Memory](docs/GETTING_STARTED.md#record-a-project-preference). Respect project and role boundaries. Roll back on persistence failure.
+- [x] Show recent valid recall signals after restart, retain cooldowns and remove expired or withdrawn content. Verify project switches and empty states.
+
+### M4.69 — Optional Coordinator consultations
+
+- [x] Offer [Quick Explorer](docs/EXPLORER.md#optional-coordinator-consultations) in planning only with an explicit project grant and selected model. Enforce one optional request per pipeline. Check revocation, budget denial and advisory delivery across compaction with scripted providers.
+- [ ] Measure adoption and outcomes in separately authorized live work with a matched baseline.
+
+### M4.68 — Address the second audit
+
+- [x] Recover safe standalone search prose. Reduce repeated Reviewer payloads after fresh access checks. Support explicit section and full reads.
+- [x] Reconcile repeated reads and controller-created reports with final delivery. Match the selected search in the [recorded audit](docs/BLACK_HOLE.md#second-live-audit-after-m467) in both read orders.
+- [ ] Compare actual model behavior in a separately authorized trial. Keep file access counts, model input bytes, claim verification and report consistency separate.
+
+### M4.67 — Reconcile reports with recorded work
+
+- [x] Reproduce the [audit discrepancy](docs/BLACK_HOLE.md#a-report-that-contradicted-its-own-record). Restore bounded search and calculation observations and a deduplicated file log after compaction. Keep each role's excerpts private to that work.
+- [x] Retain the latest report save, review evidence and submission rejection. Detect explicit denials of a save and unsupported overall PASS claims. End review on the first valid verdict.
+- [x] Match citations across the current handoff and paper in both read orders. Check Korean particles, nested parentheses and a shared address from an unused search.
+- [x] Compare repeat reads, delivered evidence and time after verdict acceptance against the [baseline](docs/evidence/black-hole-reaudit.json) in a separately approved [live audit](docs/BLACK_HOLE.md#second-live-audit-after-m467).
+
 ### M4.66 — Preserve evidence across assignments and retries
 
 - [x] Follow the active checklist document, record the generation and digest at dispatch and show which generation the Coordinator wrote.
 - [x] Protect research from later implementation writes and compare authorized creations before review. Retain tool counts and search references through compaction and correction.
 - [x] Stop live role work, including automatic compaction and hosted research calls. Accept one submission per reporting turn and identify unsubmitted drafts.
 - [x] Separate the browser preview from Godot verification. Recheck the mixed [research example](docs/BLACK_HOLE.md) without changing the archived files or the historical verdict.
-- [ ] Evaluate the effect on a later, independently authorized live trial. Native execution and review of claims still need separate evidence.
+- [x] Measure one [authorized follow-up](docs/BLACK_HOLE.md#follow-up-on-build-12350c2). Both review attempts verified the assigned files. The audit remained PARTIAL.
+- [ ] Native execution and claim verification still need separate evidence.
 
 ### M4.65 — Use the findings of the retrospective
 

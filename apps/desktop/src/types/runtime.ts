@@ -414,6 +414,7 @@ export interface MemorySummaryState {
   countsByValidity?: Record<string, number>;
   heads: Record<string, string>;
   entries: MemoryEntryView[];
+  guidanceEntries?: MemoryEntryView[];
   recentSignals: CognitiveSignalView[];
 }
 
@@ -638,6 +639,7 @@ export const explorerFields = ['rejectIf', 'limit', 'source', 'mechanism', 'mapp
 
 export interface ExplorerSession {
   requestId: string;
+  origin?: 'coordinator';
   modelId: string;
   trigger: typeof explorerTriggers[number];
   focus: typeof explorerFocuses[number];
@@ -653,12 +655,15 @@ export interface ExplorerSession {
 
 export interface ExplorerState {
   running: boolean;
+  coordinatorModelId?: string;
   requestId?: string;
   session?: ExplorerSession;
 }
 
 export interface ProjectUiState {
   projectId: string;
+  memorySummary?: MemorySummaryState;
+  memoryGuidancePending?: boolean;
   // In-memory only. Never include the research brief in the project layout.
   explorer: {
     trigger: ExplorerSession['trigger'] | '';

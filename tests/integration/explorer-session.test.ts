@@ -75,7 +75,8 @@ async function fixture() {
     expect(runtime.getState().deskRequests ?? {}).toEqual({});
     expect(fetch).not.toHaveBeenCalled();
   };
-  return { handler, stream, run, state, cancel, runtime, configure, workspace, assertAdvisory };
+  const permit = (modelId: string | null) => send('EXPLORER_SET_COORDINATOR', 'permission', { modelId });
+  return { handler, stream, run, state, cancel, runtime, configure, workspace, assertAdvisory, permit, backend };
 }
 
 // Deliberately deliver an answer even if the provider has received cancellation.
@@ -97,6 +98,80 @@ function holdResponse(stream: Awaited<ReturnType<typeof fixture>>['stream']) {
 }
 
 describe('Quick Explorer through backend IPC with a scripted provider', () => {
+  it.each(['disabled', 'enabled', 'revoked', 'budget'] as const)(
+    'limits the Coordinator to a single optional consultation in a real planning loop (%s)', async mode => {
+      const { handler, stream, state, permit, backend, runtime, configure } = await fixture();
+      expect((await permit(input.modelId)).ok).toBe(false);
+      await configure();
+      expect((await permit('missing-model')).ok).toBe(false);
+      if (mode !== 'disabled') {
+        expect(await permit(input.modelId)).toMatchObject({ ok: true, data: { coordinatorModelId: input.modelId } });
+      }
+      expect(stream).not.toHaveBeenCalled();
+      await runtime.commitDurableMutation('seed', 'task', 'CHECKLIST_COMMITTED', 'controller', {
+        checklist: { id: 'task', subject: 'Explore a different approach to layout', generation: 1, state: 'NEW', reasonId: 'source' },
+      });
+      const turns: models.ModelTurnRequest[] = [];
+      const { trigger, focus, question, evidence } = input;
+      const args = { trigger, focus, question, evidence };
+      const call = (callId: string, parsedArguments: object) => ({
+        name: 'explorer.consult', callId, parsedArguments, argumentsJson: JSON.stringify(parsedArguments),
+      });
+      const consults: models.ModelTurnRequest[] = [];
+      const summaries: string[] = [];
+      let attempted = false;
+      stream.mockImplementation(async function* (turn) {
+        if (turn.instructions.includes('Breakthrough Explorer in Quick mode')) {
+          consults.push(structuredClone(turn));
+          if (mode === 'revoked') await permit(null);
+          yield usage;
+          yield completion(recommendation);
+          return;
+        }
+        if (turn.instructions.includes('context compactor')) {
+          summaries.push(JSON.stringify(turn.input));
+          yield completion({ lastCompletedAction: 'Planning' });
+          return;
+        }
+        turns.push(structuredClone(turn));
+        if (turn.tools?.some(t => t.name === 'plan.propose') && !attempted) {
+          attempted = true;
+          if (mode === 'budget') vi.spyOn(runtime.budget, 'reserve').mockReturnValueOnce({
+            granted: false, reason: 'PROJECT_BUDGET_EXHAUSTED',
+          });
+          if (mode === 'enabled') yield { ...usage, inputTokens: 1_000_000 };
+          yield { ...completion({}), toolCalls: [
+            call('inject-model', { ...args, modelId: 'another-model' }),
+            call('ask', args), call('duplicate', args),
+          ] };
+        } else yield completion({});
+      });
+      await backend.runLiveProjectPipeline(projectId);
+      expect(attempted).toBe(true);
+      expect(turns[0]!.tools?.some(t => t.name === 'explorer.consult')).toBe(mode !== 'disabled');
+      expect(consults).toHaveLength(mode === 'enabled' || mode === 'revoked' ? 1 : 0);
+      expect(turns.filter(t => !t.tools?.some(x => x.name === 'plan.propose'))
+        .some(t => t.tools?.some(x => x.name === 'explorer.consult'))).toBe(false);
+      expect(JSON.stringify(turns[1]?.input).includes(recommendation.summary)).toBe(mode === 'enabled');
+      if (mode === 'enabled') {
+        expect(consults[0]).toMatchObject({ model: input.modelId, tools: [], toolChoiceNone: true, disableRetries: true });
+        expect(summaries.length).toBeGreaterThan(0);
+        expect(summaries.join('')).not.toContain(question);
+        expect(summaries.join('')).not.toContain(recommendation.summary);
+        const snapshot = await handler.handle({ id: 'snap', type: 'STATUS_SNAPSHOT', projectId });
+        const sessions = (snapshot.data as { sessions: { events: { title: string }[] }[] }).sessions;
+        const events = sessions.flatMap(s => s.events).filter(e => e.title === 'Tool Call: explorer.consult');
+        expect(events).toHaveLength(3);
+        expect(JSON.stringify(events)).not.toContain(question);
+      }
+      if (mode === 'revoked') {
+        expect((await state()).data).toMatchObject({ running: false });
+        expect((await state()).data).not.toHaveProperty('session.result');
+      }
+      expect(runtime.getState().milestones).toEqual({});
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    });
+
   it('requires the selected provider, settles one turn once, and keeps advice separate from other work', async () => {
     const { handler, stream, configure, run, state, runtime, workspace, assertAdvisory } = await fixture();
     expect(await run('unconfigured')).toMatchObject({ ok: false, error: 'EXPLORER_UNAVAILABLE' });

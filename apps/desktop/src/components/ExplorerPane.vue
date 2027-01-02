@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { useI18n } from '../i18n';
 import {
   explorerCommand, explorerFields, explorerFocuses, explorerTriggers, modelProvider,
@@ -13,6 +13,9 @@ const draft = project.explorer;
 const pane = ref<HTMLElement>();
 const confirmed = ref(false);
 const state = ref<ExplorerState>({ running: false });
+const coordinatorChoice = ref('');
+const updatingPermission = ref(false);
+const consultationNote = useId();
 const reading = ref(false);
 const synchronized = ref(false);
 const cancelling = ref(false);
@@ -21,8 +24,21 @@ const added = ref('');
 const models = computed(() => store.modelCatalog.filter(m =>
   m.modalities?.includes('text') && (m.maxOutputTokens ?? 0) >= 2048 && store.providers[modelProvider(m.id, m)]));
 const selected = computed(() => models.value.find(m => m.id === draft.modelId));
+// A grant can have succeeded even when the follow-up state call fails.
+const showRevoke = computed(() => !!state.value.coordinatorModelId || (!synchronized.value && !reading.value));
+const canAllow = computed(() => synchronized.value && !reading.value && !updatingPermission.value &&
+  !project.stopped && !state.value.running && !state.value.coordinatorModelId &&
+  models.value.some(m => m.id === coordinatorChoice.value));
+const permission = computed(() => {
+  if (updatingPermission.value) return t('explorer.coordinatorUpdating');
+  if (!synchronized.value) return t('explorer.coordinatorUnknown');
+  const id = state.value.coordinatorModelId;
+  if (!id) return t('explorer.coordinatorOff');
+  const entry = store.modelCatalog.find(m => m.id === id);
+  return t('explorer.coordinatorOn', { model: entry ? providerLabels[modelProvider(id, entry)] + ' · ' + id : id });
+});
 const session = computed(() => !project.stopped && !state.value.running ? state.value.session : undefined);
-const ready = computed(() => synchronized.value && !project.stopped && !state.value.running && !cancelling.value && !reading.value &&
+const ready = computed(() => synchronized.value && !project.stopped && !state.value.running && !cancelling.value && !reading.value && !updatingPermission.value &&
   !!(draft.trigger && draft.focus && selected.value && draft.question.trim() && draft.evidence.trim()) &&
   draft.question.length <= 1200 && draft.evidence.length <= 6000);
 
@@ -44,10 +60,26 @@ async function refresh() {
   if (!current() || version !== readVersion) return false;
   reading.value = false;
   synchronized.value = !!reply.data;
-  state.value = reply.data ?? { running: false };
+  // A failed read cannot prove revocation. Keep a known grant revocable.
+  state.value = reply.data ?? { running: false, coordinatorModelId: state.value.coordinatorModelId };
   if (reply.error) error.value = reply.error;
   else if (error.value === 'EXPLORER_FAILED') error.value = '';
   return !!reply.data;
+}
+
+async function setCoordinator(modelId: string | null) {
+  if (!current() || updatingPermission.value || (modelId !== null && !canAllow.value)) return;
+  updatingPermission.value = true;
+  confirmed.value = false;
+  error.value = '';
+  const reply = await explorerCommand(project.projectId, { type: 'EXPLORER_SET_COORDINATOR', modelId });
+  if (!current()) return;
+  coordinatorChoice.value = '';
+  // Reconcile with project pushes, Stop and concurrent changes in another pane.
+  await refresh();
+  if (!current()) return;
+  updatingPermission.value = false;
+  if (reply.error) error.value = reply.error;
 }
 
 // Ignore unrelated chat and progress pushes. The backend determines actual validity.
@@ -63,13 +95,11 @@ watch([() => draft.updates, () => project.stopped, () => project.safetyEpoch, re
   added.value = '';
   if (project.stopped) {
     ++operation;
-    ++readVersion;
-    reading.value = cancelling.value = false;
-    state.value = { running: false };
+    cancelling.value = false;
+    coordinatorChoice.value = '';
     error.value = '';
-  } else {
-    void refresh();
   }
+  void refresh();
 }, { immediate: true });
 
 async function run() {
@@ -79,7 +109,7 @@ async function run() {
   ++readVersion;
   confirmed.value = false;
   error.value = added.value = '';
-  state.value = { running: true, requestId: id };
+  state.value = { running: true, requestId: id, coordinatorModelId: state.value.coordinatorModelId };
   pane.value?.scrollTo(0, 0);
   const reply = await explorerCommand(project.projectId, { type: 'EXPLORER_RUN', input: {
     trigger: draft.trigger, focus: draft.focus, question: draft.question.trim(),
@@ -133,7 +163,7 @@ async function append(result: ExplorerSession, index?: number) {
       <header>
         <div class="row">
           <h2>{{ t('explorer.title') }}</h2>
-          <button type="button" class="btn-xs" :disabled="reading || cancelling || project.stopped"
+          <button type="button" class="btn-xs" :disabled="reading || cancelling || updatingPermission"
             @click="error = ''; refresh()">{{ t('explorer.refresh') }}</button>
         </div>
         <p>{{ t('explorer.intro') }}</p>
@@ -141,7 +171,32 @@ async function append(result: ExplorerSession, index?: number) {
 
       <p v-if="project.stopped" role="status" class="notice">{{ t('explorer.stopped') }}</p>
       <p v-if="error" role="alert" class="notice">{{ t('explorer.' + error) }}</p>
-      <div v-if="state.running || cancelling" class="card">
+      <section class="card consultation" :aria-label="t('explorer.coordinator')">
+        <div class="row">
+          <h3>{{ t('explorer.coordinator') }}</h3>
+          <strong role="status" data-explorer="coordinator-status">{{ permission }}</strong>
+          <button v-if="showRevoke" type="button" class="btn-secondary"
+            data-explorer="coordinator-disable" :disabled="updatingPermission"
+            @click="setCoordinator(null)">{{ t('explorer.coordinatorRevoke') }}</button>
+        </div>
+        <div :id="consultationNote">
+          <p>{{ t('explorer.coordinatorScope') }}</p>
+          <small>{{ t('explorer.coordinatorLifetime') }}</small>
+        </div>
+        <div v-if="!showRevoke && !project.stopped" class="consultation-controls">
+          <label>{{ t('explorer.coordinatorModel') }}
+            <select v-model="coordinatorChoice" name="coordinatorModel" class="select-light"
+              :disabled="!synchronized || updatingPermission || !models.length || state.running">
+              <option disabled value="">{{ t('explorer.choose') }}</option>
+              <option v-for="m in models" :key="m.id" :value="m.id">{{ providerLabels[modelProvider(m.id, m)] }} · {{ m.id }}</option>
+            </select>
+          </label>
+          <button type="button" class="btn-secondary" data-explorer="coordinator-enable"
+            :aria-describedby="consultationNote" :disabled="!canAllow"
+            @click="setCoordinator(coordinatorChoice)">{{ t('explorer.coordinatorAllow') }}</button>
+        </div>
+      </section>
+      <div v-if="!project.stopped && (state.running || cancelling)" class="card">
         <strong role="status">{{ t(cancelling ? 'explorer.cancelling' : 'explorer.running') }}</strong>
         <p>{{ t('explorer.cancelNote') }}</p>
         <button type="button" class="btn-secondary" data-explorer="cancel"
@@ -151,12 +206,13 @@ async function append(result: ExplorerSession, index?: number) {
         <section v-if="session" class="results">
           <div class="card">
             <h3 role="status">{{ t('explorer.' + session.result.outcome) }}</h3>
+            <strong v-if="session.origin === 'coordinator'">{{ t('explorer.coordinatorResult') }}</strong>
             <small>{{ session.modelId }} · {{ new Date(session.timestamp).toLocaleString(locale) }}</small>
             <small>{{ t('explorer.trigger.' + session.trigger) }} · {{ t('explorer.focus.' + session.focus) }}</small>
             <small>{{ session.usage ? t('explorer.usage', { input: session.usage.inputTokens, output: session.usage.outputTokens }) : t('explorer.unknownUsage') }}</small>
             <p class="summary">{{ session.result.summary }}</p>
             <strong v-if="session.result.question">{{ session.result.question }}</strong>
-            <p>{{ t('explorer.advisory') }}</p>
+            <p>{{ t(session.origin === 'coordinator' ? 'explorer.coordinatorAdvisory' : 'explorer.advisory') }}</p>
             <button v-if="!session.result.candidates.length" type="button" class="btn-secondary" data-explorer="draft"
               :disabled="reading || store.sendingChat" @click="append(session)">{{ t('explorer.draft') }}</button>
           </div>
@@ -177,6 +233,7 @@ async function append(result: ExplorerSession, index?: number) {
         <details :open="!session">
           <summary v-show="session">{{ t('explorer.another') }}</summary>
           <div class="brief">
+            <h3 v-if="!session">{{ t('explorer.manual') }}</h3>
             <div class="pair">
               <label>{{ t('explorer.trigger') }}
                 <select v-model="draft.trigger" class="select-light" name="trigger">
@@ -239,6 +296,9 @@ p, small { color: var(--ink-muted); font-weight: 400; }
 small { font-size: 13px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 10px; }
+.consultation-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.consultation-controls label { flex: 1 1 220px; }
+.consultation-controls button { max-width: 100%; }
 label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; min-width: 0; }
 textarea, select { font-size: 14px; line-height: 1.45; width: 100%; min-width: 0; }
 textarea { resize: vertical; }

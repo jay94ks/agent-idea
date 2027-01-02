@@ -70,11 +70,19 @@ Project settings shows the detected files and local advice. Creation, edits and 
 
 Optional model review sends available guidance as untrusted data to the **app Reviewer model**. It uses the app report language, has no tools or project memory and cannot change files or give a product verdict. Confirm the destination and cost before each request. One call reserves the project's WORK tokens, with a 1,400-token output ceiling. The local check remains available without a model.
 
+## Record a project preference
+
+Open **Memory → Norms & Preferences**. Pick a norm or preference and save one line of up to 280 characters. For example, “Give distances in metres.” Relevant notes can reach eligible models as advice. Keep credentials out of notes. The app never converts a note into a requirement or a review decision. You can remove a note even when the project is stopped. The tab also checks up to 50 norms and preferences beyond the latest 200 entries.
+
+**Cognitive Signals** shows up to 12 recent recalls. A signal expires after at most 60 seconds. The panel can legitimately be empty after restart, when nothing matched or while repetition is suppressed. Reopening the project does not trigger a model call.
+
 ## Ask Explorer or check a game's UI
 
 In Explorer select a trigger, focus and model. Supply the question and evidence. Quick uses one model request with a 60-second limit and up to 2,048 output tokens. Move a useful proposal to a Conversation draft and review it before sending. Explorer has no access to reference folders.
 
 For a game, ask for `skill.game-ui` and `methodology.game-ui`. Both ship in the normal catalogs. The linked [examples](../fixtures/methodologies/game-ui/examples/board-and-duel.md) and [test matrix](../fixtures/methodologies/game-ui/files/hud-checks.json) cover playfield occlusion, readable labels, controls and retry.
+
+For automatic consultation, choose a model in **Explorer → Coordinator consultations** and select **Allow automatic calls**. The Coordinator may send a question, evidence and applicable project guidance to that model once per pipeline. Extra charges may apply. Permission starts off, applies to this project only and ends when revoked or the backend restarts. See [Explorer](EXPLORER.md).
 
 ## Use the new built-in skills and methods
 

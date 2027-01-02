@@ -6,15 +6,54 @@
 
 | Scope | Observed result | Remaining boundary |
 | --- | --- | --- |
-| Runtime and backend | Build, typecheck and 278 automated tests passed in WSL. | This count excludes live provider calls and Windows packaging. |
+| Runtime and backend | Build, typecheck and 322 automated tests passed in WSL. | This count excludes live provider calls and Windows packaging. |
 | Desktop | Project context, Explorer and decision screens passed eight language, theme and width combinations each. Readability passed nine layouts and three observer widths. | These were browser checks of built UI with a simulated bridge. |
 | Providers | OpenAI and Anthropic collaborated on Fusion. Claude handled Fighter. Two xAI speech calls succeeded. | No live xAI chat, image or video run in these trials. Batch mode remains [research](BATCH_MODE.md). |
 | Examples | The original Miner Vulkan audit failed. The separate C++ resubmission, Fighter and Fusion have independent target checks below. | Internal review, a tested build and subjective play quality have distinct outcomes. |
 | Project features | Desk cards can hold named work. References are read-only. Project guidance refreshes at safe boundaries. Quick Explorer is advisory. | Paid guidance review, deeper exploration and the single-model comparison remain untested or proposed. |
 
+## M4.68–M4.70 · 2027-01-02
+
+In an isolated WSL copy, `corepack pnpm -r build` and `corepack pnpm -r typecheck` passed with a Vite bundle size warning. `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000` passed **322 tests in 51 files** with the QEMU serial check enabled. SHA-256 matched the 30 changed source and test files. The final suite includes withdrawal of a recall source between two provider rounds. We used recorded evidence and scripted providers for these changes. No additional paid audit or Windows packaging ran.
+
+### Evidence and delivery
+
+Ten checks failed against the pre-change D-4.67 copy. The first focused rerun passed 38 tests in six files. [D-4.68](DECISIONS.md#d-468--preserve-useful-evidence-through-review-and-delivery) retains the independent review gate and the existing tool grants.
+
+- The [mixed summary tests](../tests/integration/research-tool-evidence.test.ts) cover Korean and English prose, equations, echoed queries, unsafe text and repeated compaction. When the whole excerpt is unsuitable, a complete safe sentence can survive. The previous live run retained no raw search prose, so the exact omission could not be reproduced.
+- In a [Reviewer fixture](../tests/integration/review-reads.test.ts), an unchanged 8,851-byte response became a 286-byte receipt on repeat. Each request still reads through the gateway. A targeted section and an explicit refresh return text. A new wave starts without the previous wave’s fingerprints. Live file-read volume remains unmeasured.
+- A read-only replay of the [archived case](BLACK_HOLE.md#second-live-audit-after-m467) found only positions 3 and 8 of search 3, in either document order. The [matcher](../tests/integration/search-references.test.ts) recognizes explicit numbered reader links in the tested formats. A URL match cannot establish a claim.
+- The same replay detected the false reread denial and the named-file contradiction. [Scripted delivery checks](../tests/integration/audit-reconciliation.test.ts) cover direct save, successful controller copy and denied copy. Corrections apply to narrowly recognized statements. The original research, response and PARTIAL verdicts remain unchanged.
+
+### Explorer and memory
+
+[Coordinator consultations](EXPLORER.md#optional-coordinator-consultations) use one project grant, selected model and shared allowance per pipeline. The [scripted planning loop](../tests/integration/explorer-session.test.ts) checked the default-off state, authorized consultation across compaction, duplicate attempts, model substitution, revocation and budget refusal. The test demonstrates advisory delivery. Whether a model requests or uses helpful advice in real work remains open.
+
+[Explicit guidance](../tests/integration/memory-guidance.test.ts) covers project isolation, role filters, deletion, the 200-entry display window and write failure. The first rollback test caught invalidated objects still visible after restoring storage. Rebuilding the display from the restored store fixed it. [Signal tests](../tests/integration/memory-signals.test.ts) check source revisions, role authorization, expiry, cooldown across restart and withdrawal between model requests. Only references and scores are kept in the recent signal list. A reopened project can legitimately have zero signals.
+
+[Explorer](../tests/e2e/desktop-explorer.cjs) and [Memory](../tests/e2e/desktop-memory.cjs) each exercised eight combinations of English/Korean, light/dark and 1,024/1,440 pixel widths in Edge, using built UI and a simulated IPC bridge. See [D-4.69](DECISIONS.md#d-469--coordinator-consultation-with-quick-explorer) and [D-4.70](DECISIONS.md#d-470--explicit-project-preferences-and-observable-recall).
+
+## M4.67 · 2027-01-02
+
+The [follow-up audit](BLACK_HOLE.md#follow-up-on-build-12350c2) exposed lost observations and contradictory reporting. In a disposable copy of `12350c2`, a second verdict in one response replaced PARTIAL with PASS. A forced compaction left the Reporter without a save receipt. Both regression cases failed before the changes in [D-4.67](DECISIONS.md#d-467--keep-the-observations-behind-an-audit).
+
+| Boundary | Checks and remaining limits |
+| --- | --- |
+| [Research observations](../tests/integration/research-tool-evidence.test.ts) | Active work retains selected search excerpts, receipt-checked links, numerical outputs, code digests and read counts by path and content. A repeated read updates the record. It still goes through the gateway. The author and Reviewer have separate observations. A digest cannot reproduce a calculation by itself. |
+| [Review and delivery](../tests/integration/audit-reconciliation.test.ts) | INV-12 still requires independent review. The first accepted verdict ends the turn after its batch is accounted for. Late tools cannot replace it. The Reporter recovers current review findings, the last save and any rejected submission after a second compaction. An accepted report can be delivered immediately under context pressure. |
+| [Report consistency](../tests/integration/report-evidence.test.ts) | The controller checks the verdict and original target generations. It rejects explicit English and Korean save denials, protects the accepted summary from conflicting final text and links the observed report even under another filename. These checks cover specific contradictions. They do not evaluate every claim in prose. |
+| [Citation matching](../tests/integration/search-references.test.ts) | Report links and current handoff identifiers can arrive in either order. A numbered citation must match the receipt, URL and position. A broken link, a conflicting record or a reference from another project cannot establish a match. |
+| [Hosted failures](../tests/integration/live-tools-and-docs.test.ts) | A simulated HTTP 400 kept the status and a recognized category without copying the provider message or retrying. The cause of the original 400 remains unknown. |
+
+In an isolated WSL copy, `corepack pnpm -r build` and `corepack pnpm -r typecheck` passed. Vite warned about large bundles. `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000` passed **298 tests in 48 files**. All twelve changed implementation and test files matched the tested copy. Nine tracked Electron outputs matched after newline normalization.
+
+The [offline replay](BLACK_HOLE.md#offline-replay-after-the-fixes) used the earlier study and submission. A separately authorized [live comparison](BLACK_HOLE.md#second-live-audit-after-m467) then ran one supervised `CHAT_SEND`. The [measurements](evidence/black-hole-reaudit-2.json) confirm that 13 author file digests, four addresses and one calculation excerpt reached all three first inputs after compaction. Repeat reads fell from 107 to 27 for the author and rose from 9 to 24 for the Reviewer. The author model changed. Both verdicts remained PARTIAL and the milestone remained BLOCKED.
+
+The Reporter kept the latest review after both compactions but denied rereading material that the tools returned twice. The controller saved and linked a 2,300-byte fallback containing a statement that the named file could not be written. This run did not exercise compaction after a successful Reporter save. Neither the native simulation nor the installer build ran.
+
 ## M4.66 · 2027-01-02
 
-After [20 research requests](BLACK_HOLE.md), we changed Agent Idea and preserved all 36 files in the example. The last audit remains PARTIAL and its milestone BLOCKED. No provider was called to repeat the audit.
+After [20 research requests](BLACK_HOLE.md), we changed Agent Idea and preserved all 36 files in the example. The last audit remains PARTIAL and its milestone BLOCKED. The initial fixes were tested offline before the follow-up below.
 
 | Boundary | Regression evidence |
 | --- | --- |
@@ -25,7 +64,21 @@ After [20 research requests](BLACK_HOLE.md), we changed Agent Idea and preserved
 
 The WSL build, typecheck and full Vitest commands in M4.64 passed with **278 tests in 45 files**, including QEMU. Vite warned about large bundles. All nine tracked Electron outputs matched the build after newline normalization. `node tests/e2e/backend-disconnect.cjs` passed. With installed Edge and mock IPC, `node tests/e2e/desktop-readability.cjs` passed nine layouts and three observer widths. One [Godot UI run](../tests/e2e/desktop-godot.cjs) timed out waiting for a widget action. Two consecutive reruns of `node tests/e2e/desktop-godot.cjs` passed all eight combinations each on the same build. The cause of that timeout is unconfirmed.
 
-The protection journal covers successful new authoring. There is a crash window between creation and persistence. Historical identification needs intact session and assignment records. Direct host edits remain outside the guard. The reviewer comparison covers up to 16 exclusive creations per wave and 512 KiB per file. It cannot prove scientific validity. No installer build or new paid run was performed.
+The protection journal covers successful new authoring. There is a crash window between creation and persistence. Historical identification needs intact session and assignment records. Direct host edits remain outside the guard. The reviewer comparison covers up to 16 exclusive creations per wave and 512 KiB per file. It cannot prove scientific validity. The offline checks excluded the installer and paid execution.
+
+### Live follow-up on 12350c2
+
+One authorized `CHAT_SEND` through supervised IPC took 1,818 seconds to observe through completion. [The journal](BLACK_HOLE.md#follow-up-on-build-12350c2) and [measurements](evidence/black-hole-reaudit.json) separate this request from the original 20. The five prior checklists, 25 milestones and 36 project files stayed unchanged. The one new investigation added [one Korean audit](black-hole-reaudit.ko.md). Its active specification matched the dispatch record. Both attempts matched the file hashes rechecked at review. Two PARTIAL verdicts left the new milestone BLOCKED.
+
+The author retained counts through ten compactions. The Reviewer found the Godot target without a path. The Reporter submitted once, but the reply denied an observed save. No deliberate Stop or duplicate submission was injected into the live trial. An offline recovery test on a disposable SQLite backup resolved both the earlier generation 14 addendum and the new specification by checklist ID. The gateway denied overwriting and deleting a copy of the audit, preserved its bytes and allowed a separate guide.
+
+The focused WSL run passed **32 tests in six files**. Equivalent Bash command with brace expansion follows.
+
+```bash
+corepack pnpm exec vitest run tests/integration/{research-protection,research-tool-evidence,report-delivery,live-watch-push,godot-verification,stop-compaction}.test.ts --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000
+```
+
+On Windows, `node tests/e2e/black-hole.cjs` and `node tests/e2e/black-hole-dimensions.cjs dist/research/black-hole/workspace/godot/dimensions-ko.md` passed offline. Native execution in this follow-up remained `NOT_RUN`.
 
 ## M4.65 · 2027-01-02
 

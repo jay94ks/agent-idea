@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { redactSecrets } from '@agent-idea/workspace';
-import type { LiveToolCallResult } from './live-tool-runner.js';
+import { ResearchObservations, type ObservedResult } from './research-observations.js';
 
 const limit = 24;
-const emptyCounts = () => ({ completed: 0, failed: 0 });
+const emptyCounts = (): { completed: number; failed: number; lastHttpError?: ObservedResult['hostedError'] } =>
+  ({ completed: 0, failed: 0 });
 
 /** In-memory evidence for one milestone revision, set of generations and ownership/safety epochs. */
 export class ResearchToolEvidence {
@@ -15,6 +16,8 @@ export class ResearchToolEvidence {
   }> = [];
 
   readonly milestone: string;
+  // Neither the calling session nor its excerpts belong in serializable review evidence.
+  #bound?: { key: string; observations: ResearchObservations };
 
   constructor(id: string) {
     // Plan IDs can be model supplied. Do not repeat paths, credentials or unbounded text in receipts.
@@ -29,11 +32,26 @@ export class ResearchToolEvidence {
     return this;
   }
 
-  record(tool: string, result: Pick<LiveToolCallResult, 'ok' | 'searchReceipt'>): boolean {
+  bindExecutor(key: string) {
+    if (this.#bound?.key !== key) {
+      this.#bound = key ? { key, observations: new ResearchObservations() } : undefined;
+    }
+    return this;
+  }
+
+  executorContext(key: string) {
+    return this.#bound?.key === key ? this.#bound.observations.context() : '';
+  }
+
+  /** Only count changes trigger a new shared row. Restore private observations on rebuild. */
+  record(tool: string, result: ObservedResult, args?: unknown): boolean {
     const current = this.attempts.at(-1);
-    if (!current || (tool !== 'builtin.web_search' && tool !== 'builtin.code_interpreter')) return false;
+    if (!current) return false;
+    this.#bound?.observations.record(current.attempt, tool, result, args);
+    if (tool !== 'builtin.web_search' && tool !== 'builtin.code_interpreter') return false;
     const counts = tool === 'builtin.web_search' ? current.web_search : current.code_interpreter;
     counts[result.ok ? 'completed' : 'failed']++;
+    if (!result.ok && result.hostedError) counts.lastHttpError = result.hostedError;
     const receipt = result.searchReceipt;
     if (tool === 'builtin.web_search' && result.ok && receipt && /^WS-[a-f0-9]{16}$/.test(receipt.id)) {
       const sources = receipt.sourceSha256.length;

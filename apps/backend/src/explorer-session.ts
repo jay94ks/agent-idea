@@ -7,18 +7,21 @@ import { buildExplorerTurn, ExplorerInputSchema, parseExplorerResult } from './e
 type Input = z.infer<typeof ExplorerInputSchema>;
 type Usage = { inputTokens: number; outputTokens: number };
 type Session = Pick<Input, 'modelId' | 'trigger' | 'focus'> & {
+  origin?: 'coordinator';
   requestId: string;
   timestamp: number;
   usage?: Usage;
   result: ReturnType<typeof parseExplorerResult>;
 };
 type Active = {
+  automatic: boolean;
   requestId: string;
   controller: AbortController;
   current: () => boolean;
   abandon: () => void;
 };
 type Outcome = { error: string } | { data: ReturnType<ExplorerSessions['state']> };
+export type Consultation = { modelId: string; current: () => boolean; used: boolean };
 
 function revision(runtime: ProjectRuntime) {
   const s = runtime.getState();
@@ -29,15 +32,32 @@ function revision(runtime: ProjectRuntime) {
 
 // Results are intentionally session-local. Only the existing work reservation survives restart.
 export class ExplorerSessions {
+  private readonly permissions = new WeakMap<ProjectRuntime, { modelId: string }>();
   private readonly active = new Map<string, Active>();
   private readonly latest = new Map<string, { session: Session; revision: string }>();
+
+  setCoordinator(projectId: string, runtime: ProjectRuntime, modelId: string | null) {
+    if (modelId) this.permissions.set(runtime, { modelId });
+    else this.permissions.delete(runtime);
+    const job = this.active.get(projectId);
+    if (job?.automatic) job.controller.abort('EXPLORER_CANCELLED');
+  }
+
+  // Share a single allowance across all planning passes. Re-enabling creates a
+  // different grant even when the user selected the same model.
+  beginPlanning(runtime: ProjectRuntime): Consultation | undefined {
+    const grant = this.permissions.get(runtime);
+    if (!grant) return;
+    return { modelId: grant.modelId, used: false, current: () => this.permissions.get(runtime) === grant };
+  }
 
   state(projectId: string, runtime: ProjectRuntime) {
     const previous = this.latest.get(projectId);
     if (previous && previous.revision !== revision(runtime)) this.latest.delete(projectId);
     const active = this.active.get(projectId);
     if (active && !active.current()) active.controller.abort('EXPLORER_STALE');
-    return { running: !!active, requestId: active?.requestId, session: this.latest.get(projectId)?.session };
+    return { running: !!active, requestId: active?.requestId, session: this.latest.get(projectId)?.session,
+      coordinatorModelId: this.permissions.get(runtime)?.modelId };
   }
 
   cancel(projectId: string, requestId: string): boolean {
@@ -65,7 +85,8 @@ export class ExplorerSessions {
   }
 
   async run(projectId: string, runtime: ProjectRuntime, requestId: string, input: Input,
-    provider: ModelProvider, allowed: () => boolean, notify: () => void, now: () => number, guidance?: string): Promise<Outcome> {
+    provider: ModelProvider, allowed: () => boolean, notify: () => void, now: () => number, guidance?: string,
+    origin?: 'coordinator'): Promise<Outcome> {
     if (this.active.has(projectId)) return { error: 'EXPLORER_BUSY' };
     const initial = revision(runtime);
     const current = () => allowed() && !runtime.getState().stoppedScopes.includes('*') && revision(runtime) === initial;
@@ -81,7 +102,7 @@ export class ExplorerSessions {
     if (!reservation.granted) return { error: 'EXPLORER_BUDGET' };
     const controller = new AbortController();
     const { signal } = controller;
-    this.active.set(projectId, { requestId, controller, current, abandon: () => {
+    this.active.set(projectId, { requestId, controller, current, automatic: !!origin, abandon: () => {
       controller.abort('EXPLORER_CANCELLED');
       runtime.budget.settle(reservationId, undefined, false);
     } });
@@ -119,7 +140,7 @@ export class ExplorerSessions {
       if (!current()) return { error: 'EXPLORER_STALE' };
       const { modelId, trigger, focus } = input;
       this.latest.set(projectId, { revision: initial,
-        session: { requestId, timestamp: now(), modelId, trigger, focus, usage, result } });
+        session: { requestId, timestamp: now(), modelId, trigger, focus, usage, result, origin } });
     } catch (err) {
       if (signal.aborted) return { error: String(signal.reason) };
       if (!current()) return { error: 'EXPLORER_STALE' };

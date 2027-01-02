@@ -63,6 +63,11 @@ const DELIVERABLE_VERIFY_TOOL: ToolDefinition = {
   },
 };
 
+const REVIEW_READ_OPTIONS = {
+  startLine: { type: 'integer', minimum: 1, description: 'Read up to 40 lines (4,096 characters) starting at this one-based line.' },
+  refresh: { type: 'boolean', description: 'Return the full text even when unchanged. Overrides startLine.' },
+};
+
 const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> = {
   'frontdesk-intake': [
     {
@@ -339,7 +344,7 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
       type: 'function',
       name: 'documents.read',
       description: 'Read a versioned checklist or HANDOFF document by path or pass the exact checklist ID for its active reference',
-      parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
+      parameters: { type: 'object', properties: { docRef: { type: 'string' }, ...REVIEW_READ_OPTIONS }, required: ['docRef'], additionalProperties: false },
     },
     {
       type: 'function',
@@ -351,7 +356,7 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
       type: 'function',
       name: 'workspace.read',
       description: 'Read an artifact or file in the isolated review workspace',
-      parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+      parameters: { type: 'object', properties: { path: { type: 'string' }, ...REVIEW_READ_OPTIONS }, required: ['path'], additionalProperties: false },
     },
     DELIVERABLE_INSPECT_TOOL,
     DELIVERABLE_VERIFY_TOOL,

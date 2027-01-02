@@ -1,4 +1,4 @@
-import type { ModelTurnRequest } from '@agent-idea/model-openai';
+import type { ModelTurnRequest, ToolDefinition } from '@agent-idea/model-openai';
 import { redactSecrets } from '@agent-idea/workspace';
 import { z } from 'zod';
 
@@ -14,7 +14,22 @@ export const ExplorerInputSchema = z.object({
   language: z.enum(['en', 'ko']),
 }).strict();
 
-type ExplorerInput = z.infer<typeof ExplorerInputSchema>;
+export type ExplorerInput = z.infer<typeof ExplorerInputSchema>;
+export const ConsultationSchema = ExplorerInputSchema.omit({ language: true, modelId: true });
+export const consultationTool: ToolDefinition = {
+  type: 'function',
+  name: 'explorer.consult',
+  description: 'Optional Quick Explorer advice before planning. Use once for a repeated failure, measured tradeoff, questionable premise, unresolved review finding or new opportunity. Send only the minimum non-sensitive evidence. Wait for the advice before proposing a plan.',
+  parameters: {
+    type: 'object', additionalProperties: false, required: ['trigger', 'focus', 'question', 'evidence'],
+    properties: {
+      trigger: { type: 'string', enum: ExplorerInputSchema.shape.trigger.options },
+      focus: { type: 'string', enum: ExplorerInputSchema.shape.focus.options },
+      question: { type: 'string', maxLength: 1200 },
+      evidence: { type: 'string', maxLength: 6000 },
+    },
+  },
+};
 
 const triggers: Record<ExplorerInput['trigger'], string> = {
   failure: 'Find a premise shared by failed approaches. Routine outages, credentials or truncated output call for ordinary recovery.',

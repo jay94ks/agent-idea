@@ -101,7 +101,7 @@ OpenAI hosted search and optional calculation were authorized. The restricted se
 
 The next builds addressed the receipt and stop gaps. The workflow now tests whether an analogy changes a decision. For instance, the report uses a collision test to motivate tracking regions of the body separately. It explains why a restraint load cannot establish a tidal injury threshold. That comparison proposes a measurement, with no claim that an experiment was performed.
 
-From request 16 onward the table gives cumulative counters visible in each snapshot. The first comparison after reopening showed 380,458 fewer input tokens and 11,089 fewer output tokens across two executor sessions. Six earlier search receipts were also absent from the recovered event lists. The files and prior external observations survived. The 64 searches through request 16 are counted from observations across runs. The study ended at 20 authorized requests. Across the observed history, there were 70 successful hosted searches and 16 hosted calculations. The last two requests each added two calculations. A post-recovery event count cannot reconstruct billing or all prior calls.
+From request 16 onward the table gives cumulative counters visible in each snapshot. The first comparison after reopening showed 380,458 fewer input tokens and 11,089 fewer output tokens across two executor sessions. Six earlier search receipts were also absent from the recovered event lists. The files and prior external observations survived. The 64 searches through request 16 are counted from observations across runs. The initial series ended at 20 authorized requests. Across that series, there were 70 successful hosted searches and 16 hosted calculations. The last two requests each added two calculations. A post-recovery event count cannot reconstruct billing or all prior calls.
 
 ## An independent check of the higher-dimensional supplement
 
@@ -156,7 +156,7 @@ A useful regression would compare a plan that reuses a sufficient requirement wi
 
 ## What changed in Agent Idea after request 20
 
-The application changes in [M4.66](IMPLEMENTATION_STATUS.md) followed the experiment. There was no request 21. The submitted study, the recovered note and the PARTIAL verdict remain as recorded.
+The application changes in [M4.66](IMPLEMENTATION_STATUS.md) followed the experiment. The separately requested follow-up below ran on the updated build. The submitted study, the recovered note and the PARTIAL verdict remain as recorded.
 
 | Observation | New check | Limit |
 | --- | --- | --- |
@@ -167,6 +167,69 @@ The application changes in [M4.66](IMPLEMENTATION_STATUS.md) followed the experi
 | The verifier opened the paper instead of checking the requested scene. | On a copy of the archived example it selected `black-hole.html` for preview and `godot/project.godot` for verification. It found `godot/main.tscn` and returned `WARN` with runtime `NOT_RUN`. | The separate Windows Vulkan observations above remain external evidence. |
 
 The original delays in requests 16 and 18 have no confirmed single cause. Stop now reaches automatic compaction and the hosted research requests. A role stream that ignores cancellation can no longer keep its consumer waiting indefinitely. This does not establish when a remote request stops being billed.
+
+## Follow-up on build 12350c2
+
+After the original series, the user requested one more live audit. The same restricted project received one new investigation. Claude Opus 5.6 planned one milestone with ten criteria for Claude Sonnet 5.6. GPT-6.2 Sol reviewed the work. The operator compared snapshots to a separate manifest of 36 project files. The agents did not receive the manifest. This was a diagnostic follow-up using a revised prompt and an existing project. It cannot isolate the effect of the code changes.
+
+The first draft acknowledged all five completed searches and four calculations, even after four automatic compactions. The Reviewer confirmed those counts. In the previous study, the audit had denied using either tool. This time the author correctly reported losing the details needed for all three questions. The draft could not tie sources to claims or show the calculation inputs and outputs. The Reviewer correctly rated that draft PARTIAL. Another 587 seconds elapsed between acceptance of the verdict tool call and publication of the review event. The logs do not explain the delay.
+
+The Reviewer explicitly requested the desktop profile without a path. Agent Idea selected `godot/project.godot` and found `godot/main.tscn`. Both file hashes matched the original manifest. The native runtime remained `NOT_RUN`. A separate check of the HTML report lacked the browser bridge. Outside Agent Idea, an offline Edge run of the [HTML tests](../tests/e2e/black-hole.cjs) passed seven calculations, six invalid inputs and three viewport widths. The [dimension table test](../tests/e2e/black-hole-dimensions.cjs) passed all eight rows. Neither external check measures the quality of the written audit.
+
+### What survived the retry
+
+The [author's revised audit in Korean](black-hole-reaudit.ko.md) addresses all three questions. The independent Reviewer checked the conditional 65.7 μs result and the initial conditions behind the deformation grid in view 5. The cited summary concerns a different trajectory. The audit also distinguishes Luna's illustrative anatomy from the field calculation. The Reviewer could not verify the original literature under matching assumptions, the full path from internal structures to the display or the rendered behavior. Both reviews rated **audit coverage PARTIAL**. The checklist stayed in VERIFY and the milestone ended BLOCKED. This leaves the overall quality of the original study open.
+
+| Author attempt | Completed searches | Successful calculations | Automatic compactions | Reads of original files | Distinct files | Time from verdict acceptance to review event |
+| --- | --- | --- | --- | --- | --- | --- |
+| Draft | 5 | 4 | 4 | 53 | 16 | 587.207 s |
+| Revision | 6 | 4 | 6 | 71 | 15 | 4.238 s |
+
+One additional calculation returned `CODE_INTERPRETER_400` on the second attempt. The author reported using the contents of only one search and one calculation. Across both attempts the author retrieved 17 distinct original files in 124 successful reads. Of six files described as unread, five had returned data to the author at least once. Only `detail.gd` had no successful read. Delivery of bytes does not establish that the author used them.
+
+The [audit record](evidence/black-hole-reaudit.json) includes two independent URL checks. Hashes of the two links in the paper matched positions 1 and 4 of the search identified in the handoff. The automatic matcher found neither link. The receipt ID and formatted links were in separate documents. Even a combined copy failed until a space separated the closing Markdown delimiter from a Korean particle or another closing parenthesis. This control changed only an in-memory copy. Address matches alone cannot verify what a source says.
+
+### A report that contradicted its own record
+
+The Reporter retrieved the revised audit twice and the second review twice. It saved a 2,920-byte status note with findings from both. After another automatic compaction it submitted one intermediate PARTIAL report, 23.342 seconds after the save. That reply said the separate report had never been written and omitted the current review findings. The system correctly kept the work blocked. The sequence establishes a reporting discrepancy. It does not identify a single cause.
+
+### Offline replay after the fixes
+
+We replayed the original handoff, paper, search receipts, saved report and delivered answer through the new [backend checks](IMPLEMENTATION_STATUS.md#m467--2027-01-02). The first replay produced three matches for two citations. A search the author explicitly left unused had returned the same address. Matching the numbered citations under the selected search heading gave exactly positions **1 and 4** in both read orders, without editing the Korean text. The new reporting check rejected the original denial. The restored note still included the numerical result and the independent review.
+
+The separate regression suite forces inaccurate summaries, a rejected submission and repeated compaction. The original study and its PARTIAL verdict remain unchanged.
+
+## Second live audit after M4.67
+
+**Both reviews still returned PARTIAL.** The checklist remained in VERIFY and the milestone stayed BLOCKED. The [new Korean audit](black-hole-reaudit-2.ko.md) and [comparison record](evidence/black-hole-reaudit-2.json) preserve the result of one more approved request. All 37 existing files, including the first follow-up, retained their hashes. The six existing checklists and 26 milestones retained their recorded fields.
+
+We sent the same request through supervised IPC, changing only the output filename. Each run produced one investigation with ten criteria and two attempts. The Coordinator had read the earlier audit and assigned GPT-6.2 Sol in place of Sonnet 5.6 as author. A separate GPT-6.2 Sol session reviewed the work. These two observations cannot isolate the effect of the code changes.
+
+| Measurement | Previous audit | After M4.67 |
+| --- | ---: | ---: |
+| Time through the last snapshot, including startup and polling | 1,818 s | 911 s |
+| Author compactions | 10 | 3 |
+| Author reads of the same 36 paths (distinct paths) | 124 (17) | 42 (15) |
+| Author reads after the first read of each path | 107 | 27 |
+| Reviewer reads of those paths (repeats) | 18 (9) | 36 (24) |
+| Author completed searches / calculations | 11 / 8 | 3 / 2 |
+| Time from accepted verdict to review event, in order | 587.207 s / 4.238 s | 0.334 s / 0.151 s |
+
+The author also fetched the new draft three times, bringing the desktop count to 45. The second review still spent 366.777 s between a compaction request and its event **before** the verdict. The last row measures only what happened after acceptance.
+
+### What survived compaction
+
+We recorded counts and digests at the provider adapters. The earlier audit lacks equivalent input measurements. All three first author inputs after compaction preserved the same 13 file digests with cumulative counts of 13, 26 and 36 reads. Each also carried a 211-character calculation excerpt, its code digest and positions 1–4 of 12 from the first search. The retry received those observations too. The first search had a summary, but no summary excerpt survived in the observation record. The author recovered the addresses and numerical result in the handoff. Repeated reads show that retaining a digest cannot establish that the author used the text.
+
+All 11 search, position and address combinations listed in the handoff matched the search records. The automatic check located both reader links at positions 3 and 8 of search 3. It also reported position 9 of search 2 for the same arXiv link. The handoff identified the intended search in prose. Full-text corroboration remains open.
+
+The external check integrated the audit's equations independently with fourth-order Runge–Kutta at 500 and 1,000 steps. For D = 4, 5 and 11, all nine tabulated numbers agreed to six decimal places. This checks the stated equations and rounding only. Godot verification remained WARN with runtime NOT_RUN. No browser or native rendering was checked in this audit.
+
+### Where reporting still disagreed
+
+Both first Reporter inputs after compaction carried the latest review digest and PARTIAL verdict. The delivered summary described the specific gaps in the second review. It also said the handoff and study had not been reread. The tools returned each twice before the last compaction. The log establishes retrieval only.
+
+In the earlier audit the Reporter saved a document before compaction and later denied saving it. This time it made **no** document write and reported that it could not write the named file. After submission the [controller](../apps/backend/src/ipc-server.ts) saved the same answer at that path and attached it. The 2,300-byte file contains its own non-delivery statement. This exposes a gap between submission and delivery. The previous save-then-compact sequence remains covered only by the offline regression on this build.
 
 ## What the correction established
 

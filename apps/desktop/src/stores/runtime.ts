@@ -225,6 +225,7 @@ export async function projectContextCommand(projectId: string, command: ProjectC
 
 type ExplorerCommand =
   | { type: 'EXPLORER_GET_STATE' }
+  | { type: 'EXPLORER_SET_COORDINATOR'; modelId: string | null }
   | { type: 'EXPLORER_CANCEL'; requestId: string }
   | { type: 'EXPLORER_RUN'; input: Pick<ExplorerSession, 'trigger' | 'focus' | 'modelId'> & {
       question: string; evidence: string; language: UiLocale;
@@ -246,6 +247,14 @@ export async function explorerCommand(projectId: string, command: ExplorerComman
   }
   return { error: 'EXPLORER_FAILED' };
 }
+
+const emptyMemory: MemorySummaryState = {
+  validityEpoch: 1, totalCount: 0, countsByKind: {}, countsByValidity: {},
+  heads: {}, entries: [], recentSignals: [],
+};
+type MemoryCommand =
+  | { type: 'MEMORY_ADD_GUIDANCE'; kind: 'norm' | 'preference'; content: string }
+  | { type: 'MEMORY_REMOVE_GUIDANCE'; memoryId: string };
 
 function createProjectState(
   projectId: string,
@@ -352,15 +361,6 @@ export const useRuntimeStore = defineStore('runtime', {
     lastPushReason: '',
     _pushListenerAttached: false,
     _lastDocRefreshAt: 0,
-    memorySummary: {
-      validityEpoch: 1,
-      totalCount: 0,
-      countsByKind: {},
-      countsByValidity: {},
-      heads: {},
-      entries: [],
-      recentSignals: [],
-    } as MemorySummaryState,
     modelCatalog: [
       {
         id: 'gpt-6.3-astra',
@@ -468,6 +468,9 @@ export const useRuntimeStore = defineStore('runtime', {
   }),
 
   getters: {
+    memorySummary(state): MemorySummaryState {
+      return (state.activeProjectId && state.projects[state.activeProjectId]?.memorySummary) || emptyMemory;
+    },
     projectList(state): ProjectUiState[] {
       return Object.values(state.projects);
     },
@@ -820,12 +823,8 @@ export const useRuntimeStore = defineStore('runtime', {
       if (snap.executionMode) proj.executionMode = snap.executionMode;
       if (typeof snap.stopped === 'boolean') proj.stopped = snap.stopped;
       if (typeof snap.safetyEpoch === 'number') proj.safetyEpoch = snap.safetyEpoch;
-      if (projectId === this.activeProjectId) {
-        this.pipelineRunning = Boolean(snap.pipelineRunning);
-        if (snap.memorySummary) {
-          this.memorySummary = snap.memorySummary;
-        }
-      }
+      if (projectId === this.activeProjectId) this.pipelineRunning = Boolean(snap.pipelineRunning);
+      if (snap.memorySummary) proj.memorySummary = snap.memorySummary;
       proj.internalSnapshot = {
         asOfSeq: snap.asOfSeq ?? 0,
         pendingMutationsCount: snap.pendingMutationsCount ?? 0,
@@ -882,18 +881,52 @@ export const useRuntimeStore = defineStore('runtime', {
       }
     },
 
+    async changeMemoryGuidance(projectId: string, command: MemoryCommand): Promise<string | null> {
+      const project = this.currentProject;
+      const send = getBridgeApi()?.sendCommand;
+      if (!project || project.projectId !== projectId || !send || project.memoryGuidancePending) return 'memory.saveFailed';
+      project.memoryGuidancePending = true;
+      const previous = project.memorySummary;
+      try {
+        const reply = await send({ id: crypto.randomUUID(), projectId, ...command });
+        const data = reply.data as MemorySummaryState | undefined;
+        if (!reply.ok || !data || !Array.isArray(data.entries) || !Array.isArray(data.recentSignals) ||
+            !data.heads || (data.guidanceEntries !== undefined && !Array.isArray(data.guidanceEntries))) {
+          switch (reply.error) {
+            case 'MEMORY_GUIDANCE_INVALID': return 'memory.invalid';
+            case 'MEMORY_GUIDANCE_NOT_FOUND': return 'memory.notFound';
+            case 'PROJECT_STOPPED_RESUME_REQUIRED': return 'memory.stopped';
+            default: return 'memory.saveFailed';
+          }
+        }
+        // A newer snapshot can arrive before the command reply. Never replace
+        // another project's summary or roll a newer removal back.
+        if (project.memorySummary === previous || (project.memorySummary?.validityEpoch ?? 0) < data.validityEpoch) {
+          project.memorySummary = data;
+        }
+        return null;
+      } catch {
+        return 'memory.saveFailed';
+      } finally {
+        project.memoryGuidancePending = false;
+      }
+    },
+
     async refreshProjectInspector(projectId?: string | null) {
       if (projectId === undefined) projectId = this.activeProjectId;
       if (!projectId || !this.projects[projectId]) return;
       const send = getBridgeApi()?.sendCommand;
       if (!send) return;
+      const previous = this.projects[projectId]?.memorySummary;
       const snapRes = await send({
         id: `snap-${Date.now()}`,
         type: 'STATUS_SNAPSHOT',
         projectId,
       });
       if (snapRes.ok && snapRes.data) {
-        this.applyProjectSnapshot(projectId, snapRes.data as Record<string, unknown>);
+        const data = snapRes.data as Record<string, unknown>;
+        this.applyProjectSnapshot(projectId, previous === this.projects[projectId]?.memorySummary
+          ? data : { ...data, memorySummary: undefined });
         if ((snapRes.data as { pipelineRunning?: boolean }).pipelineRunning) {
           this.schedulePipelinePoll(projectId);
         }
@@ -1900,9 +1933,7 @@ export const useRuntimeStore = defineStore('runtime', {
           const idx = proj.sessions.findIndex((s) => s.sessionId === sessionId);
           if (idx >= 0) proj.sessions[idx] = d.session;
         }
-        if (d.memorySummary) {
-          this.memorySummary = d.memorySummary;
-        }
+        if (d.memorySummary) proj.memorySummary = d.memorySummary;
         return d;
       }
       return null;

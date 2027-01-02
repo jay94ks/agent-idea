@@ -16,6 +16,8 @@ function mock({locale, darkMode}) {
   const projects = ['Alpha','Beta'].map(name => ({name, projectId:name,
     source:{kind:'LOCAL_FOLDER',canonicalIdentity:'/private/' + name}}));
   const states = {Alpha:{running:false},Beta:{running:false}};
+  const permissions = new Map();
+  const state = project => structuredClone({...states[project],coordinatorModelId:permissions.get(project)});
   const jobs = new Map();
   let emit, seq=0;
   const push = (projectId,stopped=false) => emit({kind:'RUNTIME_EVENT',projectId,seq:++seq,
@@ -29,6 +31,13 @@ function mock({locale, darkMode}) {
     states.Alpha = {running:false};
     emit({kind:'RUNTIME_EVENT',projectId:'Alpha',seq:++seq,reason:'CHECKLIST_UPDATED',
       snapshot:{...snapshot,checklistsFull:[{id:'c1',subject:'New brief',generation:2,state:'DOC'}]}});
+  };
+  window.consult = () => {
+    const modelId = permissions.get('Alpha');
+    if(!modelId) throw Error('No Coordinator permission');
+    states.Alpha={running:false,session:{requestId:'auto',origin:'coordinator',modelId,trigger:'review',
+      focus:'measurement',timestamp:456,result:{outcome:'none',summary:'Coordinator result',candidates:[]}}};
+    push('Alpha');
   };
   window.complete = (id, outcome='experiment') => {
     const {req, resolve} = jobs.get(id);
@@ -57,7 +66,17 @@ function mock({locale, darkMode}) {
     async sendCommand(req) {
       window.calls.push(structuredClone(req));
       const project=req.projectId;
-      if(req.type==='EXPLORER_GET_STATE') return {ok:true,data:structuredClone(states[project])};
+      if(req.type==='EXPLORER_GET_STATE') {
+        if(window.failState) return {ok:false,error:'private state failure'};
+        return {ok:true,data:state(project)};
+      }
+      if(req.type==='EXPLORER_SET_COORDINATOR') {
+        if(window.failPermission) return {ok:false,error:'private provider response'};
+        if(req.modelId===null) permissions.delete(project);
+        else permissions.set(project,req.modelId);
+        // No push. The initiating pane must reread server state even without a notification.
+        return {ok:true,data:state(project)};
+      }
       if(req.type==='EXPLORER_CANCEL') {
         if(req.requestId!==states[project].requestId) throw Error('Cancelled wrong job');
         states[project]={running:false};
@@ -103,6 +122,17 @@ async function check(browser,width,locale,darkMode) {
   const draft=page.locator('.composer-textarea');
   const project=name=>page.locator('.project-item').filter({hasText:name});
   const runs=()=>page.evaluate(()=>window.calls.filter(c=>c.type==='EXPLORER_RUN'));
+  const grants=()=>page.evaluate(()=>window.calls.filter(c=>c.type==='EXPLORER_SET_COORDINATOR'));
+  const enable=action('coordinator-enable'),disable=action('coordinator-disable');
+  const status=action('coordinator-status');
+  const off=locale==='ko'?'꺼짐':'Off';
+  const allow=async()=>{
+    await field('coordinatorModel').selectOption('gpt-role');
+    await enable.focus();
+    await page.keyboard.press('Enter');
+    await disable.waitFor();
+    await status.filter({hasText:'OpenAI · gpt-role'}).waitFor();
+  };
   const capture=async mode=>{
     const clipped=await pane.evaluate(el=>[el,...el.querySelectorAll('.card,.row,label,button,dt,dd,p,.summary')]
       .filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className||e.tagName));
@@ -121,6 +151,23 @@ async function check(browser,width,locale,darkMode) {
   assert.deepEqual(await choices('trigger'),['failure','tradeoff','assumption','review','opportunity']);
   assert.deepEqual(await choices('focus'),['implementation','architecture','framing','measurement','requirements','goal']);
   assert.deepEqual(await choices('model'),['gpt-role','claude-explore']);
+  assert.deepEqual(await choices('coordinatorModel'),['gpt-role','claude-explore']);
+  assert.equal(await field('coordinatorModel').inputValue(),'');
+  await status.filter({hasText:off}).waitFor();
+  assert.equal(await status.innerText(),off);
+  assert(await enable.isDisabled());
+  assert.equal((await grants()).length,0);
+  const note=await enable.evaluate(b=>document.getElementById(b.getAttribute('aria-describedby')).innerText);
+  assert.match(note,locale==='ko'?/질문과 근거/:/question and evidence/);
+  assert.match(note,locale==='ko'?/요금이 추가/:/Extra provider charges/);
+  assert.match(note,locale==='ko'?/파이프라인당 최대 한 번/:/one Quick Explorer call per pipeline/);
+  assert.match(note,locale==='ko'?/백엔드가 재시작/:/backend restarts/);
+  await capture('opt-in');
+  await allow();
+  const grant=(await grants())[0];
+  assert.deepEqual(grant,{id:grant.id,projectId:'Alpha',type:'EXPLORER_SET_COORDINATOR',modelId:'gpt-role'});
+  assert.equal(await field('model').inputValue(),'');
+  assert.equal((await runs()).length,0);
   assert.equal(await field('question').getAttribute('maxlength'),'1200');
   assert.equal(await field('evidence').getAttribute('maxlength'),'6000');
   assert.match(await pane.innerText(),locale==='ko'?/비용 미확정/:/Price unknown/);
@@ -145,6 +192,7 @@ async function check(browser,width,locale,darkMode) {
     return (await runs()).at(-1);
   }
   const first=await start();
+  assert(await disable.isVisible());
   assert.deepEqual(first,{id:first.id,type:'EXPLORER_RUN',projectId:'Alpha',input:{
     modelId:'claude-explore',trigger:'opportunity',focus:'goal',language:locale,
     question:'새로운 접근?',evidence:'Preserve the board',
@@ -160,11 +208,16 @@ async function check(browser,width,locale,darkMode) {
   assert.notEqual(first.id,second.id);
   await project('Beta').click();
   await page.waitForFunction(()=>document.querySelector('.explorer-pane [name=question]')?.value==='');
+  await status.filter({hasText:off}).waitFor();
+  assert.equal(await field('coordinatorModel').inputValue(),'');
+  assert.equal(await disable.count(),0);
   await page.evaluate(id=>window.complete(id),second.id);
   assert.equal(await pane.locator('.results').count(),0);
   assert.equal(await draft.inputValue(),'');
   await project('Alpha').click();
   await pane.locator('.rejection').waitFor();
+  assert(await disable.isVisible());
+  assert.match(await status.innerText(),/OpenAI · gpt-role/);
   assert.match(await pane.locator('.rejection').innerText(),/Reject on divergent input/);
   assert.match(await pane.locator('.results').innerText(),/456/);
   await capture('result');
@@ -186,6 +239,32 @@ async function check(browser,width,locale,darkMode) {
   assert.equal(await field('question').inputValue(),'새로운 접근?');
   assert(!await confirmation.isChecked());
   await capture('deep');
+  await page.evaluate(()=>window.consult());
+  await pane.locator('.results').filter({hasText:'Coordinator result'}).waitFor();
+  assert.match(await pane.locator('.results').innerText(),locale==='ko'?/조율자가 요청한 탐색/:/Requested by the Coordinator/);
+  await disable.click();
+  await status.filter({hasText:off}).waitFor();
+  assert.equal((await grants()).at(-1).modelId,null);
+  assert.equal(await field('coordinatorModel').inputValue(),'');
+  assert(await enable.isDisabled());
+  await page.evaluate(()=>{ window.failPermission=true; });
+  await field('coordinatorModel').selectOption('claude-explore');
+  await enable.click();
+  await pane.locator('[role=alert]').waitFor();
+  assert.equal(await status.innerText(),off);
+  assert(!(await pane.innerText()).includes('private provider response'));
+  // If an allowance went through but the subsequent GET failed, keep revocation accessible.
+  await page.evaluate(()=>{ window.failPermission=false; window.failState=true; });
+  await field('coordinatorModel').selectOption('gpt-role');
+  await enable.click();
+  await status.filter({hasText:locale==='ko'?'상태 미확인':'Status unknown'}).waitFor();
+  assert(!(await pane.innerText()).includes('private state failure'));
+  await page.evaluate(()=>{ window.failState=false; });
+  await disable.click();
+  await status.filter({hasText:off}).waitFor();
+  await allow();
+  await page.evaluate(()=>window.invalidate());
+  await confirmation.waitFor();
   for(const outcome of ['question','none']) {
     const next=await start();
     await page.evaluate(({id,outcome})=>window.complete(id,outcome),{id:next.id,outcome});
@@ -198,6 +277,13 @@ async function check(browser,width,locale,darkMode) {
   }
   await page.evaluate(()=>window.invalidate(true));
   await confirmation.waitFor({state:'detached'});
+  await disable.click();
+  await status.filter({hasText:off}).waitFor();
+  assert.deepEqual((await grants()).map(c=>[c.projectId,c.modelId]),[
+    ['Alpha','gpt-role'],['Alpha',null],['Alpha','claude-explore'],
+    ['Alpha','gpt-role'],['Alpha',null],['Alpha','gpt-role'],['Alpha',null],
+  ]);
+  assert.equal(await enable.count(),0);
   await page.evaluate(()=>{window.fail=true;window.invalidate()});
   await confirmation.check();
   await action('run').click();
@@ -209,7 +295,7 @@ async function check(browser,width,locale,darkMode) {
     (c.type!=='EXPLORER_RUN' && JSON.stringify(c).includes('Preserve the board'))));
   assert.deepEqual(unexpected,[]);
   assert.deepEqual(errors,[]);
-  console.log(width,locale,darkMode?'dark':'light','PASS · Explorer consent, cancellation, stale guard, draft only, Advanced + Deep');
+  console.log(width,locale,darkMode?'dark':'light','PASS · Explorer manual + Coordinator consent, project scope, revocation, cancellation, stale guard, draft only, Advanced + Deep');
   await page.close();
 }
 

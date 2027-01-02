@@ -2,13 +2,19 @@
 
 [한국어](ko/EXPLORER.md) · [Organizational research](ORGANIZATION.md) · [Roadmap](../MILESTONES.md)
 
-**Quick pilot · 2027-01-02.** The advisory session type is `Explorer`. Its main task is to find a way through a problem that resists the current approach. It can also explore a new opportunity in a healthy project. Quick runs on user request with one selected model, the supplied question and evidence, and any applicable project conventions. It has no tools or execution rights. Deep, Incubation, Experimental and the comparative study remain proposals. See the [verification ledger](IMPLEMENTATION_STATUS.md).
+**Quick pilot · 2027-01-02.** The advisory session type is `Explorer`. Its main task is to find a way through a problem that resists the current approach. It can also explore a new opportunity in a healthy project. Quick accepts a manual brief or an authorized Coordinator consultation. Both use one selected model, the supplied question and evidence, and applicable project conventions. It has no tools or execution rights. Deep, Incubation, Experimental and the comparative study remain proposals. See the [verification ledger](IMPLEMENTATION_STATUS.md).
 
 > Which assumption has every attempt left untouched? What small experiment would reveal whether changing it opens a new option?
 
+### Optional Coordinator consultations
+
+In Explorer, choose a separate model under **Coordinator consultations** and select **Allow automatic calls**. This project can use one additional paid Quick call per pipeline until you turn it off or the backend restarts. The model receives the Coordinator’s question and evidence and applicable guidance. It can differ from the planning model. Changing the setting does not start a request.
+
+An eligible Coordinator can decide to ask before a plan or scoped revision. Missing evidence alone calls for verification. The project work budget, cancellation and revision checks apply. A denied, stale or unavailable consultation leaves ordinary planning available. Manual runs stay independent. Permission does not turn every review failure into a new model call.
+
 ## Five independent triggers
 
-Any one condition is sufficient. The user may ask directly. The Coordinator may recommend a session and provide the evidence and cost ceiling. Start the pilot with explicit selection. Merge overlapping triggers into one request. Never manufacture an extra failure to qualify.
+Any one condition is sufficient. The user may ask directly. The Coordinator can consult Explorer during planning when the user enables automatic calls for this project. Merge overlapping triggers into one request. Never manufacture an extra failure to qualify.
 
 | Trigger | Entry evidence | Return | Common misclassification |
 |---|---|---|---|
@@ -74,7 +80,7 @@ Keep cross-project recall disabled. A later study could test a general principle
 
 - **Standalone advisory session.** Borrow separation from [Inspector](../apps/backend/src/inspector-agent.ts). Keep [RoleSchema](../packages/contracts/src/domain.ts) and [AssignmentBrief](../packages/contracts/src/proposals.ts) unchanged in the pilot. Start with an empty tool list and no direct filesystem, shell, Git, MCP, media, peer sends or long-term recall.
 - **Typed request and result.** The Controller fixes project, source message, generation vector, owner and safety epochs, input fingerprint, trigger, evidence references, deadline and budget. A candidate describes the challenged assumption, source, mechanism, mapping and its limits, prediction, baseline, test, failure condition and evidence. Inherit the intersection of input permissions. Keep hypotheses out of verified memory.
-- **Delivery.** Quick lets the user copy a proposal into a Conversation draft. For future Coordinator routing, distinguish requested, queued, included and decided. A [recorded session message](../apps/backend/src/live-tool-runner.ts) alone cannot establish delivery. Discard stale, revoked, cancelled or expired results. Do not extend ordinary work or review budgets. A recommendation cannot mark progress or pass a review.
+- **Delivery.** Quick lets the user copy a proposal into a Conversation draft. With permission, the planning Coordinator can call `explorer.consult` and receive the untrusted suggestion in the same turn. The tool event records the model, trigger, focus and outcome. Look in the specification for adoption or rejection. A [recorded session message](../apps/backend/src/live-tool-runner.ts) alone cannot establish delivery. Discard stale, revoked, cancelled or expired results. Do not extend ordinary work or review budgets. A recommendation cannot mark progress or pass a review.
 - **UI.** Offer exploration alongside the relevant work and through an independent entry point. Show trigger, constraints, data, provider and cost before launch. Lead each card with uncertainty and rejection criteria. Separate exploratory consent, experiment authorization and adoption. Use [Conversation holds](../packages/runtime/src/desk-requests.ts) only for work that really depends on the decision.
 - **Quick limits.** One concurrent session per project, one call, at most three candidates, 2,048 output tokens, 60 seconds and no automatic retry. Mark unknown prices explicitly. [The session](../apps/backend/src/explorer-session.ts) reserves project work tokens before the call and [settles usage](../packages/runtime/src/budget-allocator.ts) when known. Uncertain reservations remain open. The [paid Fusion trial](IMPLEMENTATION_STATUS.md#fusion--2027-01-02) recorded an unsuccessful first request and a later Mine Ring proposal. The comparison below remains open.
 

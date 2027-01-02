@@ -1,7 +1,9 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
-import { basename, join, relative } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import type { ForwardReference } from './assignment-feedback.js';
+import { ConsultationSchema } from './explorer-agent.js';
+import type { ReportEvidence } from './report-evidence.js';
 import { exhaustedTargets } from './live-evidence.js';
 import { recordResearchDocument, researchGuard, researchPath, type ResearchHistory } from './research-protection.js';
 import { deskRequestScope, isDeskKind, requestDecision } from './desk-decisions.js';
@@ -59,6 +61,7 @@ export interface LiveToolRunnerContext {
   signal?: AbortSignal;
   builtinAllowed?: (id: string) => boolean;
   offeredTools?: ReadonlySet<string>;
+  consultExplorer?: (brief: import('zod').infer<typeof ConsultationSchema>) => Promise<LiveToolCallResult>;
   referenceGrant?: (alias: string) => ReferenceGrant | undefined;
   intakeSource?: { id: string; text: string };
   deskSnapshot?: ProjectDomainState;
@@ -71,6 +74,8 @@ export interface LiveToolRunnerContext {
   /** Controller-owned hashes of documents created by this restricted investigation. */
   researchDocuments?: Map<string, string>;
   researchHistory?: readonly ResearchHistory[];
+  /** Ephemeral observations for this reporting turn only. */
+  reportEvidence?: ReportEvidence;
   runtime: ProjectRuntime;
   registry: CapabilityRegistry;
   skillManager: SkillManager;
@@ -104,6 +109,9 @@ export interface LiveToolCallResult {
   ok: boolean;
   output: string;
   summary: string;
+  /** Resolved runtime document, never the caller's spelling or an absolute path. */
+  documentReadRef?: string;
+  hostedError?: { status: number; category?: string };
   sourceChanged?: boolean;
   /** Session event metadata. No prompt, answer or raw reference addresses. */
   searchReceipt?: { id: string; hasSummary: boolean; sourceSha256: string[] };
@@ -282,13 +290,28 @@ export async function executeLiveToolCall(
         summary: 'Binary text read denied. Local file metadata only.',
       };
     }
-    return { ok: true, output: gw.readWorkspaceFile(readGrant, path), summary };
+    const output = gw.readWorkspaceFile(readGrant, path);
+    if (call.name === 'documents.read' || (ctx.role === 'reporter' && ctx.reportEvidence)) {
+      const ref = relative(realpathSync(ctx.workspaceRoot), file).split(sep).join('/');
+      if (ref.length <= 512 && !/[\\\p{Cc}\p{Cf}]/u.test(ref) && redactSecrets(ref) === ref) {
+        if (ctx.role === 'reporter') ctx.reportEvidence?.read(ref, output);
+        if (call.name === 'documents.read' && ref.startsWith('.agent-idea/docs/')) return { ok: true, output, summary, documentReadRef: ref };
+      }
+    }
+    return { ok: true, output, summary };
   };
 
   try {
     if (ctx.signal?.aborted) throw new Error('PROJECT_STOPPED_RESUME_REQUIRED');
     if (ctx.assignmentCurrent?.() === false) throw new Error('STALE_ASSIGNMENT');
     if (ctx.offeredTools && !ctx.offeredTools.has(call.name)) throw new Error('TOOL_NOT_OFFERED');
+    if (call.name === 'explorer.consult') {
+      const brief = ConsultationSchema.safeParse(args);
+      if (!ctx.offeredTools?.has(call.name) || ctx.role !== 'coordinator' || !ctx.consultExplorer || !brief.success) {
+        return { ok: false, output: '{"error":"EXPLORER_DENIED"}', summary: 'Explorer request denied' };
+      }
+      return await ctx.consultExplorer(brief.data);
+    }
     if (call.name === 'reference.read') {
       try {
         const { alias, path = '.', offset = 0 } = args;
@@ -648,6 +671,7 @@ export async function executeLiveToolCall(
       }
       researchGuard(ctx)(relPath);
       const written = gw.writeRuntimeDocument(writeGrant, relPath, content);
+      if (ctx.role === 'reporter') ctx.reportEvidence?.saved(relPath, content);
       if (existing) {
         const ack = await ctx.runtime.commitDurableMutation(
           `doc-${existing.id}-${ctx.clock.now()}`, existing.id, 'CHECKLIST_COMMITTED', ctx.role,
@@ -1088,11 +1112,14 @@ export async function executeLiveToolCall(
         throw new Error('REPORT_TARGET_INCOMPLETE');
       }
       if (!summary) throw new Error('REPORT_SUMMARY_REQUIRED');
-      ctx.onReportSubmitted?.({ kind, summary, checklistIds, verdict });
+      const reconciled = ctx.reportEvidence?.reconcileReads(summary) ?? summary;
+      const conflict = ctx.reportEvidence?.checkSubmission(reconciled, verdict);
+      if (conflict) throw new Error('REPORT_EVIDENCE_CONFLICT: ' + conflict);
+      ctx.onReportSubmitted?.({ kind, summary: reconciled, checklistIds, verdict });
       ctx.onStateChanged?.('REPORT_SUBMITTED');
       return {
         ok: true,
-        output: JSON.stringify({ published: true, kind, verdict, checklistIds }),
+        output: JSON.stringify({ published: true, kind, verdict, checklistIds, reconciledRetrievals: reconciled !== summary }),
         summary: `Published ${kind} report (${verdict})`,
       };
     }
@@ -1198,7 +1225,18 @@ export async function executeLiveToolCall(
           input: search ? value : `Execute this Python code verbatim. Return the exact output:\n${value}`,
         }),
       });
-      if (!resp.ok) throw new Error(`${tool.type.toUpperCase()}_${resp.status}`);
+      if (!resp.ok) {
+        // Providers can echo the query or code in an error. Retain only recognized categories.
+        const payload = await resp.json().catch(() => null) as { error?: { code?: unknown; type?: unknown } } | null;
+        if (ctx.signal?.aborted) throw new Error('PROJECT_STOPPED_RESUME_REQUIRED');
+        const category = [payload?.error?.code, payload?.error?.type].find((value): value is string =>
+          typeof value === 'string' && ['invalid_request_error', 'invalid_value', 'invalid_type', 'unsupported_value',
+            'unsupported_parameter', 'missing_required_parameter', 'context_length_exceeded', 'model_not_found',
+            'rate_limit_exceeded', 'insufficient_quota', 'server_error'].includes(value));
+        const error = `${tool.type.toUpperCase()}_${resp.status}${category ? ':' + category : ''}`;
+        return { ok: false, output: JSON.stringify({ error }), summary: 'Tool error: ' + error,
+          hostedError: { status: resp.status, category } };
+      }
       const json = await resp.json() as {
         output_text?: string;
         output?: Array<{ type?: string; status?: string; action?: { sources?: Array<{ url?: string }> };
