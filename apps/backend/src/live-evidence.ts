@@ -5,6 +5,18 @@ import { isXaiMediaTool } from './xai-media.js';
 
 export const LIVE_ATTEMPT_LIMIT = 2;
 
+/** A hint for a second intake check. This never enqueues work on its own. */
+export function needsIntakeCheck(text: string): boolean {
+  const request = text.trim();
+  if (!request || request.startsWith('/status')) return false;
+  // JS \b misses Hangul. Match an actual request ending, not the mention of a study.
+  if (/(?:연구|조사|탐구|분석)(?:를|을)?\s*해\s*(?:줘|주세요|주시기 바랍니다|주십시오)(?=$|[\s.!。！])/u.test(request) ||
+      /^(?:please\s+(?:research|investigate)|investigate|research\s+(?:whether|how|why|what))\s+\S/im.test(request)) return true;
+  return request.length >= 30 &&
+    (/\b(add|build|create|implement|upgrade|fix|refactor|design|test|verify|render)\b/i.test(request) ||
+      /(?:만들어|(?:추가|구현|수정|업그레이드|개선|개발|적용)해)\s*(?:줘|주세요|주십시오)(?=$|[\s.!。！])/u.test(request));
+}
+
 export function liveAttempts(ms: MilestoneRecord): number {
   if (ms.liveAttemptCount !== undefined) return ms.liveAttemptCount;
   // Before D-4.19-R, the Controller only stored the number in the handoff path.
@@ -70,10 +82,14 @@ export interface ExecutorAssignment {
   generationVector: MilestoneRecord['targetChecklistGenerations'];
   handoffRef: string;
   implementation: boolean;
+  investigation?: boolean;
+  /** Local to this attempt. Never import receipts from a warm session's history. */
+  searchReceipts?: Array<{ id: string; sources: number; hasSummary: boolean }>;
   handoffWritten: boolean;
 }
 
 const rejectionMessages = {
+  EMPTY_RESEARCH_HANDOFF: 'Write the research findings, evidence and limitations in the assigned HANDOFF.',
   EXECUTOR_CHECKLIST_ID_FORBIDDEN: 'Executors cannot set checklistId. Omit that field and write the assigned HANDOFF using docRef and content.',
   WRONG_HANDOFF_REF: 'Wrong assignment HANDOFF reference. Use the exact current handoffRef.',
   HANDOFF_NOT_WRITTEN: 'The assigned HANDOFF has not been written. Complete documents.write successfully before execution.checkpoint.',
@@ -85,6 +101,8 @@ function assignmentTarget(call: ToolCallItem, assignment: ExecutorAssignment):
   if (!key) return 'unchanged';
   const args = (call.parsedArguments ?? {}) as Record<string, unknown>;
   if (Object.hasOwn(args, 'checklistId')) return 'EXECUTOR_CHECKLIST_ID_FORBIDDEN';
+  if (key === 'docRef' && assignment.investigation &&
+      (typeof args.content !== 'string' || !args.content.trim())) return 'EMPTY_RESEARCH_HANDOFF';
   if (key === 'handoffRef' && !Object.hasOwn(args, key)) {
     return assignment.handoffWritten ? 'unchanged' : 'HANDOFF_NOT_WRITTEN';
   }
@@ -117,8 +135,17 @@ export function assignmentRejection(call: ToolCallItem, assignment: ExecutorAssi
   return { ok: false, summary, output: JSON.stringify({ error, expected: assignment.handoffRef, guidance: summary }) };
 }
 
-export function executorReminder(round: number, limit: number, implementation = true, saved = false, reads = 0): string | undefined {
+export function executorReminder(round: number, limit: number, implementation = true, saved = false, reads = 0, investigation = false): string | undefined {
   const remaining = limit - round;
+  if (investigation && !implementation) {
+    if (remaining === 1) return 'Final tool round. Submit research findings, sources, document paths and remaining uncertainty in the assigned HANDOFF, then execution.checkpoint.';
+    if (remaining === 2) return 'Finish the research synthesis and check citations and document links now. Reserve one round for the assigned HANDOFF and checkpoint.';
+    if (round === Math.floor(limit / 2) || reads >= 2) {
+      return (saved ? 'Check the research documents against primary sources.' : 'Synthesize the investigation into a reader-facing result now.') +
+        ' Distinguish evidence, model-dependent predictions, hypotheses and unknowns. A justified limit or negative finding is useful.';
+    }
+    return;
+  }
   if (remaining === 1) return 'Final tool round. Write the assigned HANDOFF and execution.checkpoint now. Distinguish verified work, failed checks and pending items.';
   if (remaining === 2) return 'Two tool rounds left. Verify the actual result, identify any unfinished work and reserve the last round for the HANDOFF and checkpoint.';
   if (round === Math.floor(limit / 2) || reads >= 2) {

@@ -277,12 +277,18 @@ describe('M1B OpenAIResponsesProvider & Prompt Composition', () => {
       const names = p.tools.map(t=>t.name);
       expect(Object.values(receipts).filter(name=>names.includes(name))).toEqual([receipts[role]]);
       expect(p.instructions).toContain(receipts[role]);
-      expect(p.manifest.roleContractVersion).toBe(role === 'conversation' ? '1.4.6' : role === 'executor' ? '1.4.5' : '1.4.4');
+      const versions = {conversation:'1.4.7',coordinator:'1.4.5',executor:'1.4.6',reviewer:'1.4.5',reporter:'1.4.4'};
+      expect(p.manifest.roleContractVersion).toBe(versions[role]);
+      if (role === 'coordinator') expect(p.instructions).toContain('simulation-modeling and scientific-visualization');
+      if (role === 'executor') expect(p.instructions).toContain('bind the sampled result');
+      if (role === 'reviewer') expect(p.instructions).toContain('with captions excluded');
       expect(names.includes('feedback.forward')).toBe(role === 'conversation');
       if (role === 'conversation') {
         expect(names).not.toContain('sessions.send');
         expect(p.instructions).toContain('feedback.forward');
         expect(p.instructions).toContain('plan-review');
+        expect(p.instructions).toContain('INVESTIGATE');
+        expect(p.tools.find(tool => tool.name === 'intake.propose')?.description).toContain('INVESTIGATE');
         expect(p.tools.find(tool => tool.name === 'ui.render_widget')?.description).toContain('targets');
       }
       if (role === 'reviewer') {

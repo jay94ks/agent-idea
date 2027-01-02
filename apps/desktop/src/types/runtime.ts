@@ -176,6 +176,7 @@ export interface DeliverableDiscoveryResult {
   testFiles: string[];
   packageScripts: Record<string, string>;
   suggestedEntry?: string;
+  suggestedVerificationEntry?: string;
   suggestedTestCommand?: string;
   suggestedBuildCommand?: string;
   suggestedLintCommand?: string;
@@ -199,6 +200,16 @@ export interface DeliverableVerificationResult {
     inlinedAssetsCount: number;
     checkedFilesCount?: number;
     brokenLinks?: Array<{ file: string; target: string }>;
+    incompleteReason?: string;
+    godot?: {
+      projectPath: string;
+      projectSha256?: string;
+      mainScenePath?: string;
+      mainSceneSha256?: string;
+      sourceStatus: 'FOUND' | 'INVALID' | 'UNRESOLVED';
+      runtime: 'NOT_RUN';
+      reason?: string;
+    };
     detectedFormats?: string[];
   };
   buildRun?: CommandVerifyResult;
@@ -304,6 +315,7 @@ export interface ChecklistInspectItem extends DecisionHolds {
   generation: number;
   state: string;
   activeDocumentRef?: string;
+  specification?: { generation: number; sha256: string };
 }
 
 export interface MilestoneInspectItem extends DecisionHolds {
@@ -339,7 +351,7 @@ export interface RuntimeInternalSnapshot {
   pendingMutationsCount: number;
   safetyEpoch: number;
   ownershipEpochs: Record<string, number>;
-  budgetUsedTokens: number;
+  budgetUsedTokens?: number;
   persistenceMetrics?: {
     queueDepth: number;
     highestContiguousAckedSeq: number;

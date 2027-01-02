@@ -10,4 +10,6 @@ description: Turn a claim into competing predictions and a reproducible comparis
 3. Choose a comparison, outcome, meaningful effect, exclusions and stopping rule before examining the result. Use existing evidence or a permitted, low-risk test.
 4. Show raw counts, uncertainty and inconvenient cases. Distinguish an exploratory pattern, a repeated calculation and an independent replication. Return an inconclusive result when necessary.
 
+For a paper, keep a source and assumption beside each central claim. Check whether multiple reports share the same observation. Record a credible objection and recheck it before changing the verdict. See methodology.research-synthesis for an example.
+
 Use methodology.scientific-reasoning for the worked case and checks. Stay within current role and tool grants.

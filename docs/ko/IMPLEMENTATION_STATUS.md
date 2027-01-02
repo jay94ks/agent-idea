@@ -6,15 +6,72 @@
 
 | 범위 | 확인한 결과 | 검증 한계 |
 | --- | --- | --- |
-| 런타임과 백엔드 | WSL에서 빌드, 타입 검사와 결정론적 검사 215건 통과 | 실서비스 모델 호출과 Windows 패키징은 별도입니다. |
+| 런타임과 백엔드 | WSL에서 빌드, 타입 검사와 자동 검사 278건 통과 | 실서비스 모델 호출과 Windows 패키징은 별도입니다. |
 | 데스크톱 | 프로젝트 문맥·Explorer·질문 카드는 각각 언어·테마·폭 조합 8건, 가독성은 화면 9종과 관찰자 폭 3종 통과 | 빌드한 화면에 모의 브리지를 연결한 브라우저 검사입니다. |
 | 제공업체 | Fusion은 OpenAI와 Anthropic 혼합, Fighter는 Claude로 진행했습니다. xAI 음성 생성 2건에 성공했습니다. | xAI 대화·이미지·영상 실호출은 하지 않았습니다. 배치 처리는 [연구](BATCH_MODE.md) 단계입니다. |
 | 게임 예제 | Miner 최초 Vulkan 감사는 실패했습니다. 별도 C++ 재제출본과 Fighter, Fusion은 아래에 대상 환경 검증 결과를 기록했습니다. | 내부 판정과 특정 실행본의 실제 동작, 재미를 따로 평가합니다. |
 | 프로젝트 기능 | 질문 카드에 작업 차단 조건을 연결하고, 참조 폴더를 읽기 전용으로 열며, 안전한 시점에 지침을 갱신합니다. Quick Explorer는 제안을 담당합니다. | 유료 지침 검토, 심층 탐구와 단일 모델 대조 실험은 미실행 또는 제안 단계입니다. |
 
+## M4.66 · 2027-01-02
+
+[연구 요청 20회](BLACK_HOLE.md)를 마친 뒤 Agent Idea를 개선하고 예제 파일 36개를 모두 보존했습니다. 마지막 감사는 PARTIAL, 마일스톤은 BLOCKED 상태입니다. 감사를 다시 받기 위한 모델 호출은 하지 않았습니다.
+
+| 확인 범위 | 회귀 검사 근거 |
+| --- | --- |
+| 현재 작업과 소유권 | [문서 검사](../../tests/integration/live-tools-and-docs.test.ts)로 접수 문서, 보충 명세, 이전 세대, 내용 변경, 파일 누락을 구분했습니다. [배정 검사](../../tests/integration/executor-assignment.test.ts)로 배정과 검토 범위를 확인했습니다. [보호 검사](../../tests/integration/research-protection.test.ts)에 재시작, 저널 실패, 구조화 편집과 삭제, 경로 별칭을 포함했습니다. |
+| 근거와 보고 | [압축과 재시도](../../tests/integration/research-tool-evidence.test.ts)를 거쳐도 작성자와 검토자 기록을 구분합니다. [보고 검사](../../tests/integration/report-delivery.test.ts)로 중복 호출, 미제출, 접수 후 모델 오류를 확인했습니다. |
+| 중지 | [역할 스트림 검사](../../tests/integration/live-watch-push.test.ts)로 늦은 진행 알림, 최대 2초 대기, 다른 프로젝트와 재개 동작을 확인했습니다. [압축 검사](../../tests/integration/stop-compaction.test.ts)로 지연된 요약의 기억 반영을 막는지 확인했습니다. 원격 검색과 코드 실행 취소에는 모의 전송을 사용했습니다. |
+| 네이티브 대상 | [검증기 검사](../../tests/integration/godot-verification.test.ts)와 연구 예제 사본으로 HTML 미리보기와 Godot 장면을 구별했습니다. 검사기가 네이티브 소스 두 파일을 찾아 WARN과 실행 상태 NOT_RUN을 표시했습니다. |
+
+M4.64에 적은 WSL 빌드와 타입 검사에 성공했고 전체 Vitest에서 QEMU를 포함해 **45개 파일 278건**이 통과했습니다. Vite의 대형 번들 경고가 있었습니다. 줄바꿈을 통일해 대조한 Electron 추적 파일 9개가 빌드 결과와 일치했습니다. `node tests/e2e/backend-disconnect.cjs`가 통과했습니다. 설치된 Edge와 모의 IPC로 `node tests/e2e/desktop-readability.cjs`의 화면 9종과 관찰자 폭 3종을 확인했습니다. [Godot 화면 검사](../../tests/e2e/desktop-godot.cjs) 중 한 번은 위젯 동작을 기다리다 시간 초과가 발생했습니다. 같은 빌드에서 `node tests/e2e/desktop-godot.cjs`를 두 번 연속 재실행해 매번 8개 조합 전부 통과했습니다. 시간 초과 원인은 확인되지 않았습니다.
+
+새 연구 파일 작성에 성공하면 보호 경로를 저널에 기록합니다. 파일 생성 직후 저장 전에 강제 종료되면 기록이 남지 않을 수 있습니다. 과거 파일을 식별하려면 세션과 배정 이력이 남아 있어야 합니다. 호스트에서 직접 수정하는 작업에는 이 보호가 적용되지 않습니다. 검토자는 한 차례에 해당 과제가 새로 만든 파일 최대 16개, 파일당 512 KiB까지 대조합니다. 과학적 타당성을 보장하지는 않습니다. 설치 프로그램 빌드와 추가 유료 실행은 하지 않았습니다.
+
+## M4.65 · 2027-01-02
+
+[한국어 종합 재검토](../../examples/black-hole/godot/review-ko.md)는 보완 후에도 PARTIAL이었습니다. [외부 대조 목록](../evidence/black-hole-review.json)으로 문서 하나가 추가됐고 기존 Godot 파일 26개가 보존됐음을 확인했습니다. [연구 종합](../../fixtures/methodologies/research-synthesis/METHODOLOGY.md)에는 파일명 선택 시 기존 자료를 보존하도록 안내했습니다. [시뮬레이션 모델링](../../fixtures/methodologies/simulation-modeling/METHODOLOGY.md)과 [과학 시각화](../../fixtures/skills/scientific-visualization/SKILL.md)에는 실제 물리 좌표를 기준으로 비교하도록 명시했습니다. 50% 진행률에서 4차원과 11차원의 반경 비율은 각각 1.019933과 1.105698이었습니다. 이 지침은 라이브 시험 결과를 보고 보완했습니다. 아래 WSL 빌드, 타입 검사와 Vitest 명령을 다시 실행해 41개 파일의 255/255건을 통과했습니다. 후속 실사용에서 어떤 효과가 있을지는 아직 측정하지 않았습니다.
+
+## M4.64 · 2027-01-02
+
+연구 17회차에 코디네이터가 이전 과제의 복구를 계획하고 별도 체크리스트의 새 세대를 누락했습니다. 초기 계획을 제출한 뒤 배정 가능한 세대마다 대상 계획이 있는지 확인하도록 수정했습니다. 기존 한도인 1회·최대 4라운드 안에서 누락된 대상만 보완하며 기존 마일스톤 ID를 재사용할 수 없습니다. 누락이 남으면 코디네이터 이벤트와 보고자에게 전달합니다. [오프라인 회귀 검사](../../tests/integration/coordinator-coverage.test.ts) 세 건은 재시도, 의존성 대기, 권한 범위, 보호·소진된 과제와 미완성 계획을 다룹니다. 실제 모델이 매번 계획을 제출한다는 보장은 없습니다.
+
+별도 WSL 사본에서 `corepack pnpm -r build`와 `corepack pnpm -r typecheck`를 통과했습니다. `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`으로 QEMU 기동 검사를 포함한 41개 파일의 테스트 255건이 모두 통과했습니다. Vite가 큰 번들에 대한 경고를 냈습니다.
+
+## M4.54–M4.63 · 2027-01-02
+
+D-4.54부터 D-4.57까지는 변형, 조건부 기능 상실, 국소 원자쌍 실험과 직접 관측을 구분합니다. [독립 광선 검사](../../tests/e2e/black-hole-sky.cjs)에서 이전 그림자 반경 오류가 드러났습니다. 장면 상태 검사를 통과한 뒤에도 [같은 순간의 영상 검사](../../tests/e2e/black-hole-pixels.cjs)로 거의 보이지 않는 차이를 검출했습니다. 수치와 범위는 [연구 일지](BLACK_HOLE.md)에 있습니다.
+
+D-4.58은 기본 카탈로그에 [시뮬레이션 모델링](../../fixtures/skills/simulation-modeling/SKILL.md)과 [과학 시각화](../../fixtures/skills/scientific-visualization/SKILL.md)를 추가합니다. [역할 지침](../../ROLE_PROMPTS.md)에서는 보이는 변화를 계획하고 구현하는 일과 독립 검토를 구분합니다. [카탈로그 검사](../../tests/integration/methodologies.test.ts)는 링크 탐색과 읽기 허용·회수를 확인합니다. [합성 대조군](../../tests/integration/domain-cases.test.ts)은 수치 수렴과 허용 오차, 대상의 변위와 자막·카메라 변화를 구분합니다. 별도 WSL 사본에서 `corepack pnpm -r build`, `corepack pnpm -r typecheck`, `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`이 통과했고 총 40개 파일에서 252개 검사를 통과했습니다. Vite의 큰 청크 경고가 있었습니다. 별도로 12회차에서 조율자와 실행자가 모두 실제로 자료를 읽었습니다.
+
+D-4.59~D-4.61은 [연구 일지](BLACK_HOLE.md)에 회전 궤도와 부분 단절, 내부 모식도 및 장면 판독을 기록했습니다. 14회차 첫 후보의 상세 검사에서 창 없이 읽은 MultiMesh 좌표는 모두 0이었고 Vulkan에서는 계산 위치와 일치했습니다. 15회차 마지막 후보의 Windows GPU 검사로 800 × 500과 1152 × 720 각각 73장을 확인했습니다. 재생 38%로 돌아왔을 때 외형·내부·골격은 비교 영역에서 모두 일치했습니다. 해당 후보의 상세 검사는 드라이버 함수 이름 오류로 시작하지 못했습니다. 16회차에 한 줄을 수정한 뒤 같은 검사 사본에서 자체 모형 검사와 상세 검사, Vulkan 창에서의 상세 검사가 통과했습니다.
+
+D-4.62에서 코디네이터를 프로젝트에 한해 Claude Opus 5.6으로 바꿨습니다. 16회차의 두 실행 담당자는 GPT-6.2 Sol이었습니다. [4~11차원 부록](../../examples/black-hole/godot/dimensions-ko.md)의 8행이 [독립 수치 검사](../../tests/e2e/black-hole-dimensions.cjs)를 통과했습니다. 한 실행이 중지 승인 후에도 종료되지 않았습니다. 다시 열었을 때 이전 작업 파일은 남았고 검색 영수증과 사용량 일부가 복구된 세션에서 보이지 않았습니다. [체크리스트·마일스톤 대조](BLACK_HOLE.md)는 문서 작성과 상태 변경, 새 대상과 재시도를 구별합니다.
+
+D-4.63에서는 한 세대의 계획 누락과 구현 중단을 거쳐 [5·6번 화면](../../examples/black-hole/godot/research-ko.md)을 연결했습니다. 14세대 내부 판정은 PARTIAL입니다. 외부에서 Godot 4.8 Forward+ Vulkan으로 프로젝트 자체 검사 세 건과 [질점 간격·신호 검사](../../tests/e2e/black-hole-research.gd), 두 창 크기에서 각 92장씩의 화면 검사를 통과했습니다. 조작 안내로 덮인 원래 연구 자료는 [별도 보존](../black-hole-research-r14.ko.md)했습니다. 고차원·가상 감각·팽창 가설은 각각 다른 모형의 가정입니다.
+
+## M4.37–M4.53 및 M5.1 · 2027-01-02
+
+- **연구 배정**에서 새 연구가 접수 시점에는 `INVESTIGATE`였으나 실행자에게 검증 전용 지시가 전달됐습니다. D-4.37은 배정과 검토까지 연구 의도를 유지합니다. 담당자는 지정 범위에서 새 Markdown·HTML을 만들고 외부 변경이 없는 자신의 파일을 수정할 수 있습니다. 기존 검토는 읽기 전용입니다. 연구 인계 문서 없이 모의 PASS를 보내면 PARTIAL이 되고 2회째에는 BLOCKED가 됐습니다. 구세대 작업, 권한 철회와 검토 근거는 [배정 검사](../../tests/integration/executor-assignment.test.ts)에서 확인합니다.
+- **문서 검사**에서 빈 폴더와 없는 HTML 절을 통과시키던 문제가 있었습니다. D-4.38 이후 두 경우와 Markdown 대상·CSS 누락이 모두 실패했고 정상 Markdown과 HTML은 통과했습니다. [문서 검사](../../tests/integration/document-verification.test.ts)는 문서 간 앵커와 검사 한도도 다룹니다. 과학적 타당성은 별도 평가합니다.
+- **연구 지원**에서 D-4.39는 로컬 네트워크 제한과 원격 권한을 구분합니다. D-4.40과 D-4.42는 연구 종합과 유사 개념 탐색을 추가해 스킬 26개, 방법론 30개가 됐습니다. D-4.43은 반환된 참고문헌 순서를 호출 세션과 연결하고 해당 검토에 검색 기록을 최대 24건 제공합니다. [도구 검사](../../tests/integration/live-tools-and-docs.test.ts)와 [시험 연구 일지](BLACK_HOLE.md)에 실제 채택 여부와 한계를 구분했습니다.
+- **사용량**에서 D-4.41은 WORK 원장과 세션별 관측치를 따로 표시합니다. 일반 모델 호출과 원격 도구 비용 정산은 과제로 남았습니다. [세션 집계 검사](../../tests/integration/inspector-session-usage.test.ts)와 `node tests/e2e/desktop-readability.cjs`가 통과했습니다. Edge 모의 브리지로 영어·한국어 긴 숫자를 포함해 화면 9종, 관찰자 폭 3종을 검사했습니다. 실제 데스크톱 브리지와 공급자 인증 정보는 이 화면 검사에 사용하지 않았습니다.
+- **재현**은 WSL 별도 사본에서 `corepack pnpm -r build`, `corepack pnpm -r typecheck`, `AGENT_IDEA_QEMU_SMOKE=1 corepack pnpm exec vitest run --pool=threads --poolOptions.threads.singleThread --testTimeout=120000 --hookTimeout=120000`으로 진행했습니다. 초기 검사에서 예전 배정 안내를 기대한 단언을 제한 모드 연구 문구에 맞게 수정했습니다. 전체 빌드 및 타입 검사와 231건 통과 후 D-4.43에서 백엔드 빌드·타입 검사 및 **40개 파일 233건**을 통과했습니다. 실제 연구에서 체크포인트 완료 후 응답 시간이 초과돼 D-4.44에 정상·중단 인계 사례 8건을 추가했습니다. 최종 소유권·지침 검사 반영 후 전체 빌드, 타입 검사와 **40개 파일 241건**을 통과했습니다. 세 번째 유료 요청은 그전 D-4.43 빌드로 진행했습니다. Windows 패키징은 실행하지 않았습니다.
+
+D-4.45는 3차 실행의 수치 반례를 물리와 연구 절차에 반영했습니다. 재검사도 241건을 통과했습니다. 별도 [브라우저 회귀 검사](../../tests/e2e/black-hole.cjs)로 계산과 정정된 설명을 오프라인에서 확인했습니다. 첫 헤드리스 실행 도구에는 Electron 호스트 RPC 처리기가 빠져 있었습니다. 후속 검토에는 Xvfb에서 해당 HTML만 허용한 실제 창 검증기를 연결했습니다. 재시작 후 프로젝트에 D-4.43 검색 기록 네 건이 보존됐습니다. D-4.46은 검토자의 허가된 본문에 식별자와 주소가 모두 있을 때 동일 프로젝트의 성공 기록에서 대조한 순번을 제공합니다. 읽은 텍스트의 처음 262,144 UTF-16 코드 단위, 식별자 24개, 링크 256개와 한 도구 묶음당 대조 결과 24개로 제한합니다. 일치하지 않은 주장은 미검증으로 남깁니다.
+
+D-4.47은 프로젝트 전체 중지 시 대기 중인 역할별 모델 호출을 취소합니다. 별도 압축이나 실행 중인 원격 도구는 취소 범위 밖입니다. [검색 기록 검사](../../tests/integration/executor-assignment.test.ts) 6건과 [중지 격리 검사](../../tests/integration/live-watch-push.test.ts)를 추가해 총 248건이 통과했습니다. 백엔드 빌드와 타입 검사도 통과했습니다. 이 검사에는 모의 응답을 사용했습니다.
+
+D-4.48에서 작업 공간 바로 아래 Godot 프로젝트에 모델을 로컬로 가져오는 기능을 추가했습니다. 첫 검사에서 249건 중 248건이 통과했습니다. `offline`을 생략한 기존 Claude 재시도 검사에서 루트 모델 두 건이 거부돼 루트에만 기본값을 복구했습니다. 하위 경로는 명시 조건을 유지합니다. D-4.49는 패치가 맞지 않을 때 탭과 공백을 설명합니다. 백엔드 빌드와 타입 검사, [가져오기와 패치 경계](../../tests/integration/live-tools-and-docs.test.ts) 및 [Claude 재시도](../../tests/integration/claude-output-limit.test.ts)를 포함한 전체 **40개 파일 250건**이 통과했습니다.
+
+D-4.50은 [연구 사례](BLACK_HOLE.md)에 [외부 수치 검사](../../tests/e2e/black-hole-numerical.gd)를 추가합니다. D-4.51은 [물리 절차](../../fixtures/methodologies/physics/METHODOLOGY.md)에 역함수 독립 검산, 임계점 연속성과 표시 배율을 반영합니다. 구문 오류에도 가져오기가 종료 코드 0을 반환했고 출력 형식 오류 여섯 건 뒤에 검사 스크립트가 PASS를 표시해 D-4.52에서 [네이티브 실행 검사](../../fixtures/methodologies/3d-renderer-architecture/examples/vulkan-checks.md)를 보완했습니다. 전체 빌드와 타입 검사가 통과했습니다. 마지막 지침 변경 후 타입 검사와 검토자의 연결 문서 접근을 포함한 250건도 다시 통과했습니다.
+
+D-4.53은 [물리 연습](../../fixtures/methodologies/physics/examples/case.md)과 [창 회귀 검사](../../tests/e2e/black-hole-views.gd)를 보완합니다. 양 끝 값이 맞아도 마이크로미터 단위에서 갑작스러운 변화가 일어났습니다. 800 × 500과 1152 × 720 두 창에서 재현했습니다. 회귀 검사는 중간값과 패널 겹침을 측정합니다.
+
+[네이티브 연구 사례](../../examples/black-hole/godot/README.md)는 승인된 요청 9회로 첫 검증 기준본에 도달했습니다. 전체 연구에서 원격 검색 43건과 원격 계산 12건이 기록됐습니다. [연구 일지](BLACK_HOLE.md)는 세션 사용량과 요금, 내부 PARTIAL 판정과 독립 Windows Vulkan 검사를 구분합니다. 보존한 연구 파일 21개가 관리 작업 공간과 일치했습니다. 해당 Godot 기준본 12개 파일에서 자체 검사 두 개와 독립 수치 검사, 창 검사가 모두 통과했습니다. Windows 앱 설치 프로그램은 빌드하지 않았습니다.
+
 ## M4.34–M4.36 — 기본 내장 작업 절차 · 2027-01-02
 
-[카탈로그 사용법](GETTING_STARTED.md#새-내장-스킬과-방법론-사용하기)에 15쌍을 추가해 현재 스킬 24개, 방법론 28개입니다. WSL과 Windows 사이의 전달, 과학적·공학적 추론, 알고리즘, FSM과 HFSM, 세 과학 분야, 음악과 효과음, 캐릭터 모델링, 일러스트, 시안 선정, 3D 월드에 각각 사례와 미실행 상태의 JSON 예제를 넣었습니다. 사용한 자료는 각 방법론에 연결하고 예시에는 외부 원본 에셋을 포함하지 않았습니다. 생화학은 기초 개념과 무해한 자료 해석으로 제한했습니다.
+[카탈로그 사용법](GETTING_STARTED.md#새-내장-스킬과-방법론-사용하기)에 15쌍을 추가해 당시 스킬 24개, 방법론 28개가 됐습니다. WSL과 Windows 사이의 전달, 과학적·공학적 추론, 알고리즘, FSM과 HFSM, 세 과학 분야, 음악과 효과음, 캐릭터 모델링, 일러스트, 시안 선정, 3D 월드에 각각 사례와 미실행 상태의 JSON 예제를 넣었습니다. 사용한 자료는 각 방법론에 연결하고 예시에는 외부 원본 에셋을 포함하지 않았습니다. 생화학은 기초 개념과 무해한 자료 해석으로 제한했습니다.
 
 - **환경 간 확인.** 이름에 한글과 공백이 들어가는 임시 UTF-8 파일을 Windows에서 Ubuntu WSL 내부 임시 폴더로 옮긴 뒤 다시 복사했습니다. `wslpath -u`와 `wslpath -w`로 같은 원본 경로를 확인했습니다. `Get-FileHash -Algorithm SHA256`와 `sha256sum`으로 복사 전후 해시가 일치했고 반환된 사본만 바꾸자 불일치가 감지됐습니다. 별도로 승인된 호스트 도구를 사용했습니다. 스킬을 읽어도 실행 권한은 늘어나지 않습니다.
 - **카탈로그.** [읽기 전용 도구 검사](../../tests/integration/methodologies.test.ts)에서 15쌍 모두 읽기, JSON 연결, 비활성화 시 접근 차단을 확인했습니다. 스캐너가 전체 방법론 목록과 링크도 확인합니다. [결정론적 예제 검사 8건](../../tests/integration/domain-cases.test.ts)으로 수치 예측, 관찰 누락, 이벤트 식별, 반례, 전달 무결성, 상태 전이, 기하, 시안 선정과 변경 영향 범위를 확인했습니다. 모델의 추론 능력, 에셋 품질, 실제 청취 결과를 보증하지 않습니다.

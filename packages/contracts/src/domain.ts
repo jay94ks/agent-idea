@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Activity } from './proposals.js';
 
 export const RoleSchema = z.enum([
   'conversation',
@@ -90,10 +91,23 @@ export interface ChecklistRecord {
   id: string;
   subject: string;
   reasonId: string;
+  /** Missing on pre-research records. An absent activity never confers research access. */
+  activity?: Activity;
   requiresSourceChange?: boolean;
   generation: number;
   state: ChecklistState;
   activeDocumentRef?: string;
+  /** Last successful Coordinator binding. Intake or a plan alone does not populate this. */
+  specification?: { generation: number; sha256: string };
+}
+
+export interface SpecificationEvidence {
+  checklistId: string;
+  generation: number;
+  docRef?: string;
+  authored?: ChecklistRecord['specification'];
+  observedSha256?: string;
+  status: 'UNCONFIRMED' | 'UNAVAILABLE' | 'CHANGED' | 'EARLIER_GENERATION' | 'MATCH';
 }
 
 export interface MilestoneRecord {
@@ -101,6 +115,8 @@ export interface MilestoneRecord {
   revision: number;
   /** Live executor assignments started for this milestone and its pinned targets. */
   liveAttemptCount?: number;
+  /** Snapshot taken when the latest live assignment started, retained in the journal per attempt. */
+  specificationEvidence?: SpecificationEvidence[];
   targetChecklistGenerations: Record<string, number>;
   dependencyIds: string[];
   state: MilestoneState;

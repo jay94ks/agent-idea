@@ -12,6 +12,10 @@ recommendedRoles: [conversation, coordinator, executor, reviewer, reporter]
 
 Label what was observed, what was inferred and what remains unknown. Describe the mechanism and a plausible alternative. Ask which observation is more likely under one explanation than the other. If both predict the same result, change the comparison or narrow the claim. A plausible story alone does not select a cause.
 
+## When the answer is partly inaccessible
+
+Distinguish an unavailable source, a present measurement limit and a limit implied by the model. For each state which evidence could change the conclusion. Preserve an honest uncertainty in the abstract as well as the technical body. If an indirect test is proposed, identify a rival explanation that predicts a different measurable result and state what remains undecidable even after a successful test.
+
 ## Build a fair comparison
 
 Use [NIST experimental design guidance](https://itl.nist.gov/div898/handbook/pri/section1/pri11.htm) to specify factors, responses, units, baseline, repetitions and nuisance variables. When appropriate, [block comparable runs](https://www.itl.nist.gov/div898/handbook/pri/section3/pri332.htm) and vary order within a block. Test the measuring instrument against a known input. Separate pilot choices from confirmatory comparisons. Record missing data and exclusions. Multiple frames of a single run are correlated.

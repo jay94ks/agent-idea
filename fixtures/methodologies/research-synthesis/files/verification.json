@@ -1,0 +1,32 @@
+{
+  "domain": "research-synthesis",
+  "status": "NOT RUN",
+  "observed": null,
+  "synthetic": true,
+  "reports": [
+    {
+      "id": "note",
+      "observationId": "d1"
+    },
+    {
+      "id": "summary",
+      "observationId": "d1"
+    }
+  ],
+  "independentSeries": 1,
+  "before": 10000,
+  "minimum": 9900,
+  "models": [
+    {
+      "targetFraction": 1,
+      "expectedRatio": 0.1,
+      "isolatedDip": 0.01
+    },
+    {
+      "targetFraction": 0.5,
+      "expectedRatio": 0.1414213562,
+      "isolatedDip": 0.02
+    }
+  ],
+  "uniqueSizeEstablished": false
+}

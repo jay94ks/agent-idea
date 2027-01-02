@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { BATCH_LIMIT, captureBatch, modelReader } from '../../apps/backend/src/chat-attachments.js';
 import { tmpdir } from 'node:os';
@@ -10,8 +10,9 @@ import { PersistenceWorker, SqliteStore } from '@agent-idea/persistence';
 import { FakeEffectAdapter, ProjectRuntime } from '@agent-idea/runtime';
 import { ToolGateway } from '@agent-idea/workspace';
 import { BackendIpcHandler } from '../../apps/backend/src/ipc-server.js';
+import { reviewDocuments, specificationEvidence } from '../../apps/backend/src/assignment-documents.js';
 import { executeLiveToolCall } from '../../apps/backend/src/live-tool-runner.js';
-import { canCloseChecklist, changedRequests, currentTargets, executorReminder, handoffPath, hasSourceEdit, intakeEvidence, missingRevisionPlans } from '../../apps/backend/src/live-evidence.js';
+import { canCloseChecklist, changedRequests, currentTargets, executorReminder, handoffPath, hasSourceEdit, intakeEvidence, missingRevisionPlans, needsIntakeCheck } from '../../apps/backend/src/live-evidence.js';
 
 const tempDirs: string[] = [];
 function makeTempDir(prefix: string): string {
@@ -63,6 +64,84 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     return { ...env, call };
   }
 
+  it('resolves a checklist ID through its active addendum, distinguishes intake and records drift across generations', async () => {
+    const { call, runtime, wsRoot } = fixture();
+    const revise = (proposal: object, id: string) => call('intake.propose', { proposal },
+      { role: 'conversation', intakeSource: { id, text: 'Review the current simulation' } });
+    expect((await revise({ subject: 'Study the model', activity: 'INVESTIGATE' }, 'first')).ok).toBe(true);
+    const item = () => Object.values(runtime.getState().checklists)[0]!;
+    const evidence = () => specificationEvidence(runtime.projectId, wsRoot, [item()])[0]!;
+    const original = item().activeDocumentRef!;
+    const checklistId = item().id;
+    expect(evidence().status).toBe('UNCONFIRMED');
+    const docRef = '.agent-idea/docs/checklists/' + checklistId + '-g1.md';
+    const content = '# 부록\nCompare numerical and visual results.';
+    const sha256 = createHash('sha256').update(content).digest('hex');
+    expect((await call('documents.write', { checklistId, docRef, content }, { role: 'coordinator', planScope: new Set() })).ok).toBe(false);
+    expect((await call('documents.write', { checklistId: 'unknown', docRef, content }, { role: 'coordinator' })).ok).toBe(false);
+    expect(existsSync(join(wsRoot, docRef))).toBe(false);
+    expect((await call('documents.write', { checklistId, docRef, content }, { role: 'coordinator' })).ok).toBe(true);
+    expect(evidence()).toMatchObject({ docRef, generation: 1, status: 'MATCH', authored: { generation: 1, sha256 }, observedSha256: sha256 });
+    expect((await call('documents.read', { docRef: checklistId })).output).toBe(content);
+    expect((await revise({ action: 'REVISE', checklistId, subject: 'Add a second case' }, 'next')).ok).toBe(true);
+    expect(evidence()).toMatchObject({ generation: 2, status: 'EARLIER_GENERATION' });
+    writeFileSync(join(wsRoot, docRef), 'external change');
+    expect(evidence().status).toBe('CHANGED');
+    unlinkSync(join(wsRoot, docRef));
+    expect(evidence().status).toBe('UNAVAILABLE');
+    expect(existsSync(join(wsRoot, original))).toBe(true);
+    expect((await call('documents.read', { docRef: checklistId })).output).toContain('DOCUMENT_NOT_FOUND');
+  });
+
+  it('limits independent research comparisons to exclusive writes and never hashes a prefix', async () => {
+    const { call, runtime, wsRoot } = fixture();
+    const researchDocuments = new Map<string, string>();
+    for (const path of ['ok.md', 'changed.md', 'missing.md', 'large.md']) {
+      expect((await call('workspace.write', { path, content: 'accepted' }, { researchDocuments, assignmentCurrent: () => true })).ok).toBe(true);
+    }
+    writeFileSync(join(wsRoot, 'unrelated.md'), 'private');
+    writeFileSync(join(wsRoot, 'changed.md'), 'private');
+    writeFileSync(join(wsRoot, 'large.md'), Buffer.alloc(512 * 1024 + 1));
+    unlinkSync(join(wsRoot, 'missing.md'));
+    for (let n = 0; n < 13; n++) researchDocuments.set(n + '.md', 'unavailable');
+    const rows = reviewDocuments(runtime.projectId, wsRoot, [{ ms: { id: 'study' }, specifications: [], researchDocuments }]);
+    expect(rows).not.toMatch(/private|unrelated/);
+    const [record] = JSON.parse(rows.split('\n')[1]!);
+    expect(record.omitted).toBe(1);
+    expect(record.exclusiveCreations.slice(0, 4).map((r: { status: string }) => r.status))
+      .toEqual(['MATCH', 'CHANGED', 'UNAVAILABLE', 'UNAVAILABLE']);
+  });
+
+  it('preserves explicit research across intake and revisions without dropping implementation obligations', async () => {
+    const { call, runtime, wsRoot } = fixture();
+    const text = '블랙홀에 사람이 들어간다면 어떤 일이 벌어질까?\n현재 인류가 보유한 과학적 지식과 이론을 바탕으로 종합적으로 연구해줘.';
+    expect(needsIntakeCheck(text)).toBe(true);
+    expect(needsIntakeCheck('종합적으로 연구해줘.')).toBe(true);
+    for (const question of ['블랙홀에 사람이 들어간다면 어떤 일이 벌어질까?', '이건 연구 제안서야.', '이 연구가 끝났어?', '/status 연구해줘.', 'Research results arrived.']) {
+      expect(needsIntakeCheck(question)).toBe(false);
+    }
+    const intake = (proposal: object, id: string) => call('intake.propose', { proposal },
+      { role: 'conversation', intakeSource: { id, text } });
+    expect((await intake({ clauses: [
+      { activity: 'INVESTIGATE', text }, { activity: 'REVIEW', text: '기존 자료 확인' },
+      { activity: 'IMPLEMENT', text: '별도 도구 구현' },
+    ] }, 'u1')).ok).toBe(true);
+    const [study, review, code] = Object.values(runtime.getState().checklists);
+    expect(study).toMatchObject({ activity: 'INVESTIGATE', requiresSourceChange: false });
+    expect(review).toMatchObject({ activity: 'REVIEW', requiresSourceChange: false });
+    expect(code).toMatchObject({ activity: 'IMPLEMENT', requiresSourceChange: true });
+    expect(readFileSync(join(wsRoot, study!.activeDocumentRef!), 'utf8')).toContain(text);
+    expect((await intake({ checklistId: study!.id, action: 'REVISE', subject: '추가 근거', originalMessage: '추가 근거' }, 'u2')).ok).toBe(true);
+    expect(runtime.getState().checklists[study!.id]).toMatchObject({ activity: 'INVESTIGATE', generation: 2, requiresSourceChange: false });
+    expect((await intake({ checklistId: study!.id, action: 'REVISE', activity: 'REVIEW', subject: '검토만' }, 'u3')).ok).toBe(true);
+    expect(runtime.getState().checklists[study!.id]).toMatchObject({ activity: 'REVIEW', generation: 3 });
+    expect((await intake({ checklistId: code!.id, activity: 'INVESTIGATE', subject: '조사도' }, 'u4')).ok).toBe(true);
+    expect(runtime.getState().checklists[code!.id]).toMatchObject({ requiresSourceChange: true });
+    expect(executorReminder(6, 12, false, false, 0, true)).toContain('Synthesize');
+    expect(executorReminder(6, 12, false)).toContain('Verify the current result');
+    expect(executorReminder(6, 12, true, false, 0, true)).toContain('Apply the assigned changes');
+  });
+
   it('keeps the original user request through an incomplete intake and gates closure on current evidence', async () => {
     const { call, runtime, wsRoot } = fixture();
     const intakeSource = { id: 'u-7', text: '별빛 지뢰찾기 개선\n이미지 생성과 Vulkan 구현' };
@@ -103,6 +182,8 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     expect(existsSync(join(wsRoot, 'stale.txt'))).toBe(false);
     expect(canCloseChecklist({ ...item!, generation: 2 }, [ms], true)).toBe(false);
     expect(canCloseChecklist(item!, [ms, { ...ms, id: 'other', reviewVerdict: 'PARTIAL' }], true)).toBe(false);
+    const draft = await call('report.submit', { report: { kind: 'INTERMEDIATE', summary: '  ' } }, { role: 'reporter' });
+    expect(draft.output).toContain('REPORT_SUMMARY_REQUIRED');
     const report = { kind: 'FINAL', verdict: 'PASS', checklistIds: [item!.id] };
     expect((await call('report.submit', { report }, { role: 'reporter' })).output).toContain('REPORT_TARGET_INCOMPLETE');
     expect(runtime.getState().checklists[item!.id]!.state).toBe('NEW');
@@ -162,6 +243,8 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     expect(readFileSync(join(wsRoot, args.path))).toEqual(modelBytes);
     expect((await call('workspace.read', { path: args.path })).output).toContain('LOCAL_MODEL_ASSET');
     expect((await call(name, args, grant)).sourceChanged).toBe(false);
+    expect(await call(name, { id: file.id, path: args.path }, grant)).toMatchObject({ ok: true, sourceChanged: false });
+    expect((await call(name, { ...args, offline: 'false' }, grant)).ok).toBe(false);
     writeFileSync(join(wsRoot, args.path), 'local changes');
     expect((await call(name, args, grant)).ok).toBe(false);
     expect(readFileSync(join(wsRoot, args.path), 'utf8')).toBe('local changes');
@@ -170,6 +253,58 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     expect(() => reader(file.id!)).toThrow('MODEL_HASH_MISMATCH');
     targets[c!.id]++;
     expect(() => reader(file.id!)).toThrow('MODEL_NOT_ASSIGNED');
+  });
+
+  it('imports a native model only into a granted, unlinked child Godot project', async () => {
+    const { call, wsRoot, runtime } = fixture();
+    const name = 'attachments.import_model';
+    const args = { id: 'assigned', path: 'godot/assets/hero.glb', offline: false };
+    const grant = { readAssignedModel: () => modelBytes, assignmentCurrent: () => true, offeredTools: new Set([name]) };
+    const dir = join(wsRoot, 'godot');
+    const marker = join(dir, 'project.godot');
+    const config = 'config_version=5\r\n\r\n[application]\r\nconfig/name="Arena"\r\n';
+    const target = join(wsRoot, args.path);
+    mkdirSync(dir);
+    expect((await call(name, args, grant)).ok).toBe(false);
+    writeFileSync(marker, 'not a project');
+    expect((await call(name, args, grant)).ok).toBe(false);
+    writeFileSync(marker, config);
+    for (const path of ['godot/../assets/hero.glb', 'a/godot/assets/hero.glb', 'godot/assets/sub/hero.glb',
+      'godot\\assets\\hero.glb', 'godot/assets/con.glb', 'godot/assets/hero.js']) {
+      expect((await call(name, { ...args, path }, grant)).ok).toBe(false);
+    }
+    for (const offline of [true, undefined, 'false']) expect((await call(name, { ...args, offline }, grant)).ok).toBe(false);
+    expect((await call(name, { id: args.id, path: args.path }, grant)).ok).toBe(false);
+    for (const changes of [{ assignmentCurrent: () => false }, { offeredTools: new Set<string>() },
+      { signal: AbortSignal.abort() }, { role: 'reviewer' as const }, { readAssignedModel: undefined }]) {
+      expect((await call(name, args, { ...grant, ...changes })).ok).toBe(false);
+    }
+    const copy = join(wsRoot, 'copy');
+    linkSync(marker, copy);
+    expect((await call(name, args, grant)).ok).toBe(false);
+    unlinkSync(copy);
+    if (process.platform !== 'win32') {
+      symlinkSync(dir, join(wsRoot, 'alias'));
+      expect((await call(name, { ...args, path: 'alias/assets/hero.glb' }, grant)).ok).toBe(false);
+      symlinkSync(wsRoot, join(dir, 'assets'));
+      expect((await call(name, args, grant)).ok).toBe(false);
+      unlinkSync(join(dir, 'assets'));
+      expect(existsSync(join(wsRoot, 'hero.glb'))).toBe(false);
+    }
+    expect(existsSync(target)).toBe(false);
+    const result = await call(name, args, grant);
+    expect(result).toMatchObject({ ok: true, sourceChanged: true });
+    expect(JSON.parse(result.output).files).toEqual([args.path]);
+    expect(readFileSync(target)).toEqual(modelBytes);
+    expect((await call(name, args, grant)).sourceChanged).toBe(false);
+    linkSync(target, copy);
+    expect((await call(name, args, grant)).ok).toBe(false);
+    unlinkSync(copy);
+    writeFileSync(target, 'local changes');
+    expect((await call(name, args, grant)).ok).toBe(false);
+    expect(readFileSync(target, 'utf8')).toBe('local changes');
+    await runtime.admitStopControl('*');
+    expect((await call(name, { ...args, path: 'godot/assets/other.glb' }, grant)).ok).toBe(false);
   });
 
   it('lets a reviewer distinguish equal-sized GLBs with the same name and JSON but different binary payloads', async () => {
@@ -296,7 +431,7 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
   it('routes the planning set through read-only project grants and enforces revocation at dispatch', async () => {
     const { call, skillManager } = fixture();
     skillManager.scanRoot(join(process.cwd(), 'fixtures/skills'), undefined, { scope: 'builtin', isBuiltin: true });
-    for (const skillId of ['skill.game-content-brief', 'skill.game-balance', 'skill.game-playtest', 'skill.game-ui']) {
+    for (const skillId of ['skill.game-content-brief', 'skill.game-balance', 'skill.game-playtest', 'skill.game-ui', 'skill.simulation-modeling', 'skill.scientific-visualization']) {
       const role = skillId.endsWith('brief') ? 'conversation' : skillId.endsWith('balance') ? 'coordinator' : 'reviewer';
       const allowed = await call('skills.read', { skillId }, { role, skillAllowed: id => id === skillId });
       expect(allowed.ok).toBe(true);
@@ -431,6 +566,37 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     } finally { fetch.mockRestore(); }
   });
 
+  it('keeps search receipts scoped to actual returned references and separate from proof (D-4.43)', async () => {
+    const { call } = fixture();
+    const ctx = { builtinAllowed: () => true, openAiApiKey: 'fake' };
+    const urls = Array.from({ length: 14 }, (_, i) => 'https://example.org/paper/' + i);
+    const action = { sources: ['not a link', 'https://a:b@example.org/', 'https://[', urls[0], ...urls].map(url => ({ url })) };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
+      output: [{ type: 'web_search_call', status: 'completed', action }],
+    }));
+    const search = () => call('builtin.web_search', { query: 'unlogged query' }, ctx);
+    try {
+      const first = await search();
+      const second = await search();
+      const receipt = first.searchReceipt!;
+      expect(receipt.id).toMatch(/^WS-[a-f0-9]{16}$/);
+      expect(receipt.hasSummary).toBe(false);
+      expect(JSON.parse(first.output)).toMatchObject({ receiptId: receipt.id, sources: urls.slice(0, 12) });
+      expect(receipt.sourceSha256).toEqual(urls.slice(0, 12).map(url => createHash('sha256').update(url).digest('hex')));
+      expect(first.summary).toContain(receipt.id);
+      expect(JSON.stringify([receipt, first.summary])).not.toMatch(/example\.org|unlogged/);
+      expect(second.searchReceipt?.id).not.toBe(receipt.id);
+      expect(second.searchReceipt?.sourceSha256).toEqual(receipt.sourceSha256);
+      fetch.mockResolvedValueOnce(Response.json({ output_text: 'unverified summary',
+        output: [{ type: 'web_search_call', status: 'completed' }] }));
+      expect((await search()).searchReceipt).toMatchObject({ hasSummary: true, sourceSha256: [] });
+      fetch.mockResolvedValueOnce(Response.json({ output: [{ type: 'web_search_call', status: 'failed' }] }));
+      const denied = await search();
+      expect(denied.ok).toBe(false);
+      expect(denied.searchReceipt).toBeUndefined();
+    } finally { fetch.mockRestore(); }
+  });
+
   it('distinguishes provider tool execution from an unsupported textual answer', async () => {
     const { call } = fixture();
     const ctx = { builtinAllowed: () => true, openAiApiKey: 'fake' };
@@ -553,6 +719,31 @@ describe('Live Tool Runner Completeness & Role-Scoped Runtime Docs', () => {
     );
     expect(coordSrc.ok).toBe(false);
     expect(coordSrc.output).toContain('WRITE_DENIED_FOR_ROLE:coordinator');
+  });
+
+  it('explains tab indentation on a failed hunk and only accepts an exact retry', async () => {
+    const { call, wsRoot } = fixture();
+    const path = join(wsRoot, 'probe.gd');
+    const body = 'probe = Node3D.new()';
+    const original = 'func spawn():\n\t' + body + '\n\t# unrelated workspace detail\n';
+    writeFileSync(path, original);
+    const patch = (indent: string) => call('builtin.apply_patch', { patch: [
+      '*** Begin Patch', '*** Update File: probe.gd', '@@', '-' + indent + body,
+      '+\tprobe = MeshInstance3D.new()', '*** End Patch',
+    ].join('\n') });
+    for (const indent of [' ', '    ', '\t ']) {
+      const result = await patch(indent);
+      expect(result.ok).toBe(false);
+      const error = JSON.parse(result.output).error;
+      expect(error).toContain('PATCH_HUNK_MISMATCH');
+      expect(error).toContain(indent === '\t ' ? '1 tab(s), 1 space(s)' : '0 tab(s), ' + indent.length + ' space(s)');
+      expect(error).toContain('workspace.read');
+      expect(error).toContain('\\t in JSON');
+      expect(error).not.toContain('unrelated workspace detail');
+      expect(readFileSync(path, 'utf8')).toBe(original);
+    }
+    expect(await patch('\t')).toMatchObject({ ok: true, sourceChanged: true });
+    expect(readFileSync(path, 'utf8')).toBe(original.replace('Node3D', 'MeshInstance3D'));
   });
 
   it('applies real Codex structured patches and unified diffs via builtin.apply_patch and blocks traversal', async () => {

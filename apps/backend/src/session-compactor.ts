@@ -36,6 +36,8 @@ export interface CompactSessionParams {
   inputHistory: ModelTurnRequest['input'];
   /** Current brief, delivered user references and bounded write receipts, independent of the summarizer. */
   executorContext?: ModelTurnRequest['input'];
+  /** Current wave's controller-observed Executor calls, independent of Reviewer prose. */
+  reviewToolEvidence?: string;
   projectConventions?: string;
   instructions: string;
   tools: ToolDefinition[];
@@ -50,12 +52,14 @@ export interface CompactSessionParams {
   anthropicApiKey?: string | null;
   xaiApiKey?: string | null;
   summarizerModelId?: string;
+  /** Automatic compaction belongs to the active role turn. Manual compaction is independent. */
+  signal?: AbortSignal;
 }
 
 export type CompactSessionResult =
   | {
       compacted: false;
-      reason: 'UNSAFE_TOOL_CALL_BOUNDARY';
+      reason: 'UNSAFE_TOOL_CALL_BOUNDARY' | 'ABORTED';
     }
   | {
       compacted: true;
@@ -98,17 +102,18 @@ function serializeInputItem(item: ModelTurnRequest['input'][number]): string {
   return '';
 }
 
-// Keep workspace bodies, patch text and absolute write destinations out of both the
+// Keep workspace bodies, patch text, research queries, code and raw outputs out of both the
 // summarizer and its deterministic fallback. Actual receipts are restored directly
 // from executorContext and must not become reusable lessons for a different assignment.
 function executorSummaryHistory(input: ModelTurnRequest['input']) {
-  const workspaceCalls = new Set<string>();
+  const privateCalls = new Set<string>();
   for (const item of input) {
     if ('type' in item && item.type === 'function_call' &&
-        ['workspace.read', 'workspace.write', 'builtin.apply_patch'].includes(item.name)) workspaceCalls.add(item.call_id);
+        ['workspace.read', 'workspace.write', 'builtin.apply_patch', 'builtin.web_search', 'builtin.code_interpreter'].includes(item.name)) privateCalls.add(item.call_id);
   }
-  return input.filter(item => 'type' in item ? !workspaceCalls.has(item.call_id)
-    : !(item.role === 'user' && typeof item.content === 'string' && item.content.startsWith('WORKSPACE_CHANGE_RECEIPT:\n')));
+  return input.filter(item => 'type' in item ? !privateCalls.has(item.call_id)
+    : !(item.role === 'user' && typeof item.content === 'string' &&
+      (item.content.startsWith('WORKSPACE_CHANGE_RECEIPT:\n') || item.content.startsWith('RESEARCH_TOOL_EVIDENCE\n'))));
 }
 
 export function estimateInputTokens(
@@ -241,6 +246,7 @@ async function summarizeWithProvider(params: {
   modelId: string;
   role: Role;
   digestText: string;
+  signal: AbortSignal;
 }): Promise<ExtractedSummary | null> {
   try {
     const provider = providerForModel(params.modelId, params);
@@ -259,8 +265,9 @@ async function summarizeWithProvider(params: {
         toolChoiceNone: true,
         store: false,
       },
-      new AbortController().signal,
+      params.signal,
     )) {
+      if (params.signal.aborted) return null;
       if (ev.type === 'completed') {
         outputText = ev.outputText;
       } else if (ev.type === 'error') {
@@ -308,6 +315,7 @@ async function summarizeWithProvider(params: {
 export async function compactSessionContext(
   params: CompactSessionParams,
 ): Promise<CompactSessionResult> {
+  if (params.signal?.aborted) return { compacted: false, reason: 'ABORTED' };
   if (!isSafeCompactionBoundary(params.inputHistory)) {
     return { compacted: false, reason: 'UNSAFE_TOOL_CALL_BOUNDARY' };
   }
@@ -338,16 +346,29 @@ export async function compactSessionContext(
     params.workingDigest,
     params.statusProjection,
   );
-  const liveSummary = params.openAiApiKey || params.anthropicApiKey || params.xaiApiKey
-    ? await summarizeWithProvider({
+  let liveSummary: ExtractedSummary | null = null;
+  if (params.openAiApiKey || params.anthropicApiKey || params.xaiApiKey) {
+    const signal = params.signal ?? new AbortController().signal;
+    // A provider may finish late even after receiving Stop. Only this caller can commit memory.
+    let onStop!: () => void;
+    const cancelled = new Promise<null>(resolve => { onStop = () => resolve(null); });
+    signal.addEventListener('abort', onStop, { once: true });
+    try {
+      liveSummary = await Promise.race([cancelled, summarizeWithProvider({
         openAiApiKey: params.openAiApiKey,
         anthropicApiKey: params.anthropicApiKey,
         xaiApiKey: params.xaiApiKey,
         modelId: params.summarizerModelId ?? params.modelId,
         role: params.role,
         digestText: fullDigest,
-      })
-    : null;
+        signal,
+      })]);
+    } finally {
+      signal.removeEventListener('abort', onStop);
+    }
+  }
+  // Cancellation is not a provider failure. It must not trigger deterministic lesson writes either.
+  if (params.signal?.aborted) return { compacted: false, reason: 'ABORTED' };
   const extracted = liveSummary ?? deterministic;
 
   const logicalAgentId = `${params.role}-${params.projectId}`;
@@ -479,6 +500,9 @@ export async function compactSessionContext(
 
   if (params.projectConventions && !(params.executorContext && params.role === 'executor')) {
     rebuiltInput.unshift({ role: 'user', content: params.projectConventions });
+  }
+  if (params.role === 'reviewer' && params.reviewToolEvidence) {
+    rebuiltInput.push({ role: 'user', content: params.reviewToolEvidence });
   }
   const tokensAfter = estimateInputTokens(params.instructions, params.tools, rebuiltInput);
 

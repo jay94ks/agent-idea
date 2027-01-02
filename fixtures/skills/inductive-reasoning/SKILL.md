@@ -10,4 +10,4 @@ description: Generalize cautiously from examples, test implications and compare 
 3. Look for a counterexample or an alternative mechanism before accepting the pattern. Reserve unseen cases for a fresh check.
 4. Return the narrowest supported statement, confidence limits in plain language and the next discriminating case.
 
-Use methodology.inductive-reasoning for the worked case and checks. Stay within current role and tool grants.
+Use methodology.inductive-reasoning for the worked case and checks. Use skill.related-concepts for mechanism comparisons across fields. Stay within current role and tool grants.

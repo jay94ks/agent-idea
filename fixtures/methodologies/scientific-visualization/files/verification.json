@@ -1,0 +1,60 @@
+{
+  "domain": "scientific-visualization",
+  "status": "NOT RUN",
+  "observed": null,
+  "restM": 1,
+  "pixelsPerM": 40,
+  "displacementGain": 8,
+  "tolerancePx": 0.5,
+  "cases": [
+    {
+      "id": "rest",
+      "extensionM": 0,
+      "leftPx": 0,
+      "rightPx": 40,
+      "matches": true
+    },
+    {
+      "id": "middle",
+      "extensionM": 0.0125,
+      "leftPx": 0,
+      "rightPx": 44,
+      "matches": true
+    },
+    {
+      "id": "peak",
+      "extensionM": 0.025,
+      "leftPx": 0,
+      "rightPx": 48,
+      "matches": true
+    },
+    {
+      "id": "caption-only",
+      "extensionM": 0.025,
+      "leftPx": 0,
+      "rightPx": 40,
+      "matches": false
+    },
+    {
+      "id": "camera-only",
+      "extensionM": 0.025,
+      "leftPx": 9,
+      "rightPx": 49,
+      "matches": false
+    },
+    {
+      "id": "early-saturation",
+      "extensionM": 0.0125,
+      "leftPx": 0,
+      "rightPx": 48,
+      "matches": false
+    },
+    {
+      "id": "rewind",
+      "extensionM": 0,
+      "leftPx": 0,
+      "rightPx": 40,
+      "matches": true
+    }
+  ]
+}

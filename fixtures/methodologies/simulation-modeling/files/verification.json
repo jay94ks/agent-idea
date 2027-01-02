@@ -1,0 +1,31 @@
+{
+  "domain": "simulation-modeling",
+  "status": "NOT RUN",
+  "observed": null,
+  "initialPositionM": 0,
+  "initialVelocityMps": 0,
+  "accelerationMps2": 2,
+  "durationS": 1,
+  "markerM": 0.5,
+  "toleranceM": 0.04,
+  "steps": [
+    4,
+    8,
+    16,
+    32
+  ],
+  "expectedFinalM": [
+    0.75,
+    0.875,
+    0.9375,
+    0.96875
+  ],
+  "withinTolerance": [
+    false,
+    false,
+    false,
+    true
+  ],
+  "controlAccelerationMps2": 0,
+  "controlCrosses": false
+}

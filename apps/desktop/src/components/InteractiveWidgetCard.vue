@@ -27,14 +27,18 @@ const sortAsc = ref(true);
 
 const latestVerification = computed(() => {
   const list = store.currentProject?.deliverableVerifications ?? [];
+  const action = props.widget.actions?.find(a => a.actionType === 'verify-deliverable');
+  // An unselected native target needs a choice. Never borrow a browser verdict.
+  if (action && !action.entryPath) return null;
+  const target = action?.entryPath ?? props.widget.entryPath;
+  const matches = (v: (typeof list)[number]) => (!target || v.entryPath === target) &&
+    (!target || !/(?:^|\/)project\.godot$/i.test(target) || Boolean(v.staticChecks.godot));
   if (props.widget.verificationId) {
-    return list.find((v) => v.id === props.widget.verificationId &&
-      (!props.widget.entryPath || v.entryPath === props.widget.entryPath)) ?? null;
+    const pinned = list.find(v => v.id === props.widget.verificationId);
+    if (pinned && matches(pinned)) return pinned;
+    if (target === props.widget.entryPath) return null;
   }
-  if (props.widget.entryPath) {
-    return [...list].reverse().find((v) => v.entryPath === props.widget.entryPath) ?? null;
-  }
-  return list.at(-1) ?? null;
+  return [...list].reverse().find(matches) ?? null;
 });
 
 const sandboxSrcdoc = computed(() => {
@@ -152,6 +156,7 @@ watch(
         <strong class="widget-title">{{ widget.title }}</strong>
         <span
           v-if="widget.kind === 'deliverable-preview' && latestVerification"
+          data-testid="widget-verification"
           :class="[
             'pill',
             latestVerification.overallStatus === 'PASS'
@@ -161,7 +166,7 @@ watch(
                 : 'pill-muted',
           ]"
         >
-          {{ latestVerification.overallStatus }}
+          {{ latestVerification.staticChecks.godot ? 'Godot · ' : '' }}{{ latestVerification.overallStatus }}
         </span>
       </div>
       <div class="widget-header-actions">

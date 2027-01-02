@@ -12,6 +12,7 @@ const reloadKey = ref(0);
 const buildCmdDraft = ref('');
 const testCmdDraft = ref('');
 const selectedEntry = ref('');
+const loadingTargets = ref(true);
 
 const discovery = computed(() => store.deliverableDiscovery);
 const entries = computed(() => discovery.value?.entries ?? []);
@@ -29,10 +30,35 @@ const activeToolchains = computed(() => {
 });
 
 const isHtmlSelected = computed(() => /\.html?$/i.test(selectedEntry.value));
+const godotEntries = computed(() => otherTargets.value.filter(target => target.language === 'godot').map(t => t.path));
+const hasGodot = computed(() => godotEntries.value.length > 0);
+const verificationTargets = computed(() =>
+  [...new Set([...godotEntries.value, ...entries.value, ...otherTargets.value.map(t => t.path)])],
+);
+const selectedVerification = computed({
+  get() {
+    const choice = store.verificationTarget;
+    if (choice && choice.projectId === store.activeProjectId && verificationTargets.value.includes(choice.path)) return choice.path;
+    return discovery.value?.suggestedVerificationEntry || '';
+  },
+  set(path: string) {
+    if (store.activeProjectId) store.verificationTarget = { projectId: store.activeProjectId, path };
+  },
+});
+const target = computed(() => hasGodot.value ? selectedVerification.value : selectedEntry.value);
+const checksGodot = computed(() => godotEntries.value.includes(target.value));
+const targetProfile = computed(() => {
+  if (!hasGodot.value || !target.value) return primaryProfile.value;
+  if (checksGodot.value) return 'desktop-gui';
+  return /\.html?$/i.test(target.value) ? 'web' : 'docs-assets';
+});
 const verifications = computed(() =>
   [...(store.currentProject?.deliverableVerifications ?? [])].reverse(),
 );
-const activeVerification = computed(() => verifications.value[0] ?? null);
+const activeVerification = computed(() => hasGodot.value
+  ? verifications.value.find(v => v.entryPath === target.value && v.profile === targetProfile.value &&
+    (!checksGodot.value || v.staticChecks.godot)) ?? null
+  : verifications.value[0] ?? null);
 
 const iframeWidthStyle = computed(() => {
   if (viewport.value === 'mobile') return '390px';
@@ -69,12 +95,17 @@ async function selectTargetFromOverview(path: string) {
 
 async function initPane() {
   if (!store.currentProject) return;
-  await store.refreshDeliverables();
-  selectedEntry.value = store.previewEntryPath || store.deliverableDiscovery?.suggestedEntry || '';
-  if (!testCmdDraft.value) {
+  const projectId = store.activeProjectId;
+  loadingTargets.value = true;
+  const data = await store.refreshDeliverables();
+  if (store.activeProjectId !== projectId) return;
+  loadingTargets.value = false;
+  if (!data) return;
+  selectedEntry.value = store.previewEntryPath || data.suggestedEntry || data.suggestedVerificationEntry || '';
+  if (!hasGodot.value && !testCmdDraft.value) {
     testCmdDraft.value = store.deliverableDiscovery?.suggestedTestCommand ?? '';
   }
-  if (!buildCmdDraft.value) {
+  if (!hasGodot.value && !buildCmdDraft.value) {
     buildCmdDraft.value = store.deliverableDiscovery?.suggestedBuildCommand ?? '';
   }
   await loadSelectedTarget();
@@ -108,26 +139,29 @@ function guessArtifactFormat(relPath: string): string | undefined {
 }
 
 async function onVerify() {
-  const isHtml = isHtmlSelected.value;
+  const path = target.value;
+  if (loadingTargets.value || (hasGodot.value && !verificationTargets.value.includes(path))) return;
+  const isHtml = /\.html?$/i.test(path);
+  const format = guessArtifactFormat(path);
   const artifactChecks =
-    !isHtml && selectedEntry.value
+    !isHtml && !checksGodot.value && path
       ? [
           {
-            label: selectedEntry.value,
-            path: selectedEntry.value,
+            label: path,
+            path,
             expectExists: true,
-            ...(guessArtifactFormat(selectedEntry.value) ? { expectFormat: guessArtifactFormat(selectedEntry.value) } : {}),
-            ...(selectedEntry.value.toLowerCase().endsWith('.md') ? { checkRelativeLinks: true } : {}),
+            ...(format ? { expectFormat: format } : {}),
+            ...(format === 'markdown' ? { checkRelativeLinks: true } : {}),
           },
         ]
       : undefined;
 
   await store.verifyDeliverable({
-    profile: primaryProfile.value,
-    entryPath: selectedEntry.value || undefined,
+    profile: targetProfile.value,
+    entryPath: path || undefined,
     buildCommand: buildCmdDraft.value.trim() || undefined,
     testCommand: testCmdDraft.value.trim() || undefined,
-    runTests: true,
+    runTests: !hasGodot.value || Boolean(testCmdDraft.value.trim()),
     captureScreenshot: isHtml,
     assertions: isHtml
       ? [
@@ -142,16 +176,20 @@ async function onVerify() {
 function sendSummaryToChat() {
   const v = activeVerification.value;
   if (!v) return;
+  const godot = v.staticChecks.godot;
   const lines = [
     `### Verification Report — ${v.overallStatus} (${v.profile ?? 'auto'})`,
     '',
     `- **Target:** \`${v.entryPath ?? 'workspace'}\``,
     v.staticChecks.inlinedAssetsCount > 0 ? `- **Inlined assets:** ${v.staticChecks.inlinedAssetsCount}` : '',
     v.staticChecks.checkedFilesCount !== undefined ? `- **Files scanned:** ${v.staticChecks.checkedFilesCount}` : '',
-    v.staticChecks.missingAssets.length ? `- **Missing assets:** ${v.staticChecks.missingAssets.join(', ')}` : '- **Assets:** OK',
+    godot ? '- **Godot source** ' + godot.sourceStatus + ' · ' + (godot.mainScenePath ?? godot.projectPath) : '',
+    godot ? '- **Godot runtime** NOT_RUN' : '',
+    v.staticChecks.incompleteReason ? '- ' + v.staticChecks.incompleteReason : '',
+    v.staticChecks.missingAssets.length ? `- **Missing assets:** ${v.staticChecks.missingAssets.join(', ')}` : godot ? '' : '- **Assets:** OK',
     v.staticChecks.syntaxErrors.length
       ? `- **Syntax errors:** ${v.staticChecks.syntaxErrors.map((e) => `${e.file}: ${e.message}`).join('; ')}`
-      : '- **Syntax:** OK',
+      : godot ? '' : '- **Syntax:** OK',
     v.staticChecks.brokenLinks && v.staticChecks.brokenLinks.length
       ? `- **Broken links:** ${v.staticChecks.brokenLinks.map((b) => `${b.file} → ${b.target}`).join('; ')}`
       : '',
@@ -187,6 +225,11 @@ onBeforeUnmount(() => {
 watch(
   () => store.activeProjectId,
   () => {
+    selectedEntry.value = '';
+    store.previewEntryPath = '';
+    store.previewHtml = '';
+    store.previewAsset = null;
+    store.deliverableDiscovery = null;
     buildCmdDraft.value = '';
     testCmdDraft.value = '';
     void initPane();
@@ -209,9 +252,11 @@ watch(
       <div class="preview-toolbar-left">
         <strong class="preview-heading">{{ t('preview.title') }}</strong>
         <span class="pill pill-accent" data-testid="verification-profile-pill">
-          {{ t('preview.profileLabel') }}: {{ primaryProfile }}
+          {{ t('preview.profileLabel') }}: {{ targetProfile }}
         </span>
-        <select v-model="selectedEntry" class="preview-select" @change="onReload">
+        <span v-if="hasGodot" class="target-label">{{ t('preview.viewTarget') }}</span>
+        <select v-model="selectedEntry" class="preview-select" :aria-label="t('preview.viewTarget')"
+          data-testid="preview-target" @change="onReload">
           <option value="">{{ t('preview.overviewOption') }}</option>
           <optgroup v-if="entries.length > 0" :label="t('preview.groupWeb')">
             <option v-for="ent in entries" :key="ent" :value="ent">{{ ent }}</option>
@@ -261,10 +306,19 @@ watch(
           </button>
         </div>
         <button type="button" class="btn-xs" @click="onReload">{{ t('preview.reload') }}</button>
+        <label v-if="hasGodot" class="target-label verify-picker">
+          {{ t('preview.checkTarget') }}
+          <select v-model="selectedVerification" data-testid="verify-target" class="preview-select"
+            @change="buildCmdDraft = ''; testCmdDraft = ''">
+            <option disabled value="">{{ t('preview.chooseTarget') }}</option>
+            <option v-for="path in verificationTargets" :key="path" :value="path">{{ path }}</option>
+          </select>
+        </label>
         <button
           type="button"
           class="btn-primary btn-xs"
-          :disabled="store.verifyingDeliverable"
+          data-testid="run-target-verification"
+          :disabled="loadingTargets || store.verifyingDeliverable || (hasGodot && !verificationTargets.includes(target))"
           @click="onVerify"
         >
           {{ store.verifyingDeliverable ? t('preview.verifying') : t('preview.verifyBtn') }}
@@ -407,18 +461,31 @@ watch(
             </span>
           </div>
 
-          <div v-if="!activeVerification" class="console-empty">
+          <div v-if="checksGodot" class="target-note">{{ t('preview.godotScope') }}</div>
+          <div v-if="!activeVerification && !checksGodot" class="console-empty">
             {{ t('preview.noVerificationYet') }}
           </div>
 
-          <template v-else>
+          <template v-if="activeVerification">
+            <strong v-if="activeVerification.entryPath" class="target-path">{{ activeVerification.entryPath }}</strong>
             <div v-if="activeVerification.profile" class="verify-kv">
               <span>{{ t('preview.profileLabel') }}</span>
               <span class="pill pill-muted">{{ activeVerification.profile }}</span>
             </div>
 
-            <div class="verify-section">
+            <div v-if="activeVerification.staticChecks.godot" class="verify-section target-note" data-testid="godot-evidence">
+              <strong>{{ t('preview.source.' + activeVerification.staticChecks.godot.sourceStatus) }}</strong>
+              <span v-if="activeVerification.staticChecks.godot.mainScenePath">
+                {{ t('preview.scene') }} · {{ activeVerification.staticChecks.godot.mainScenePath }}
+              </span>
+              <span v-if="activeVerification.staticChecks.godot.reason">{{ activeVerification.staticChecks.godot.reason }}</span>
+              <strong>{{ t('preview.nativeNotRun') }}</strong>
+            </div>
+            <div v-else class="verify-section">
               <div class="verify-section-title">{{ t('preview.staticChecks') }}</div>
+              <div v-if="activeVerification.staticChecks.incompleteReason" class="target-note">
+                {{ activeVerification.staticChecks.incompleteReason }}
+              </div>
               <div v-if="activeVerification.staticChecks.inlinedAssetsCount > 0" class="verify-kv">
                 <span>{{ t('preview.inlinedAssets') }}</span>
                 <strong>{{ activeVerification.staticChecks.inlinedAssetsCount }}</strong>
@@ -613,12 +680,17 @@ watch(
 </template>
 
 <style scoped>
-.deliverable-preview-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paper); }
+.deliverable-preview-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paper); container: preview / inline-size; }
 .preview-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
-.preview-toolbar-left, .preview-toolbar-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.preview-toolbar-left, .preview-toolbar-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.target-label { font-size: 12px; color: var(--ink); font-weight: 600; }
+.verify-picker { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; white-space: nowrap; }
+.target-note { font-size: 13px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.verify-card { overflow-wrap: anywhere; }
 .preview-heading { font-size: 13px; color: var(--ink); }
 .pill-accent { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); }
-.preview-select, .preview-cmd-input { padding: 4px 8px; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-alt); color: var(--ink); }
+.preview-select, .preview-cmd-input { padding: 4px 8px; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-alt); color: var(--ink); max-width: 100%; min-width: 0; }
+.preview-select { max-width: min(100%, 310px); text-overflow: ellipsis; }
 .preview-cmd-input { min-width: 155px; }
 .preview-cmd-sm { min-width: 125px; }
 .vp-group { display: inline-flex; gap: 2px; }
@@ -664,4 +736,12 @@ watch(
 .sub-result { display: flex; flex-direction: column; gap: 3px; }
 .text-fail { color: #b91c1c; }
 .text-ok { color: #15803d; }
+@container preview (max-width: 580px) {
+  .preview-toolbar { max-height: 46%; overflow-y: auto; }
+  .preview-content-grid { flex-direction: column; overflow: auto; }
+  .preview-verify-col { order: -1; flex: none; min-width: 0; max-width: none; overflow: visible; }
+  .preview-stage-col { flex: 1 0 340px; min-width: 0; }
+  .preview-cmd-input { flex: 1 1 140px; min-width: 0; }
+  .verify-kv, .verify-history-row { flex-wrap: wrap; }
+}
 </style>

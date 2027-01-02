@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useI18n } from '../i18n';
 import { useRuntimeStore } from '../stores/runtime';
+import { isTokenCount, summarizeSessionUsage } from '../utils/session-usage';
 
 const store = useRuntimeStore();
 const { t } = useI18n();
@@ -13,6 +14,15 @@ const showHistoricalMilestones = ref(false);
 const activeSessions = computed(() =>
   (store.currentProject?.sessions ?? []).filter((s) => !s.archived),
 );
+const usage = computed(() => summarizeSessionUsage(store.currentProject?.sessions ?? []));
+const usageRows = computed(() => [
+  { key: 'inspector.sessionInput', ...usage.value.input },
+  { key: 'inspector.cachedInput', ...usage.value.cached },
+  { key: 'inspector.sessionOutput', ...usage.value.output },
+]);
+function tokenLabel(tokens?: number) {
+  return isTokenCount(tokens) ? tokens.toLocaleString(store.locale) : t('inspector.noTokenData');
+}
 
 function stateTone(state?: string): 'live' | 'warn' | 'danger' | 'info' | 'muted' {
   if (!state) return 'muted';
@@ -199,6 +209,11 @@ const visibleMilestones = computed(() => {
             <button class="btn-xs" @click="store.openDocumentInPipeline(c.activeDocumentRef)">
               📄 {{ c.activeDocumentRef }}
             </button>
+            <div v-if="c.specification" :title="c.specification.sha256">
+              {{ t(c.specification.generation === c.generation ? 'inspector.specAuthored' : 'inspector.specOlder',
+                { generation: c.specification.generation }) }} · <code>{{ c.specification.sha256.slice(0, 12) }}</code>
+            </div>
+            <div v-else class="muted-text">{{ t('inspector.specMissing') }}</div>
           </div>
         </div>
       </div>
@@ -244,6 +259,27 @@ const visibleMilestones = computed(() => {
       <div v-if="store.currentProject.milestones.length === 0" class="muted-text">{{ t('inspector.noMilestones') }}</div>
     </div>
 
+    <section class="inspector-section" data-testid="inspector-token-usage">
+      <div class="inspector-label">{{ t('inspector.tokens') }}</div>
+      <div class="inspect-card token-card">
+        <div class="token-row">
+          <span>{{ t('inspector.workLedger') }}</span>
+          <strong>{{ tokenLabel(store.currentProject.internalSnapshot.budgetUsedTokens) }}</strong>
+        </div>
+        <div class="token-heading">{{ t('inspector.sessionTotals', { count: usage.count }) }}</div>
+        <div v-for="row in usageRows" :key="row.key" class="token-row">
+          <span>
+            {{ t(row.key) }}
+            <small v-if="row.observed > 0 && row.observed < usage.count">
+              {{ t('inspector.tokenCoverage', { observed: row.observed, count: usage.count }) }}
+            </small>
+          </span>
+          <strong>{{ tokenLabel(row.tokens) }}</strong>
+        </div>
+        <div class="token-scope">{{ t('inspector.tokenScope') }}</div>
+      </div>
+    </section>
+
     <div class="inspector-section">
       <div class="inspector-label label-row">
         <span>{{ t('inspector.runtimeState') }}</span>
@@ -255,7 +291,6 @@ const visibleMilestones = computed(() => {
         <span>{{ t('inspector.journalSeq') }}</span><code>{{ store.currentProject.internalSnapshot.asOfSeq }}</code>
         <span>{{ t('inspector.safetyEpoch') }}</span><code>{{ store.currentProject.internalSnapshot.safetyEpoch }}</code>
         <span>{{ t('inspector.pendingMut') }}</span><code>{{ store.currentProject.internalSnapshot.pendingMutationsCount }}</code>
-        <span>{{ t('inspector.budgetUsed') }}</span><code>{{ store.currentProject.internalSnapshot.budgetUsedTokens }} tok</code>
         <span>{{ t('inspector.memoryLessons') }}</span><code>{{ store.memorySummary.entries.length }}</code>
         <span>{{ t('inspector.validityEpoch') }}</span><code>{{ store.memorySummary.validityEpoch }}</code>
       </div>
@@ -389,6 +424,13 @@ const visibleMilestones = computed(() => {
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
 }
+.token-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 13px; line-height: 1.45; }
+.token-heading { border-top: 1px solid var(--border); padding-top: 7px; font-weight: 700; }
+.token-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.token-row > * { min-width: 0; overflow-wrap: anywhere; }
+.token-row strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.token-row small, .token-scope { display: block; font-size: 12px; color: var(--ink-muted); }
+.token-scope { margin-top: 2px; word-break: keep-all; overflow-wrap: anywhere; }
 .kv-grid {
   display: grid;
   grid-template-columns: 1fr auto;

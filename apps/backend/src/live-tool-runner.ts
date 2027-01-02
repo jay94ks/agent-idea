@@ -1,14 +1,16 @@
-import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
 import { basename, join, relative } from 'node:path';
 import type { ForwardReference } from './assignment-feedback.js';
 import { exhaustedTargets } from './live-evidence.js';
+import { recordResearchDocument, researchGuard, researchPath, type ResearchHistory } from './research-protection.js';
 import { deskRequestScope, isDeskKind, requestDecision } from './desk-decisions.js';
 import { importModel, localGlbMetadata } from './chat-attachments.js';
 import { generateXaiMedia, hasXaiToolKey, isXaiMediaTool } from './xai-media.js';
 export { hasXaiToolKey, isXaiMediaTool } from './xai-media.js';
 import type { CapabilityDescriptor, CapabilityRegistry, MethodologyManager, SkillManager } from '@agent-idea/capabilities';
 import { CODEX_BUILTIN_FEATURES } from '@agent-idea/capabilities';
-import type { Clock, Role } from '@agent-idea/contracts';
+import { ActivitySchema, type Clock, type Role } from '@agent-idea/contracts';
 import { getCanonicalToolProfile, type ToolCallItem } from '@agent-idea/model-openai';
 import { deskConditions, type ProjectDomainState, type ProjectRuntime } from '@agent-idea/runtime';
 import {
@@ -66,6 +68,9 @@ export interface LiveToolRunnerContext {
   readAssignedModel?: (id: string) => Buffer;
   skillAllowed?: (id: string) => boolean;
   assignmentCurrent?: () => boolean;
+  /** Controller-owned hashes of documents created by this restricted investigation. */
+  researchDocuments?: Map<string, string>;
+  researchHistory?: readonly ResearchHistory[];
   runtime: ProjectRuntime;
   registry: CapabilityRegistry;
   skillManager: SkillManager;
@@ -100,6 +105,8 @@ export interface LiveToolCallResult {
   output: string;
   summary: string;
   sourceChanged?: boolean;
+  /** Session event metadata. No prompt, answer or raw reference addresses. */
+  searchReceipt?: { id: string; hasSummary: boolean; sourceSha256: string[] };
   /** Internal receipt for successful workspace mutations only. Never include bodies or absolute paths. */
   workspaceChange?: { written: string[]; deleted: string[]; omittedPaths: number };
 }
@@ -177,6 +184,36 @@ function listFilesRecursive(dir: string, baseDir: string, out: string[], limit =
   }
 }
 
+/** Research can create a paper and linked chapters, not overwrite an existing project. */
+function writeResearchDocument(
+  gw: ToolGateway, grant: Parameters<ToolGateway['writeChangedText']>[0],
+  owned: Map<string, string>, path: string, content: string,
+): boolean {
+  const parts = path.split('/');
+  if (!content.trim() || !researchPath(path)) {
+    throw new Error('RESEARCH_DOCUMENT_REQUIRED: supply a new relative Markdown or HTML path and nonempty text');
+  }
+  let parent = grant.workspaceRoot;
+  for (const part of parts) {
+    parent = join(parent, part);
+    const stat = lstatSync(parent, { throwIfNoEntry: false });
+    if (stat?.isSymbolicLink() || (stat?.isFile() && stat.nlink > 1)) throw new Error('RESEARCH_LINK_DENIED');
+  }
+  const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+  const previous = owned.get(path);
+  let changed: boolean;
+  if (previous) {
+    if (digest(gw.readWorkspaceFile(grant, path)) !== previous) throw new Error('RESEARCH_DOCUMENT_CHANGED');
+    changed = gw.writeChangedText(grant, path, content);
+  } else {
+    if (existsSync(parent)) throw new Error('RESEARCH_DOCUMENT_EXISTS: choose a new path');
+    gw.createWorkspaceAsset(grant, path, Buffer.from(content, 'utf8'));
+    changed = true;
+  }
+  owned.set(path, digest(content));
+  return changed;
+}
+
 /**
  * Executes a single model tool call inside the project's ToolGateway and capability boundaries.
  */
@@ -249,6 +286,7 @@ export async function executeLiveToolCall(
   };
 
   try {
+    if (ctx.signal?.aborted) throw new Error('PROJECT_STOPPED_RESUME_REQUIRED');
     if (ctx.assignmentCurrent?.() === false) throw new Error('STALE_ASSIGNMENT');
     if (ctx.offeredTools && !ctx.offeredTools.has(call.name)) throw new Error('TOOL_NOT_OFFERED');
     if (call.name === 'reference.read') {
@@ -369,10 +407,12 @@ export async function executeLiveToolCall(
           summary: 'Methodology manager unavailable',
         };
       }
-      const methodologyId = String(args.methodologyId ?? '').trim();
+      let methodologyId = String(args.methodologyId ?? '').trim();
       const relPath = typeof args.relPath === 'string' && args.relPath.trim() ? args.relPath.trim() : 'METHODOLOGY.md';
       if (ctx.listEnabledMethodologies) {
         const enabled = ctx.listEnabledMethodologies();
+        if (!enabled.some(m => m.id === methodologyId) && /^[a-z0-9-]+$/.test(methodologyId) &&
+            enabled.some(m => m.id === 'methodology.' + methodologyId)) methodologyId = 'methodology.' + methodologyId;
         if (!enabled.some((m) => m.id === methodologyId)) {
           return {
             ok: false,
@@ -442,8 +482,10 @@ export async function executeLiveToolCall(
         const normalizedAction = (action ?? '').toUpperCase();
         const source = ctx.intakeSource;
         if (!subj && !existing) throw new Error('INTAKE_SUBJECT_REQUIRED');
-        const requiresSourceChange = activity === 'IMPLEMENT' || existing?.requiresSourceChange === true ||
-          (activity == null && !!source && typeof proposal.originalMessage === 'string' && !rawClauses);
+        const parsed = ActivitySchema.safeParse(typeof activity === 'string' ? activity.trim().toUpperCase() : activity);
+        const acceptedActivity = parsed.success ? parsed.data : activity == null ? existing?.activity : undefined;
+        const requiresSourceChange = acceptedActivity === 'IMPLEMENT' || existing?.requiresSourceChange === true ||
+          (activity == null && !existing?.activity && !!source && typeof proposal.originalMessage === 'string' && !rawClauses);
         if (
           existing &&
           (normalizedAction === 'CANCEL' || normalizedAction === 'SUPERSEDE' || normalizedAction === 'ARCHIVE')
@@ -482,7 +524,8 @@ export async function executeLiveToolCall(
               state: nextState,
             },
           );
-          if (source || (subj && subj !== existing.subject) || requiresSourceChange !== existing.requiresSourceChange) {
+          if (source || (subj && subj !== existing.subject) || requiresSourceChange !== existing.requiresSourceChange ||
+              acceptedActivity !== existing.activity) {
             await ctx.runtime.commitDurableMutation(
               `subj-${existing.id}-g${nextGen}-${ctx.clock.now()}`,
               existing.id,
@@ -493,6 +536,7 @@ export async function executeLiveToolCall(
                   ...existing,
                   subject: subj || existing.subject,
                   reasonId: source?.id ?? existing.reasonId,
+                  activity: acceptedActivity,
                   requiresSourceChange,
                   generation: nextGen,
                   state: nextState,
@@ -511,6 +555,7 @@ export async function executeLiveToolCall(
             id: chkId,
             subject: subj,
             reasonId: source?.id ?? `prompt-${ctx.clock.now()}`,
+            activity: acceptedActivity,
             requiresSourceChange,
             generation: 1,
             state: 'NEW',
@@ -518,6 +563,7 @@ export async function executeLiveToolCall(
           },
         });
         try {
+          researchGuard(ctx)(docRef);
           gw.writeRuntimeDocument(
             writeGrant,
             docRef,
@@ -593,25 +639,28 @@ export async function executeLiveToolCall(
           id === args.checklistId || relPath === ctx.runtime.getState().checklists[id]?.activeDocumentRef ||
           relPath === `.agent-idea/docs/checklists/${id}.md`)) throw new Error('DESK_DECISION_REQUIRED');
       const content = String(args.content ?? '');
+      const checklistId = typeof args.checklistId === 'string' ? args.checklistId.trim() : undefined;
+      const checklists = ctx.runtime.getState().checklists;
+      const existing = checklistId && Object.hasOwn(checklists, checklistId) ? checklists[checklistId] : undefined;
+      if (checklistId && (!existing || !content.trim() || holds.protectedPlans.has(checklistId) ||
+          ctx.runtime.isScopeFenced(checklistId) || (ctx.planScope && !ctx.planScope.has(checklistId)))) {
+        throw new Error('CHECKLIST_BINDING_UNAVAILABLE');
+      }
+      researchGuard(ctx)(relPath);
       const written = gw.writeRuntimeDocument(writeGrant, relPath, content);
-      const checklistId = typeof args.checklistId === 'string' ? args.checklistId : undefined;
-      if (checklistId) {
-        const existing = ctx.runtime.getState().checklists[checklistId];
-        if (existing) {
-          await ctx.runtime.commitDurableMutation(
-            `doc-${checklistId}-${ctx.clock.now()}`,
-            checklistId,
-            'CHECKLIST_COMMITTED',
-            ctx.role,
-            {
-              checklist: {
-                ...existing,
-                state: existing.state === 'NEW' ? 'DOC' : existing.state,
-                activeDocumentRef: relPath,
-              },
+      if (existing) {
+        const ack = await ctx.runtime.commitDurableMutation(
+          `doc-${existing.id}-${ctx.clock.now()}`, existing.id, 'CHECKLIST_COMMITTED', ctx.role,
+          {
+            checklist: {
+              ...existing,
+              state: existing.state === 'NEW' ? 'DOC' : existing.state,
+              activeDocumentRef: relPath,
+              specification: { generation: existing.generation, sha256: createHash('sha256').update(content).digest('hex') },
             },
-          );
-        }
+          },
+        );
+        if (!ack.committed) throw new Error('SPECIFICATION_BINDING_UNCONFIRMED: file written, checklist update unconfirmed');
       }
       return {
         ok: true,
@@ -657,7 +706,11 @@ export async function executeLiveToolCall(
     if (call.name === 'documents.read') {
       const rawRef = String(args.docRef ?? '').trim();
       const base = basename(rawRef);
-      const candidates = [
+      // A checklist ID resolves exclusively to the recorded document, including addenda.
+      // A missing binding must never silently substitute an older file with the same basename.
+      const checklists = ctx.runtime.getState().checklists;
+      const checklist = Object.hasOwn(checklists, rawRef) ? checklists[rawRef] : undefined;
+      const candidates = checklist ? (checklist.activeDocumentRef ? [checklist.activeDocumentRef] : []) : [
         rawRef,
         normalizeDocRelPath(rawRef),
         `.agent-idea/docs/checklists/${base}`,
@@ -852,10 +905,19 @@ export async function executeLiveToolCall(
     }
 
     if (call.name === 'attachments.import_model') {
-      const { stoppedScopes } = ctx.runtime.getState();
-      if (ctx.role !== 'executor' || !ctx.readAssignedModel || stoppedScopes.includes('*') ||
+      const { stoppedScopes, revokedSessions } = ctx.runtime.getState();
+      if (ctx.role !== 'executor' || !ctx.readAssignedModel || ctx.signal?.aborted || ctx.researchDocuments ||
+          revokedSessions.includes(ctx.sessionId) || stoppedScopes.includes('*') ||
           stoppedScopes.includes(ctx.sessionId)) throw new Error('MODEL_IMPORT_DENIED');
-      const data = importModel(gw, writeGrant, ctx.readAssignedModel(String(args.id)), String(args.path), args.offline === true);
+      if (typeof args.id !== 'string' || typeof args.path !== 'string' ||
+          Object.keys(args).some(k => !['id', 'path', 'offline'].includes(k))) throw new Error('MODEL_ARGUMENTS_INVALID');
+      const rootAsset = /^assets\/[^/]+\.glb$/.test(args.path);
+      const offline = rootAsset && args.offline === undefined ? false : args.offline;
+      if (typeof offline !== 'boolean') throw new Error('MODEL_ARGUMENTS_INVALID');
+      if (!rootAsset && (!ctx.assignmentCurrent || !ctx.offeredTools?.has(call.name))) {
+        throw new Error('MODEL_IMPORT_DENIED');
+      }
+      const data = importModel(gw, writeGrant, ctx.readAssignedModel(args.id), args.path, offline);
       return { ok: true, output: JSON.stringify(data), sourceChanged: data.changed,
         summary: `Verified ${args.path} (${data.sizeBytes} bytes, SHA-256 ${data.sha256})` };
     }
@@ -867,7 +929,20 @@ export async function executeLiveToolCall(
 
     if (call.name === 'workspace.write') {
       const path = String(args.path ?? '');
-      const changed = gw.writeChangedText(writeGrant, path, String(args.content ?? ''));
+      let changed: boolean;
+      if (ctx.researchDocuments) {
+        const state = ctx.runtime.getState();
+        if (!ctx.assignmentCurrent || typeof args.content !== 'string' || ctx.projectId !== ctx.runtime.projectId ||
+            ctx.role !== 'executor' || ctx.signal?.aborted || state.revokedSessions.includes(ctx.sessionId) ||
+            state.stoppedScopes.some(scope => scope === '*' || scope === ctx.sessionId)) {
+          throw new Error('RESEARCH_ASSIGNMENT_REQUIRED');
+        }
+        changed = writeResearchDocument(gw, writeGrant, ctx.researchDocuments, path, args.content);
+        await recordResearchDocument(ctx.runtime, path);
+      } else {
+        researchGuard(ctx)(path);
+        changed = gw.writeChangedText(writeGrant, path, String(args.content ?? ''));
+      }
       const written = assertPathWithinRoot(ctx.workspaceRoot, path);
       return { ok: true, output: JSON.stringify({ written, changed }), ...workspaceOutcome(ctx.workspaceRoot, changed ? [path] : []),
         summary: `${changed ? 'Wrote' : 'Unchanged'} ${path}` };
@@ -1002,7 +1077,7 @@ export async function executeLiveToolCall(
       if (ctx.role !== 'reporter') throw new Error('REPORTER_REQUIRED');
       const r = (args.report ?? args) as Record<string, unknown>;
       const kind = String(r.kind ?? 'INTERMEDIATE').toUpperCase();
-      const summary = String(r.summary ?? r.text ?? r.message ?? 'Report submitted');
+      const summary = [r.summary, r.text, r.message].find((s): s is string => typeof s === 'string' && !!s.trim())?.trim();
       const checklistIds = Array.isArray(r.checklistIds)
         ? r.checklistIds.map(String)
         : Object.keys(ctx.runtime.getState().checklists);
@@ -1012,6 +1087,7 @@ export async function executeLiveToolCall(
           checklistIds.some(id => ctx.runtime.getState().checklists[id]?.state !== 'DONE'))) {
         throw new Error('REPORT_TARGET_INCOMPLETE');
       }
+      if (!summary) throw new Error('REPORT_SUMMARY_REQUIRED');
       ctx.onReportSubmitted?.({ kind, summary, checklistIds, verdict });
       ctx.onStateChanged?.('REPORT_SUBMITTED');
       return {
@@ -1111,6 +1187,7 @@ export async function executeLiveToolCall(
       const resp = await fetch('https://api.openai.com/v1/responses', {
         method: 'POST',
         redirect: 'error',
+        signal: ctx.signal,
         headers: openAiToolHeaders(ctx, value),
         body: JSON.stringify({
           model: search ? 'gpt-6-luna' : 'gpt-6.2-sol',
@@ -1127,16 +1204,35 @@ export async function executeLiveToolCall(
         output?: Array<{ type?: string; status?: string; action?: { sources?: Array<{ url?: string }> };
           outputs?: Array<{ type?: string; logs?: string }> }>;
       };
+      if (ctx.signal?.aborted) throw new Error('PROJECT_STOPPED_RESUME_REQUIRED');
       const calls = (json.output ?? []).filter(o => o.type === tool.type + '_call' && o.status === 'completed');
       if (!calls.length) throw new Error('PROVIDER_TOOL_CALL_MISSING');
       const answer = redactSecrets(json.output_text || extractResponsesOutputText(json.output)).trim().slice(0, 8000);
       if (search) {
-        const sources = [...new Set(calls.flatMap(c => c.action?.sources ?? []).map(s => s.url)
-          .filter(url => typeof url === 'string' && /^https?:\/\//i.test(url) && redactSecrets(url) === url))].slice(0, 12);
+        const urls = new Set<string>();
+        for (const source of calls.flatMap(c => c.action?.sources ?? [])) {
+          const url = source?.url;
+          if (typeof url !== 'string' || url.length > 2048 || !/^https?:\/\//i.test(url) ||
+              /\s/.test(url) || !URL.canParse(url) || redactSecrets(url) !== url) continue;
+          const parsed = new URL(url);
+          if (parsed.username || parsed.password) continue;
+          urls.add(url);
+          if (urls.size === 12) break;
+        }
+        const sources = [...urls];
         if (!answer && !sources.length) throw new Error('SEARCH_OUTPUT_MISSING');
+        const searchReceipt = {
+          id: 'WS-' + randomBytes(8).toString('hex'),
+          hasSummary: !!answer,
+          sourceSha256: sources.map(url => createHash('sha256').update(url).digest('hex')),
+        };
         return {
-          ok: true, output: JSON.stringify({ query: value, result: answer, sources }),
-          summary: `Web search completed (${sources.length} sources)`,
+          ok: true, searchReceipt,
+          output: JSON.stringify({
+            receiptId: searchReceipt.id, query: value, result: answer, sources,
+            evidence: 'Search output only. Cite returned sources by receiptId and one-based position. Full text and claim support are unverified.',
+          }),
+          summary: `Web search completed (${sources.length} sources) ${searchReceipt.id}`,
         };
       }
       const logs = calls.flatMap(c => c.outputs ?? []).filter(o => o.type === 'logs')
@@ -1204,8 +1300,9 @@ export async function executeLiveToolCall(
     }
 
     if (call.name === 'builtin.apply_patch') {
+      if (ctx.researchDocuments) throw new Error('RESEARCH_PATCH_DENIED: use workspace.write for an assigned research document.');
       const patchText = String(args.patch ?? '');
-      const applied = applyStructuredPatch(gw, writeGrant, readGrant, ctx.workspaceRoot, patchText);
+      const applied = applyStructuredPatch(gw, writeGrant, readGrant, ctx.workspaceRoot, patchText, researchGuard(ctx));
       return {
         ok: true,
         output: JSON.stringify(applied),
@@ -1303,7 +1400,13 @@ function applyHunksToContent(original: string, hunkLines: string[]): string {
       }
     }
     if (foundAt < 0) {
-      throw new Error(`PATCH_HUNK_MISMATCH: could not locate expected lines (${oldChunk[0]?.slice(0, 40) ?? ''})`);
+      const first = oldChunk[0]!;
+      const indent = /^[ \t]*/.exec(first)![0];
+      const tabs = indent.split('\t').length - 1;
+      throw new Error(`PATCH_HUNK_MISMATCH: could not locate expected lines (${first.slice(0, 40)}). ` +
+        `First expected line in patch: ${tabs} tab(s), ${indent.length - tabs} space(s) of indentation. ` +
+        'Re-read with workspace.read. After the single diff marker, copy indentation exactly on each line. ' +
+        'Encode a tab as \\t in JSON. Spaces and tabs differ.');
     }
     out.splice(foundAt, oldChunk.length, ...newChunk);
   }
@@ -1316,6 +1419,7 @@ export function applyStructuredPatch(
   readGrant: Parameters<ToolGateway['readWorkspaceFile']>[0],
   workspaceRoot: string,
   patchText: string,
+  checkTarget?: (target: string) => void,
 ): ApplyPatchResult {
   if (!writeGrant.fenceValid) {
     throw new Error(`FENCE_DENIED:${writeGrant.fenceReason ?? 'INVALID'}`);
@@ -1327,6 +1431,19 @@ export function applyStructuredPatch(
   const lines = patchText.replace(/\r\n/g, '\n').split('\n');
   const touchedFiles: string[] = [];
   const deletedFiles: string[] = [];
+  // Preflight the actual parsed destinations before the first edit, including
+  // deletes and unified diffs whose output path differs from the input.
+  const edits: Array<() => void> = [];
+  const schedule = (target: string, edit: () => void) => {
+    checkTarget?.(target);
+    edits.push(edit);
+  };
+  const remove = (path: string) => schedule(path, () => {
+    if (gw.deleteWorkspaceFile(writeGrant, path)) deletedFiles.push(path);
+  });
+  const write = (path: string, content: () => string) => schedule(path, () => {
+    if (gw.writeChangedText(writeGrant, path, content())) touchedFiles.push(path);
+  });
 
   // Format 1: Codex-style structured patch (*** Begin Patch / *** Add|Update|Delete File:)
   if (lines.some((l) => l.startsWith('*** Add File:') || l.startsWith('*** Update File:') || l.startsWith('*** Delete File:'))) {
@@ -1341,10 +1458,10 @@ export function applyStructuredPatch(
           body.push(lines[i]!.startsWith('+') ? lines[i]!.slice(1) : lines[i]!);
           i += 1;
         }
-        if (gw.writeChangedText(writeGrant, rel, body.join('\n'))) touchedFiles.push(rel);
+        write(rel, () => body.join('\n'));
       } else if (line.startsWith('*** Delete File:')) {
         const rel = line.slice('*** Delete File:'.length).trim();
-        if (gw.deleteWorkspaceFile(writeGrant, rel)) deletedFiles.push(rel);
+        remove(rel);
         i += 1;
       } else if (line.startsWith('*** Update File:')) {
         const rel = line.slice('*** Update File:'.length).trim();
@@ -1354,13 +1471,12 @@ export function applyStructuredPatch(
           hunkLines.push(lines[i]!);
           i += 1;
         }
-        const orig = gw.readWorkspaceFile(readGrant, rel);
-        const updated = applyHunksToContent(orig, hunkLines);
-        if (gw.writeChangedText(writeGrant, rel, updated)) touchedFiles.push(rel);
+        write(rel, () => applyHunksToContent(gw.readWorkspaceFile(readGrant, rel), hunkLines));
       } else {
         i += 1;
       }
     }
+    for (const edit of edits) edit();
     return { applied: true, touchedFiles, deletedFiles };
   }
 
@@ -1378,19 +1494,18 @@ export function applyStructuredPatch(
           i += 1;
         }
         if (newPath === '/dev/null') {
-          if (gw.deleteWorkspaceFile(writeGrant, oldPath)) deletedFiles.push(oldPath);
+          remove(oldPath);
         } else if (oldPath === '/dev/null') {
           const body = hunkLines.filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n');
-          if (gw.writeChangedText(writeGrant, newPath, body)) touchedFiles.push(newPath);
+          write(newPath, () => body);
         } else {
-          const orig = gw.readWorkspaceFile(readGrant, oldPath);
-          const updated = applyHunksToContent(orig, hunkLines);
-          if (gw.writeChangedText(writeGrant, newPath, updated)) touchedFiles.push(newPath);
+          write(newPath, () => applyHunksToContent(gw.readWorkspaceFile(readGrant, oldPath), hunkLines));
         }
       } else {
         i += 1;
       }
     }
+    for (const edit of edits) edit();
     return { applied: true, touchedFiles, deletedFiles };
   }
 

@@ -15,5 +15,12 @@ examples/fusion/scripts/*.gd text eol=lf
 examples/fusion/tools/*.gd text eol=lf
 examples/fusion/main.tscn text eol=lf
 examples/fusion/project.godot text eol=lf
+examples/black-hole/**/*.md text eol=lf
+examples/black-hole/*.html text eol=lf
+examples/black-hole/godot/assets/*.glb binary
+examples/black-hole/godot/*.gd text eol=lf
+examples/black-hole/godot/*.gdshader text eol=lf
+examples/black-hole/godot/*.tscn text eol=lf
+examples/black-hole/godot/project.godot text eol=lf
 examples/miner/native/vulkan/*.sh text eol=lf
 examples/miner/native/vulkan/Makefile text eol=lf

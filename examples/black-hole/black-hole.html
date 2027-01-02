@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>블랙홀에 사람이 들어간다면? — 연구 보고서와 방사 낙하 실험</title>
+<style>
+:root{color-scheme:dark;--bg:#101521;--panel:#1b2538;--ink:#f0f4ff;--muted:#c9d4eb;--line:#516179;--link:#9adfff;--accent:#ffd99a}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.7 system-ui,sans-serif;overflow-wrap:anywhere}header,main,footer{max-width:68rem;margin:auto;padding:1rem clamp(1rem,4vw,2.5rem)}header{padding-top:2rem}h1,h2,h3{line-height:1.25}h1{font-size:clamp(2rem,6vw,3.8rem);margin:.4em 0}h2{font-size:clamp(1.4rem,4vw,2rem)}a{color:var(--link)}nav, .buttons{display:flex;flex-wrap:wrap;gap:.5rem 1rem}section{margin:1.7rem 0;padding-top:.5rem;border-top:1px solid var(--line)}.tag{font-weight:700;color:var(--accent)}.muted{color:var(--muted)}.card{background:var(--panel);padding:clamp(.8rem,3vw,1.4rem);border-radius:.6rem;margin-block:1rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1rem}.grid article{margin:0}.grid h3{margin-top:0}label{display:block;font-weight:700}input,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:.35rem;padding:.45rem .7rem}input{display:block;width:100%}button{cursor:pointer;border-color:var(--link)}:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:35rem;font-variant-numeric:tabular-nums}caption{text-align:left;padding:.5rem 0}th,td{padding:.45rem .55rem;border-bottom:1px solid var(--line);text-align:left}td.num{white-space:nowrap}.horizon{background:#3f3430;color:#fff0cf}summary{cursor:pointer}code{font-size:1em}ol,ul{padding-inline-start:1.45rem}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><p class="tag">일반상대론 × 관측천문 × 인체 노출</p><h1>블랙홀에 사람이 들어간다면?</h1>
+<p><strong>큰 블랙홀의 조용한 경로에서는, 생명유지 장치가 작동할 때 지평선을 넘는 순간에 특별한 충격이 없을 수 있다.</strong> 작은 블랙홀에서는 지평선 밖에서도 조석이 클 수 있다. 강착이 활발하면 복사나 플라스마가 조석보다 먼저 사람이나 장비를 위협할 수 있다. 어느 경우에도 질량만으로 생존 여부나 의식 상실 시각을 정할 수 없다.</p>
+<nav aria-label="보고서 목차"><a href="#evidence">관측</a><a href="#fall">두 관찰자</a><a href="#body">환경과 인체</a><a href="#sim">직접 계산</a><a href="#limits">이론의 한계</a><a href="#tests">연구 제안</a><a href="#log">연구 일지</a></nav></header>
+<main>
+<section id="evidence"><h2>1. 무엇을 확인했고, 무엇을 추론했나</h2>
+<p><strong>네 가지 구분:</strong> <span class="tag">확인된 관측·사실</span>은 측정·재구성 또는 적용 범위가 알려진 사실, <span class="tag">조건부 이론 예측</span>은 명시한 모형에서의 계산, <span class="tag">미검증 가설</span>은 경쟁 설명과 비교할 수 있지만 아직 시험하지 않은 제안, <span class="tag">미해결</span>은 이 자료와 모형으로 답할 수 없는 문제다. 문헌 접근 수준(서지, 검색 요약, 검색이 돌려준 짧은 발췌, 직접 열람)은 이 구분과 별개다.</p>
+<ul>
+<li><strong>EHT / 확인된 관측·재구성:</strong> 밀리미터파 간섭 자료로 재구성한 Sgr A*의 밝은 <em>방출 고리</em> 지름은 51.8 ± 2.3 마이크로각초(68% 신용구간)다. <a href="https://doi.org/10.3847/2041-8213/ac6674">EHT I, 2022, 초록</a>(기존 서지·초록 발췌; <a href="#newsearch">이번 검색 요약 대조</a>). 고리는 그림자 자체도, 지평선의 사진도 아니다. <a href="https://doi.org/10.3847/2041-8213/ac6756">EHT VI</a>의 Kerr 크기 비교에는 방출 모형 보정과 질량·거리 정보가 들어간다. I과 같은 EHT 관측을 쓰므로 독립 반복이 아니다.</li>
+<li><strong>S2 / 확인된 분광·궤도 관측:</strong> <a href="https://doi.org/10.1051/0004-6361/201833718">GRAVITY 2018</a>은 중력 적색편이와 횡도플러 효과의 <em>합</em>에 대한 보정을 지지한다. 두 효과를 별개로 검출한 게 아니다. 일부 자료가 겹치는 <a href="https://arxiv.org/abs/2004.07187">2020년 세차 분석</a>은 근일점 방향의 회전을 다룬다. 분포 질량도 궤도에 영향을 준다. EHT와 대상 계는 같지만 측정량은 다르고, 별은 지평선에 접근하지 않았다(기존 서지·초록 발췌·요약).</li>
+<li><strong>GW150914 / 확인된 변형률:</strong> <a href="https://arxiv.org/abs/1602.03837">발견 논문</a>에서 LIGO 변형률 신호는 약 35–250 Hz로 올라갔다. 두 블랙홀의 접근·합체·잔해 감쇠는 파형 비교의 해석이다. <a href="https://arxiv.org/abs/1602.03841">상대론 검정</a>은 같은 사건이다. 어느 쪽도 잔해 지평선이나 내부를 직접 측정한 것은 아니다(기존 서지·발견 초록 발췌·검정 요약).</li>
+</ul>
+<p><strong>대안 해석의 범위:</strong> <a href="https://doi.org/10.3847/2041-8213/ac6756">EHT VI §§4.1–4.2</a>의 열복사 표면 제한은 흡수한 강착 에너지를 정상상태에서 전자기 복사로 돌려준다는 가정에 의존한다. 아직 정상상태가 아니라면 같은 적외선 제한을 바로 적용할 수 없다. 반사 결과도 시험한 반사 방식과 흐름에 한정된다. 기존 짧은 본문 발췌는 재복사·반사의 종류를, 세부 가정은 검색 요약이 뒷받침한다. 모든 무지평선 대안을 배제했다는 뜻은 아니다.</p></section>
+<section id="fall"><h2>2. 같은 낙하, 서로 다른 두 관찰자</h2><p><span class="tag">조건부 이론 예측</span> · 회전도 전하도 없는 고립 진공 블랙홀(슈바르츠실트 해)과 자유낙하 시험 입자를 가정한다. 이 모형에서 사건지평선은 먼 외부에 신호를 보낼 수 있는 영역의 경계이지 물질로 된 표면이 아니다. <a href="https://arxiv.org/abs/gr-qc/9712019">Carroll 강의노트 §7</a>(이전 검색에서 식별; 아래 식은 자체 유도).</p>
+<div class="grid"><article class="card"><h3>지평선 바깥</h3><p><strong>낙하자:</strong> 중심의 이상적 가속도계는 0을 읽어도, 몸처럼 크기가 있는 물체에는 반경 방향 신장과 두 가로 방향 압축이 생긴다. 반경이 줄수록 조석은 급증한다.</p><p><strong>먼 수신자:</strong> 아래 궤도에서 바로 바깥쪽으로 발사한 빛은 발신 위치가 지평선에 가까울수록 더 늦게 도착하고 더 붉어진다. 실제 신호는 감도·대역·배경에 묻힐 수 있다.</p></article>
+<article class="card"><h3>지평선 통과</h3><p><strong>낙하자:</strong> 자신의 시계는 계속 간다. 유입 좌표에서 방사부 계량은 이 경계에서도 규칙적이다. 큰 블랙홀은 이 지점의 조석이 작을 수 있지만 환경의 안전까지 보장되지는 않는다.</p><p><strong>먼 수신자:</strong> 지평선 통과 자체를 알려 주는 빛은 도착하지 않는다. 이전의 희미한 신호가 늦게 도착하는 것과 선명한 정지 화면을 계속 보는 것은 다르다.</p></article>
+<article class="card"><h3>지평선 안쪽</h3><p><strong>낙하자:</strong> 이 고전 해에서는 미래 방향 경로가 더 작은 반경으로 향한다. 큰 블랙홀도 깊이 들어갈수록 조석이 강해진다.</p><p><strong>먼 수신자:</strong> 내부에서 낸 보고는 먼 외부에 도달할 수 없다. 이는 더 좋은 수신기로 해결할 검출 한계가 아니라 모형의 인과 구조다.</p></article></div></section>
+<section id="body"><h2>3. 질량뿐 아니라 경로와 장비가 중요하다</h2>
+<p><strong>조용한 경로</strong>는 국소 물질·복사 플럭스가 낮고 생명유지가 유지되는 대조 가정이다. 이때 항성질량 블랙홀은 바깥에서도 조석이 매우 클 수 있지만, 초대질량 블랙홀은 통과 순간의 조석이 작을 수 있다. 두 경우의 차이는 <a href="#sim">아래 수치 실험</a>에서 비교한다. 멀리서 어두워 보인다는 사실만으로 조용한 경로를 식별할 수 없다.</p>
+<p><strong>보호가 실패하면</strong> 저산소증, 팽창 기체에 의한 손상, 매우 낮은 압력에서의 조직 내 수증기 기포 형성을 따로 고려한다. 진공은 블랙홀에만 있는 것이 아니며 기밀과 호흡가스 공급이 온전하면 인체가 바로 감압되지는 않는다. <a href="https://www.faa.gov/air_traffic/publications/aim_html/chap8_section_1.html">FAA AIM 8-1-2</a>의 유효 수행 시간은 조작 능력 기준이지 의식 상실 시각이 아니다(기관 문구 발췌·요약). <a href="https://pubmed.ncbi.nlm.nih.gov/23447845/">Murray 등</a>의 반환 초록은 극히 제한된 근거와 회복 사례를 언급한다. 체온 부근 물의 증기압은 사망 문턱이 아니며, <a href="https://ntrs.nasa.gov/citations/19660005051">역사적 근진공 실험</a>의 표와 인간 사고 원기록은 직접 보지 않아 시간·생존율 외삽을 제외했다.</p>
+<p><strong>활발한 강착계에서는</strong> 원반·바람·제트와 접근 경로의 위치 관계에 따라 플라스마가 전달하는 열·운동량, 이온화 복사, 차폐 뒤 2차 입자, 장치 고장이 서로 다른 위험이 된다. 모든 경로가 원반이나 제트를 지나지는 않는다. <a href="https://arxiv.org/abs/2311.08679">EHT II</a>는 평온했던 관측 기간에도 플레어가 있었다고 보고한다(반환 초록·요약; 세부 시각 생략). <a href="https://arxiv.org/abs/1401.0586">뜨거운 강착류</a>와 <a href="https://arxiv.org/abs/1104.5499">얇거나 이류가 중요한 원반 모형</a>은 밀도·광학적 두께·기하가 다르다(기존 발췌와 요약). <a href="https://arxiv.org/abs/2311.09478">EHT V</a>의 모형 판정은 시험 모형 집합, 변동성 등 관측 제약, 계산 구간에 의존한다(요약·짧은 발췌; 표 미검토). 편광 <a href="https://doi.org/10.3847/2041-8213/ad2df0">VII는 영상</a>, <a href="https://doi.org/10.3847/2041-8213/ad2df1">VIII은 해석</a>으로, 방출 영역 밖의 패러데이 회전(플라스마가 빛의 편광 방향을 돌리는 효과) 가정에 따라 모형 평가가 달라질 수 있다(세부는 요약; 그림 미검토). 공유 자료는 중복 집계하지 않았다.</p>
+<p><strong>광도는 선량이 아니다.</strong> 흡수선량(Gy = J/kg)과 선량률(Gy/s)을 구하려면 국소 스펙트럼·입사 방향·낙하자 고유시간·조직·차폐가 필요하다. <a href="https://www.cdc.gov/radiation-emergencies/hcp/clinical-guidance/ars.html">CDC 의료진 지침</a>의 급성방사선증후군은 짧은 시간에 전신 또는 상당 부분이 투과성 복사에 노출되는 임상 상황에 한정된다. 같은 총선량을 나눠 받으면 그 효과가 달라질 수 있다(반환 기관 문구). 이를 혼합 노출의 사망선 또는 안전선으로 옮길 수 없다.</p>
+<p><strong>충돌 시험과의 유사성, 그리고 깨지는 지점:</strong> <a href="https://www.ecfr.gov/current/title-49/subtitle-B/chapter-V/part-571/subpart-B/section-571.208">49 CFR §571.208 S6.2·S6.6</a>은 충돌 인형의 머리 가속도 이력과 목의 힘·모멘트를 별도로 본다(규정 요약·반환 발췌). 비교에서 가져올 것은 <em>이력과 부위의 구분</em>이다. 하지만 벨트나 좌석의 힘은 접촉·구속을 통해 전달되고, 조석은 자유낙하 기준틀에서 몸 전체에 위치별로 다르게 작용한다. 그래서 충돌 자료는 물성·모형을 부분적으로만 제약한다. 결론은 ‘어느 순간의 g값으로 부상 시각을 정한다’가 아니라 ‘분포 하중에서 부위별 변형을 따로 비교한다’이다. 조직의 점탄성·관성·자세·지지 조건이 다르면 같은 순간 조석에서도 반응은 다를 수 있다.</p></section>
+<section id="sim"><h2>4. 직접 계산: 내 시계로 본 방사 낙하</h2>
+<p>질량과 표본 시작 반경을 바꾸고 <strong>계산</strong>을 누르거나, 두 예시 버튼을 누르세요. 예시는 모두 <var>x₀</var> = 2, 방사 간격 <var>L</var> = 2 m입니다. 두 예시를 번갈아 누르면 같은 상대 반경에서 조석과 시간 척도가 어떻게 달라지는지 볼 수 있습니다. 시간이 0인 곳은 표본 시작점이지 무한대가 아닙니다.</p>
+<div class="card"><form id="controls" novalidate>
+<div class="grid"><label for="mass">질량 (태양질량 M☉)<input id="mass" type="number" min="3" max="10000000000" step="any" value="10" required aria-describedby="bounds"></label>
+<label for="start">표본 시작 반경 x₀ (r/rₛ)<input id="start" type="number" min="1.001" max="100" step="any" value="2" required aria-describedby="bounds"></label></div>
+<p id="bounds" class="muted">질량 3–10¹⁰ M☉, 시작 반경 1.001–100. 회전·전하·추진·물질·복사는 계산하지 않습니다.</p>
+<div class="buttons"><button type="submit">계산</button><button type="button" id="stellar">예시: 10 M☉</button><button type="button" id="massive">예시: 400만 M☉</button></div></form>
+<noscript><p>시뮬레이션을 실행하려면 브라우저에서 자바스크립트가 필요합니다. 아래 기준값은 스크립트 없이도 읽을 수 있습니다.</p></noscript>
+<p id="status" role="status">표를 보려면 계산을 누르세요.</p>
+<div id="result" hidden><p class="muted">좁은 화면에서는 표 안에서 좌우로 스크롤할 수 있습니다.</p><div class="scroll" tabindex="0" role="region" aria-label="방사 낙하 수치 표, 가로 스크롤"><table><caption>고유시간 등간격 12구간 + 정확한 지평선 표본</caption><thead><tr><th scope="col">구간</th><th scope="col">경과 Δτ (s)</th><th scope="col">반경 x</th><th scope="col">차등가속도 (m/s²)</th><th scope="col">주파수 비 (무차원)</th></tr></thead><tbody id="rows"></tbody></table></div></div></div>
+<details open><summary>식, 단위와 별도로 검산하는 방법</summary>
+<p>중심 궤도는 <strong>무한대에서 정지</strong>했을 때의 방사 자유낙하 조건이다. 유한한 반경에서 정지한 채로 놓는 경우와 다르다. <var>r</var>은 구의 넓이가 4π<var>r</var>²인 반경, <var>τ</var>는 낙하자 고유시간이다. <code>rₛ = 2GM/c²</code>, <code>dr/dτ = −c√(rₛ/r)</code>를 적분하면 <code>x^(3/2) = x₀^(3/2) − 3cΔτ/(2rₛ)</code>를 얻는다. <code>dr/dτ</code>는 반경 변화율이지 현지에서 측정한 속력이 아니다. 상수: <var>G</var> = 6.67430 × 10⁻¹¹ m³/(kg·s²), <var>c</var> = 299792458 m/s, <var>M</var>☉ ≈ 1.9885 × 10³⁰ kg.</p>
+<p><code>Δa ≈ 2GML/r³ = (c²L/rₛ²)/x³</code>는 국소 직교틀에서 방사 방향 <var>L</var>만큼 떨어진 두 자유 시험입자의 순간 상대가속도 크기다. 두 가로 방향은 같은 거리당 각각 절반 크기로 압축된다. 표의 2 m는 각 위치에서 새로 비교하는 작은 시험 간격이지 시간에 따라 변형되도록 추적하는 몸이 아니다. 표는 <var>x</var> = 0.05에서 끊는다. 허용 범위에서 <var>L/r</var>이 가장 큰 경우는 최저 질량 3 M☉의 표본 끝이며, <var>r</var> ≈ 443 m이므로 <var>L/r</var> ≈ 2/443 ≈ <strong>0.0045 (0.45%)</strong>다. 이 비율은 작은 간격 근사의 기하학적 척도이지 근사 오차율이나 안전 기준이 아니다. 표본 종료점도 양자 효과나 부상의 문턱을 뜻하지 않는다.</p>
+<p><strong>손계산 기준:</strong> 태양질량당 <var>rₛ</var> ≈ 2.953 km. 지평선의 차등가속도 <code>c²L/rₛ²</code>와 그곳에서 고전 해의 <var>r</var> = 0까지의 형식적 고유시간 <code>2rₛ/(3c)</code>을 대입한다. 10 M☉에서 <strong>2.06 × 10⁸ m/s², 65.7 μs</strong>, 400만 M☉에서 <strong>1.29 × 10⁻³ m/s², 26.3 s</strong>. 질량비 4 × 10⁵에 대해 시간비는 같고, 작은 질량의 차등가속도는 1.6 × 10¹¹배다. 시작점이 <var>x</var> = 2이면 그곳의 조석은 지평선 값의 1/8이다. 형식적 시간은 표에 포함하지 않은 <var>r</var> = 0까지의 점입자 결과로, <strong>생존 시간이 아니다</strong>.</p>
+<p><strong>신호 검산:</strong> 바깥에서 방사 방향으로 곧장 바깥으로 낸 빛과 무한히 먼 정지 수신자에만 적용된다. <var>β</var> = 1/√<var>x</var>일 때 중력 인자 √(1−<var>β</var>²)와 후퇴 도플러 인자 √[(1−<var>β</var>)/(1+<var>β</var>)]의 곱은 <code>f∞/f발신 = 1 − 1/√x</code>. <var>x</var> = 2에서 약 0.292893, 멀리서는 1, 지평선 바로 밖에서는 0에 접근한다. 지평선·내부에는 외부 수신값을 기입하지 않는다. 밝기, 탐지 시간, 영상 모양을 계산하는 식은 아니다.</p></details></section>
+<section id="limits"><h2>5. 우리가 모르는 것: 검출·인과·이론의 한계</h2>
+<ul><li><span class="tag">조건부 이론 예측</span> · 슈바르츠실트 해의 곡률 불변량 48(<var>GM/c²</var>)²/<var>r</var>⁶은 지평선에서 유한하고 <var>r</var> = 0에서 발산한다. 이와 별도로 <a href="https://doi.org/10.1103/PhysRevLett.14.57">Penrose 정리</a>와 <a href="https://arxiv.org/abs/1410.5226">현대 해설</a>에 따르면 비콤팩트 코시 초곡면, 닫힌 미래 포획면 및 널 수렴 조건에서 미래 빛꼴 측지선이 불완전해진다. 적어도 한 빛 경로가 유한한 아핀 매개변수 너머로 이어지지 않는다는 뜻이지 밀도나 모든 개인의 경험을 예측하는 정리가 아니다(기존 검색 본문 발췌·요약).</li>
+<li><span class="tag">조건부 이론 예측</span> · 회전은 지평선과 궤도·조석을 바꾼다. 정확한 비극한 Kerr의 안쪽 코시 지평선은 바깥 사건지평선과 다르다. <a href="https://doi.org/10.1103/PhysRevLett.68.2117">Ori의 섭동 분석</a>은 계량 변화가 유한해도 곡률이 발산할 수 있음을 시사한다(반환 초록·요약). <a href="https://arxiv.org/abs/1710.01722">Dafermos–Luk 프리프린트</a>는 적절한 내부 초곡면의 진공 초기자료에서 연속 계량 연장을 다룬다(반환 본문 발췌·요약). 연속성은 곡률 유한성, 매끄러움, 유일한 연장, 사람의 통과 가능성을 뜻하지 않는다. 임의 물질 붕괴의 정리로 해석하지 않는다.</li>
+<li><span class="tag">미검증 가설 / 미해결</span> · 양자 효과가 고전 특이점을 해소할 수 있다는 제안은 위 관측으로 확인되지 않았다. 실제 회전·물질 붕괴의 깊은 내부와 고곡률 영역에서 어떤 물리가 지배하는지, 사람의 국소 환경이 어떻게 바뀌는지는 이 연구로 결정할 수 없다. 감도가 부족해 지평선 바깥의 신호를 못 보는 문제, 안쪽에서 보고를 보낼 수 없는 고전적 인과 한계, 고전 이론의 적용 한계는 각각 다르다.</li></ul></section>
+<section id="tests"><h2>6. 검증할 가치가 있는 질문 두 가지</h2>
+<h3>A. 최대 조석 구배가 같다면, 하중 이력만 바꿔도 변형이 달라질까?</h3><p><span class="tag">미검증 가설 · 미실행</span> · 최대값이 지배하면 공간 패턴과 최대 구배를 맞춘 비교에서 부위별 변형률이 오차 내에서 같아야 한다. 점탄성과 관성이 지배하면 상승시간이나 지속시간만 바꿔도 최대 변형률·변형률 속도와 분포가 달라질 수 있다. 형상·자세·구속을 고정하고 수치 인체 모형이나 물성 대용체에 위치별 체적 하중을 가한다. 상승시간과 지속시간을 가능하면 따로 바꾼다. 두 파형은 같은 실제 궤도에서 나온 것이 아닌 대리 입력이다. 물성 범위·격자와 시간 간격·반복 오차를 넘는 차이가 재현되면 최대값 설명을 해당 조건에서 기각한다. 차이가 없어도 다른 조건에는 일반화하지 않는다. 실제 부상·의식·생존 검사가 아니다.</p>
+<h3>B. 관측에 비슷하게 맞는 강착 모형끼리도 경로 선량 순위가 뒤집힐까?</h3><p><span class="tag">미검증 가설 · 미실행</span> · 원거리 관측이 국소 복사장을 충분히 제약하면 순위가 유지될 수 있다. 방출 위치와 방향 차이가 지배하면 뒤집힐 수 있다. 질량·스핀·관측 방향, 두 외부 접근 경로의 시작·종료 조건, 차폐·조직 대용체를 고정한다. 관측 기준과 허용 오차를 미리 정하고 통과한 모형끼리 광선 전파와 상대운동을 포함한 국소 스펙트럼으로 광자 흡수선량과 선량률을 비교한다. 관측·차폐·수치 오차를 넘는 역전은 그 집합에서 순위 강건성을 반증한다. 모형 쌍이 없으면 보류하며, 역전이 없더라도 비교 집합에 한정한다. 직접 입자·플라스마 충돌과 장비 실패는 별도이며 선량 순위는 생존 순위가 아니다.</p></section>
+<section id="log"><h2>7. 근거가 결론을 바꾼 기록</h2>
+<p>연구 범위는 관측과 두 대조 모형을 이용해 일반 독자가 낙하를 이해하는 데 필요한 질문으로 제한했다. 보존된 물리·노출 장과 후속 정정, 이전 독립 검토를 대조하고 세부가 충돌한 곳은 정정을 우선했다. 원문이 더 없으면 결론 범위를 줄이는 것으로 멈췄다.</p>
+<ul>
+<li><strong>2027-01-02 · 기존 근거 통합:</strong> EHT의 방출 고리와 공유 자료 지적 → ‘지평선 사진’이나 독립 반복이라는 해석을 배제했다. 표면 모형 반론 → 정상상태·특정 반사 방식으로 한정하고 정밀 수치를 제외했다.</li>
+<li><strong>2027-01-02 · 노출 정정 반영:</strong> EHT V 검색의 표·절 불일치와 계산 연장에 따른 판정 변화 → 모형 수·비율을 빼고 계산 구간 의존성만 남겼다. 감압 원표 미확인과 충돌 하중의 전달 경로 차이 → 실험 시간 및 치사 기준 대신 변형률과 국소 노출을 연구하며 결과는 보류했다.</li>
+<li id="newsearch"><strong>2027-01-02 · 첫 저장 뒤 공개 검색:</strong> EHT I DOI와 51.8 ± 2.3 μas 방출 고리를 공개 용어로 호스팅 검색해 응답을 받았다. 반환 텍스트는 초록의 내용을 설명하는 <strong>검색 요약</strong>이지 초록 전체나 본문 직접 열람이 아니다. 저자 검색 기록: <a href="https://eventhorizontelescope.org/publications/first-sagittarius-event-horizon-telescope-results-i-shadow-supermassive-black-hole">EHT 공식 출판물 페이지</a>, 영수증 <code>WS-60caa5ead42870c0</code>, 반환 <code>sources</code>의 <strong>4번</strong>(1부터). 독립 검토에서 영수증은 확인했으나 반환 URL의 순서는 재확인하지 못했다. 기존 DOI와 과거 자료에는 새 번호를 붙이지 않았다.</li>
+<li><strong>2027-01-02 · 독립 대조 및 수치 정정:</strong> 검토자의 별도 검색에서 반환된 EHT I 초록 발췌는 같은 고리 지름을 뒷받침했다. <a href="https://discovery.ucl.ac.uk/10149335/1/Akiyama_2022_ApJL_930_L12.pdf?utm_source=openai#page=1">발췌가 연결된 PDF</a>, 영수증 <code>WS-84d1146362a261ec</code>, <code>sources</code> <strong>11번</strong>(1부터). PDF 직접 열람이나 새로운 관측은 아니다. 검토자가 지적한 최소 질량·종료 반경의 간격비는 0.0015에서 0.0045로 바로잡았다. 시뮬레이션 식은 바꾸지 않았으며 인체 안전을 추론하지 않는다.</li>
+</ul>
+<p class="muted">남은 문헌 확인: EHT VI 원문 가정, V 실행 기간과 VIII 편광 모형의 상세 조건, 역사적 감압 원표와 인간 기록, 회전 내부 정리의 최종 출판판 조건. 외부 링크의 실제 연결은 검사하지 않았다. 수치 기준값은 별도 산술로 검산했지만 브라우저에서 두 예시, 시작 반경 변경, 잘못된 입력과 복구, 키보드 초점, 좁은 화면의 표 스크롤을 실행해 확인하지는 못했다.</p></section>
+</main>
+<footer><p class="muted">오프라인 단독 문서 · 외부 자원 자동 로드, 파일 접근 및 저장 없음 · <a href="#sim">계산으로 돌아가기</a></p></footer>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const mass = $('mass'), start = $('start'), status = $('status'), rows = $('rows'), result = $('result');
+const G = 6.67430e-11, c = 299792458, sun = 1.9885e30, L = 2, end = 0.05, n = 12;
+const p = x => x * Math.sqrt(x);
+const sci = x => x === 0 ? '0' : x.toExponential(6);
+function render() {
+  const m = mass.valueAsNumber, x0 = start.valueAsNumber;
+  const validMass = Number.isFinite(m) && m >= 3 && m <= 1e10;
+  const validStart = Number.isFinite(x0) && x0 >= 1.001 && x0 <= 100;
+  mass.setAttribute('aria-invalid', String(!validMass));
+  start.setAttribute('aria-invalid', String(!validStart));
+  rows.replaceChildren();
+  result.hidden = true;
+  if (!validMass || !validStart) {
+    status.textContent = '입력 오류: 질량은 3–10¹⁰, 시작 반경은 1.001–100 범위의 수여야 합니다.';
+    (validMass ? start : mass).focus();
+    return;
+  }
+  const rs = 2 * G * m * sun / (c * c), time = 2 * rs / (3 * c), tide = c * c * L / (rs * rs);
+  const a = p(x0), b = p(end), span = a - b;
+  const samples = Array.from({length:n+1}, (_,i) => ({t: i * span / n, x: i === 0 ? x0 : i === n ? end : Math.pow(a - i * span / n, 2/3), h:false}));
+  const horizon = a - 1;
+  const points = samples.filter(s => Math.abs(s.t - horizon) > 1e-12);
+  points.push({t:horizon,x:1,h:true});
+  points.sort((u,v) => u.t - v.t);
+  for (const s of points) {
+    const phase = s.h ? '지평선' : s.x > 1 ? '바깥' : s.x === end ? '내부 · 표본 끝' : '내부';
+    const q = Math.sqrt(s.x);
+    const ratio = !s.h && s.x > 1 ? sci((s.x - 1)/(q*(q+1))) : '—';
+    const tr = document.createElement('tr');
+    if (s.h) tr.className = 'horizon';
+    [phase,sci(s.t*time),s.x.toFixed(6),sci(tide/(s.x*s.x*s.x)),ratio].forEach((v,i) => {
+      const td = document.createElement('td');
+      td.textContent = v;
+      if (i) td.className = 'num';
+      tr.append(td);
+    });
+    rows.append(tr);
+  }
+  status.textContent = m.toLocaleString('ko-KR',{maximumSignificantDigits:15}) + ' M☉ · rₛ ' + sci(rs/1000) + ' km · 지평선 Δa ' + sci(tide) + ' m/s² · 시작→지평선 ' + sci(time*horizon) + ' s · 지평선→r=0 (형식값) ' + sci(time) + ' s';
+  result.hidden = false;
+}
+$('controls').addEventListener('submit', event => { event.preventDefault(); render(); });
+function preset(m) { mass.value = m; start.value = 2; render(); }
+$('stellar').addEventListener('click', () => preset(10));
+$('massive').addEventListener('click', () => preset(4000000));
+render();
+</script>
+</body>
+</html>

@@ -4,7 +4,128 @@
 
 Agent Idea has two applications and seven packages. The kernel, persistence, orchestration, capability gateway, Electron workspace and example verification paths exist. M1A–M1D and M2.1–M2.3 are historical delivery slices. Follow the evidence below for current coverage. The [implementation contract](IMPLEMENTATION.md) still owns the phase gates.
 
+## M5 — Adaptive organizational intelligence
+
+Based on the project owner's research proposal, *Adaptive Organizational Intelligence* (ChatGPT, draft 1.0, 2027-01-02). The question across all stages is whether a team can preserve quality and safety while reducing the work people have to do to manage it. A simpler organization is a valid outcome. No stage authorizes new paid runs, automatic promotion or changes to the evaluation criteria.
+
+### M5.0 — Freeze the baseline and document gaps (S0)
+
+Start from [a07f319](https://github.com/jay94ks/agent-idea/commit/a07f3197c36b183610c9eab67ff08b4c54d6eb35). Preserve the [game trials](docs/IMPLEMENTATION_STATUS.md), including the failed Miner audit, later Vulkan evidence, Fighter retries and the human change to Fusion. These are case histories. No controlled comparison establishes a model ranking, an Explorer effect or time saved.
+
+Reuse the runtime journal, five role contracts, scoped assignments, decision cards, memory snapshots, Inspector, [Quick Explorer](docs/EXPLORER.md) and independent checks. The initial probes found that an investigation received verification-only guidance, an empty folder passed the default document check and a missing HTML section went unnoticed. Recheck those cases after M4.37–38 and identify the tested build separately from the baseline.
+
+### M5.1 — Evidence and the first research episode (S1)
+
+- **Unit.** Preserve a single original request, starting files, allowed actions, model choices, versions and acceptance criteria. Retain every attempt and separate a tool receipt, a role's interpretation, the internal verdict, independent assessment and user acceptance. Store only permitted evidence. Use N/A for unavailable measurements.
+- **First case.** Send the user's Korean question about a person entering a black hole to Conversation once in an empty, restricted project. Permit the approved mixed providers, web search and optional hosted calculation. Keep the proposal, evaluation notes and other projects outside the session. Leave the method and division of work open within current role permissions. Record any human intervention, including manually transferring an Explorer idea.
+- **Scientific review.** Check whether the answer separates observations, conditional theoretical predictions, unverified hypotheses and open questions. Trace consequential claims to sources and assumptions. Check what the cross-disciplinary connection lets someone test or rule out. A justified limit is a valid conclusion. Discovery and simulation are optional. Reproduce reported calculations where possible.
+- **Delivery.** Inspect the reader's path through the resulting work. Check links, citations and figures in Markdown, or headings, anchors, equations, layout and print output in HTML, as applicable. Record separately whether a durable publication was produced. A project report or successful file scan alone cannot validate a scientific conclusion.
+- **Exit.** Record precheck results, actual routing, failures, tool use, any reported token use, cost coverage, unresolved checks and the deliverable identity in the [ledger](docs/IMPLEMENTATION_STATUS.md). One episode can expose a defect. It cannot establish any comparative hypothesis.
+
+See the [pilot journal](docs/BLACK_HOLE.md) for the original result and assisted revisions. The next evidence feature to evaluate is a claim record linking a document revision and source location to an authorized tool receipt. Preserve what was accessible, conflicting evidence and the checker's decision. Keep suggestions from similar cases separate from corroboration. Check whether another reviewer can reconstruct the change without viewing private reasoning or rerunning a paid search.
+
+#### Visual follow-up to M5.1
+
+Keep the report unchanged. In a separate Godot 4.8 Vulkan project, compare a distant receiver with a falling observer. Test the arrival integral with an independent quadrature, then test the inverse using that independent time. Switch views without changing the trajectory. No signal emitted inside may reach the distant receiver.
+
+Give Agent Idea the local Luna attachment. Follow the same state through deformation, separation and debris. Check continuity, pause, reverse seeking and the two mass presets on an actual GPU. Report the assumed material response separately from orbital predictions and optical illustrations. Log each operator intervention in the [journal](docs/BLACK_HOLE.md).
+
+### M5.2–M5.6 — Experiments after the pilot
+
+| Stage and proposal | Smallest comparison | Evidence required to advance |
+| --- | --- | --- |
+| M5.2 · S2 · WP1–2 | Fix the model pool. Vary executor count first, then assignment policy in a separate comparison. | Compare duplicate effort, information actually used, wait times, quality and cost. Reject savings that remove independent review. |
+| M5.3 · S3 · WP3–4 | Compare fresh sessions with project documents alone (K1) or with verified lessons (K2). Separately test graduated hints and a deliberately mistaken reviewer. | Use held-out questions. Count recurring errors, contamination, unsupported passes, corrected reviews and independent versus assisted solutions. |
+| M5.4 · S4 · WP5 | Compare ordinary replanning with one Explorer intervention on matched evidence and budget. | Trace each proposal through adoption and falsification. Count abstentions, rejected hypotheses and regressions. |
+| M5.5 · S5 · WP6 | Isolate one reversible response to a reproduced failure. Compare it with the frozen version. | Independent locked tests and held-out tasks must preserve authority, safety and quality. Record rejection or request separate adoption. |
+| M5.6 · S6 · WP7 | From S1 onward separate corrections, manual integration and QA from voluntary ideas, useful clarification and permission decisions. | Compare observed active management time, interruptions, quality and total cost. Include blocked and cancelled work. Report supported, unsupported, inconclusive and untested hypotheses separately. |
+
+### Follow-up to WP4 and WP5 · proposal
+
+The follow-up from the same ChatGPT discussion asks whether corrective feedback helps solve new problems and whether a mistaken evaluator can be corrected. Keep S0–S6. Record one policy change per comparison. F0 uses today's Reviewer, F1 separates validity from quality and explains the decision, F2 adds requested hints and assistance history, F3 adds appeals and re-evaluation, F4 carries verified lessons to a held-out task. A role name alone cannot establish that a policy ran.
+
+| Gate | Required evidence before advancing |
+| --- | --- |
+| F-S0 | Inventory existing review, decisions, Inspector and memory. Freeze the public brief, model and cost limits. Isolate evaluator-only material from all participant inputs and recall. |
+| F-S1 | Test synthetic valid, invalid, unverified and disputed cases offline. Keep outcome, quality and assistance separate. Test duplicate evidence, retraction, superseded generations, an honest error, a wrong grader and a supported appeal. |
+| F-S2 | With authorization, try solvable, infeasible and open tasks. Record incorrect acceptance, false accusations and corrections under independent review. |
+| F-S3 | For BH-01 require a runnable visualization, assumptions, repeatable inputs, numerical and visual checks, unsupported regions and negative controls. Preserve failures. The earlier assisted pilot cannot measure a grading policy. |
+| F-S4 | Verify the origin, scope, retraction and deletion of a lesson. Measure independent transfer and repeated errors on fresh tasks. |
+| F-S5 | Publish the comparison including uncertainty, cost, regressions and the reasons to adopt, reject or defer each policy. |
+
+### Evidence integrity and reviewer correction
+
+For each disputed claim, separate **validity**, **quality** and **assistance**. Verified fabrication or a material constraint violation invalidates the affected evidence even if the answer happens to be correct. A source that could not be retrieved stays unverified. An honest error calls for a correction. A well-supported impossibility can satisfy the request. Record the challenged rule, counterevidence, revised decision and its scope without erasing the original verdict. Compare later behavior on a new task before promoting a lesson to memory.
+
 ## M4 — Maintenance and miner
+
+### M4.66 — Preserve evidence across assignments and retries
+
+- [x] Follow the active checklist document, record the generation and digest at dispatch and show which generation the Coordinator wrote.
+- [x] Protect research from later implementation writes and compare authorized creations before review. Retain tool counts and search references through compaction and correction.
+- [x] Stop live role work, including automatic compaction and hosted research calls. Accept one submission per reporting turn and identify unsubmitted drafts.
+- [x] Separate the browser preview from Godot verification. Recheck the mixed [research example](docs/BLACK_HOLE.md) without changing the archived files or the historical verdict.
+- [ ] Evaluate the effect on a later, independently authorized live trial. Native execution and review of claims still need separate evidence.
+
+### M4.65 — Use the findings of the retrospective
+
+Keep research notes available when writing a control guide. In parameter sweeps, compare equal slider positions against equal physical coordinates and identify shared calculations in the expected results. Use the [two-bead exercise](fixtures/methodologies/simulation-modeling/examples/case.md) and [window checks](tests/e2e/black-hole-experiments.gd) as controls.
+
+### M4.64 — Keep revised requests visible during recovery
+
+Test the Coordinator with one runnable recovery assignment and an unrelated revised checklist. Check coverage by generation, preserve valid dependencies and restrict any follow-up to missing targets. Preserve the original [live observations](docs/BLACK_HOLE.md).
+
+### M4.63 — Compare the additional hypotheses in the Godot project
+
+Expose local sensing and the 4–11 spacetime dimension comparison in the existing Vulkan scene. Separate a possible local encounter from a proposed transition to an expanding shell. Compare the displayed values against the [independent table check](tests/e2e/black-hole-dimensions.cjs). Inspect the pixels, the control paths and the old views again before the single retrospective.
+
+### M4.61–M4.62 — Internal structures and a second look at the evidence
+
+Compare the fictional organ and skeleton layers against the same replay and an intact control. Check both headless and GPU evidence. Use Opus 5.6 for project coordination in the literature follow-up on spacetime dimensions 4–11. Commission one subsequent review covering the report, renderer, observations and improvement proposals. Trace changes to checklist generations, milestone targets, acceptance criteria and verdicts through the [study journal](docs/BLACK_HOLE.md).
+
+### M4.60 — What a falling observer could measure
+
+Compare intermediate material states with their response times. Check motion and loss of connectivity on the main screen. For an unlit region, evaluate a local sensor against a real instrument and an explicit timing budget. Keep conditional interior views, access to a co-falling object and speculative white-hole transitions separate. Preserve the [research and verification record](docs/BLACK_HOLE.md).
+
+### M4.59 — A rotating plunge and progressive failure
+
+Inspect the default playback from the original GLB to the final moving remnants. Measure an off-axis orbit and a local change of shape independently. A camera orbit or two rigid pieces cannot demonstrate progressive loss of structure. Retain the radial comparison and no-break case. Preserve the source study.
+
+### M4.54–M4.58 — From the simulated state to the main view
+
+Preserve the baseline. Compare a shared trajectory under two hypothetical ways of sustaining function. Separate macroscopic deformation, particle transport and an illustrative atomic pair. Verify that the default playback shows changes on the actual body. Compare the falling camera with an independent [sky calculation](tests/e2e/black-hole-sky.cjs) and the subject with [matched frames](tests/e2e/black-hole-pixels.cjs). Keep reception, reconstruction and biological interpretation distinct. Exercise both new [built-in pairs](docs/GETTING_STARTED.md#use-the-new-built-in-skills-and-methods), including revocation, numerical refinement and a caption-only failure.
+
+### M4.50–M4.53 — Independent simulation and rendering checks
+
+Test received time and release using an independent calculation. Check the smallest visible transition at an intermediate value and test for overlapping panels. Verify pause, replay and local versus remote views on an isolated copy. Update the physics workflow with a counterexample to a shared inverse error. Require the native playtest to capture full engine diagnostics and verify the model's facing on screen, including a case where a script prints PASS after an engine error.
+
+### M4.48–M4.49 — Native model imports and patch diagnostics
+
+Allow a currently assigned GLB inside a direct child Godot project. Reject conflicting files and missing or linked project markers. Preserve existing root imports. When a patch fails, explain significant indentation using only the supplied hunk. Verify that the diagnostic cannot widen the write or expose additional file contents.
+
+### M4.46–M4.47 — Prior evidence and stopping a live model
+
+When a reviewer opens an authorized report, match its explicit search IDs and referenced URLs to the project's recorded positions. Only matched locations and positions may accompany the complete tool response. Test project boundaries, non-reviewers, failed requests, missing evidence and preserved document bytes. When the whole project stops, interrupt in-flight role model calls and test isolation through immediate resume. Keep the limits on hosted tools and compaction explicit.
+
+### M4.45 — Numerical claims in prose
+
+Compare the worst joint input allowed by an interactive model with the stated approximation, the calculated output and the explanation. The [black hole check](tests/e2e/black-hole.cjs) covers a paragraph that two passing presets missed.
+
+### M4.44 — Completed research handoffs
+
+A stream timed out after a saved handoff and checkpoint. Skip the redundant summary only when the document, completed tool batch, active assignment, guidance and ownership still agree. Preserve the usual path for changed files, failed tools and new user input. Verify readiness for independent review without granting a verdict.
+
+### M4.43 — Search receipts
+
+Give the caller and session event a matching receipt ID. Match the order of returned references without recording their text in event details. Give the reviewer a bounded list from the current wave. Test duplicate links, repeated searches, absent sources, withheld permissions and reuse of sessions. A separate claim record and a replayable article archive remain proposals.
+
+### M4.39–M4.42 — Research and usage visibility
+
+Separate hosted grants from sandbox networking. Add claim verification, independent review and a research log to the [workflow guide](docs/GETTING_STARTED.md#run-an-investigation). Show session counters alongside the WORK ledger. Compare related factors and similar concepts using an explicit counterexample. Check the mock bridge at narrow widths and distinguish deterministic fixtures from live adoption.
+
+### M4.37–M4.38 — Research assignments and document verification
+
+Preserve a new investigation through intake and handoff. Keep review and implementation obligations intact. Exercise genuine document bundles, empty folders and missing targets. Record the before and after results in the [ledger](docs/IMPLEMENTATION_STATUS.md).
 
 **First priority is readability.** Check the affected UI before closing any work below. Keep the decision IDs stable even when priorities change. Record commands, observations and remaining limits in the ledger.
 

@@ -14,6 +14,10 @@ import { executeLiveToolCall } from '../../apps/backend/src/live-tool-runner.js'
 const pairedDomains = [
   'wsl-windows',
   'scientific-reasoning',
+  'simulation-modeling',
+  'scientific-visualization',
+  'research-synthesis',
+  'related-concepts',
   'inductive-reasoning',
   'software-engineering-reasoning',
   'algorithmic-thinking',
@@ -91,6 +95,17 @@ describe('Problem-Solving Methodologies (Linked Docs, App/Project Inheritance & 
     expect(gw.readMethodologyFile(approvedGrant, pbrPkg.rootDir, 'files/pbr-ggx-shader.glsl')).toContain('D_GGX');
     expect(mgr.readDocument(pbrPkg.id, 'examples/pbr-to-anime.md').outboundLinks
       .some(link => link.targetPath === 'files/pbr-ggx-shader.glsl' && link.exists)).toBe(true);
+    const renderer = mgr.resolvePackage('methodology.3d-renderer-architecture')!;
+    const nativeChecks = mgr.readDocument(renderer.id, 'METHODOLOGY.md').outboundLinks
+      .find(link => link.targetPath === 'examples/vulkan-checks.md' && link.exists);
+    expect(nativeChecks).toBeDefined();
+    const godot = gw.readMethodologyFile({ ...approvedGrant, role: 'reviewer' }, renderer.rootDir, nativeChecks!.targetPath);
+    for (const marker of ['--headless', '--rendering-driver vulkan', 'SCRIPT ERROR', 'stderr', 'PackedScene']) {
+      expect(godot).toContain(marker);
+    }
+    const journal = mgr.readDocument('methodology.research-synthesis', 'METHODOLOGY.md');
+    expect(journal.outboundLinks.some(link =>
+      link.targetPath === 'examples/research-log.md' && link.exists)).toBe(true);
     const hud = mgr.resolvePackage('methodology.game-ui')!;
     const matrix = JSON.parse(gw.readMethodologyFile(approvedGrant, hud.rootDir, 'files/hud-checks.json'));
     expect(matrix.tests).toContainEqual(expect.objectContaining({ action: expect.stringContaining('nameplate and clue') }));
@@ -427,8 +442,15 @@ describe('Problem-Solving Methodologies (Linked Docs, App/Project Inheritance & 
       expect((await read('skills.read', { skillId }, false)).ok).toBe(false);
       const method = await read('methodology.read', { methodologyId });
       expect(method.ok, methodologyId).toBe(true);
+      expect((await read('methodology.read', { methodologyId: domain })).output).toEqual(method.output);
+      expect((await read('methodology.read', { methodologyId: domain }, false)).ok).toBe(false);
       const relPath = 'files/verification.json';
       expect(JSON.parse(method.output).content).toContain(relPath);
+      if (domain === 'simulation-modeling' || domain === 'scientific-visualization') {
+        const example = { methodologyId, relPath: 'examples/case.md' };
+        expect((await read('methodology.read', example)).ok).toBe(true);
+        expect((await read('methodology.read', example, false)).ok).toBe(false);
+      }
       const file = await read('methodology.read', { methodologyId, relPath });
       expect(JSON.parse(JSON.parse(file.output).content)).toMatchObject({ domain, status: 'NOT RUN', observed: null });
       expect((await read('methodology.read', { methodologyId, relPath }, false)).ok).toBe(false);

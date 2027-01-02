@@ -8,11 +8,82 @@ function exercise(domain: string) {
 }
 
 describe('Worked methodology cases (synthetic data only)', () => {
+  it('separates convergence from acceptance and reports the missing crossing in a control', () => {
+    const s = exercise('simulation-modeling');
+    const exact = s.initialPositionM + s.initialVelocityMps * s.durationS + s.accelerationMps2 * s.durationS ** 2 / 2;
+    let previous = Infinity;
+    for (const [i, count] of s.steps.entries()) {
+      const dt = s.durationS / count;
+      for (const acceleration of [s.accelerationMps2, s.controlAccelerationMps2]) {
+        let x = s.initialPositionM;
+        let v = s.initialVelocityMps;
+        let reached = false;
+        for (let j = 0; j < count; j++) {
+          x += dt * v;
+          v += dt * acceleration;
+          reached ||= x >= s.markerM;
+        }
+        if (acceleration === s.controlAccelerationMps2) {
+          expect(reached).toBe(s.controlCrosses);
+          continue;
+        }
+        expect(reached).toBe(true);
+        expect(x).toBeCloseTo(s.expectedFinalM[i], 10);
+        const error = Math.abs(x - exact);
+        if (i) expect(previous / error).toBeCloseTo(2);
+        expect(error <= s.toleranceM).toBe(s.withinTolerance[i]);
+        previous = error;
+      }
+    }
+  });
+
+  it('rejects a caption change, camera translation and a saturated midpoint with the same final appearance', () => {
+    const v = exercise('scientific-visualization');
+    const failures = [];
+    for (const frame of v.cases) {
+      const distance = frame.rightPx - frame.leftPx;
+      const projected = v.pixelsPerM * (v.restM + v.displacementGain * frame.extensionM);
+      const agrees = Math.abs(distance - projected) <= v.tolerancePx;
+      expect(agrees, frame.id).toBe(frame.matches);
+      if (!agrees) failures.push(frame.id);
+    }
+    expect(failures).toEqual(['caption-only', 'camera-only', 'early-saturation']);
+  });
+
   it('rejects changed transfers and never preapproves publication', () => {
     const record = exercise('wsl-windows');
     expect(record.publishAllowed).toBe(false);
     for (const step of record.runs) expect(step).toMatchObject({ status: 'NOT RUN', exitCode: null, evidence: null });
     for (const item of record.checks) expect(item.pinned === item.staged && item.staged === item.actual).toBe(item.matches);
+  });
+
+  it('distinguishes a positive control from ambiguous non-detection', () => {
+    const record = exercise('related-concepts');
+    for (const example of record.cases) {
+      expect(record.thresholds.map((limit: number) => example.input >= limit)).toEqual(example.detected);
+    }
+    const outcomes = Object.fromEntries(record.cases.map((c: { label: string, detected: boolean[] }) => [c.label, c.detected]));
+    expect(outcomes.control).toEqual([true, true]);
+    expect(outcomes.weak).toEqual([false, true]);
+    expect(outcomes.absent).toEqual([false, false]);
+    expect(outcomes.weaker).toEqual(outcomes.absent);
+  });
+
+  it('deduplicates reports and preserves different interpretations of a single measurement', () => {
+    const record = exercise('research-synthesis');
+    const series = new Set(record.reports.map((r: { observationId: string }) => r.observationId));
+    expect(series.size).toEqual(record.independentSeries);
+    expect(series.size).toBeLessThan(record.reports.length);
+    const loss = (record.before - record.minimum) / record.before;
+    const ratios = new Set<number>();
+    for (const m of record.models) {
+      const ratio = Math.sqrt(loss / m.targetFraction);
+      expect(ratio).toBeCloseTo(m.expectedRatio, 9);
+      expect(ratio ** 2).toBeCloseTo(m.isolatedDip, 9);
+      ratios.add(ratio);
+    }
+    expect(ratios.size).toBe(2);
+    expect(record.uniqueSizeEstablished).toBe(false);
   });
 
   it('keeps hypotheses, counterexamples and engineering constraints separate', () => {

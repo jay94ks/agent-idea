@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +21,7 @@ const call = (name: string, id: number, args: object): ToolCallItem => ({
 });
 
 describe('Deliver the accepted reporter summary (D-4.22e)', () => {
-  it.each(['exhausted', 'final-answer', 'empty', 'model-error'])('publishes the correct STATUS_SNAPSHOT after submission (%s)', async mode => {
+  it.each(['exhausted', 'final-answer', 'empty', 'model-error', 'duplicate', 'missing'])('publishes the correct STATUS_SNAPSHOT after submission (%s)', async mode => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network forbidden'));
     const dir = mkdtempSync(join(tmpdir(), 'report-delivery-'));
     const targetDir = mkdtempSync(join(tmpdir(), 'report-source-'));
@@ -60,11 +60,22 @@ describe('Deliver the accepted reporter summary (D-4.22e)', () => {
       } else if (offers('report.submit')) {
         reporterTurns++;
         outputText = reporterTurns === 1 ? preamble : '';
-        if (reporterTurns < submitAt) toolCalls.push(call('documents.list', reporterTurns, {}));
+        if (mode === 'missing') outputText = 'Unsubmitted draft';
+        else if (reporterTurns < submitAt) toolCalls.push(call('documents.list', reporterTurns, {}));
         else if (reporterTurns === submitAt) {
           toolCalls.push(call('report.submit', reporterTurns, {
             report: { kind: 'FINAL', verdict: 'PASS', checklistIds: ['c'], summary },
           }));
+          if (mode === 'exhausted') expect(request.tools?.map(t => t.name)).toEqual(['report.submit']);
+          if (mode === 'duplicate') {
+            toolCalls.push(call('report.submit', 40, { report: { kind: 'INTERMEDIATE', summary: 'replacement' } }));
+            toolCalls.push(call('documents.write', 41, { docRef: 'late.md', content: 'late' }));
+          }
+        } else if (mode === 'duplicate') {
+          expect(request.toolChoiceNone).toBe(true);
+          expect(request.input.filter(row => 'output' in row && String(row.output).includes('REPORT_ALREADY_SUBMITTED'))).toHaveLength(2);
+          toolCalls.push(call('report.submit', 42, { report: { kind: 'INTERMEDIATE', summary: 'retry' } }));
+          outputText = 'ignore after acceptance';
         } else if (mode === 'model-error') {
           yield { type: 'error' as const, code: 'MOCK_FAILURE', message: 'after submission', retryable: false };
           return;
@@ -74,7 +85,7 @@ describe('Deliver the accepted reporter summary (D-4.22e)', () => {
     });
     backend.credentials.openai = 'fixture-no-network';
     await backend.runLiveProjectPipeline(projectId);
-    expect(reporterTurns).toBe(mode === 'exhausted' ? 8 : 3);
+    expect(reporterTurns).toBe(mode === 'missing' ? 1 : mode === 'exhausted' ? 8 : 3);
     const response = await handler.handle({ id: 'snapshot', type: 'STATUS_SNAPSHOT', projectId });
     const state = response.data as {
       messages: Array<{ role: string; text: string; reportKind: string; artifactRefs: string[] }>;
@@ -84,9 +95,20 @@ describe('Deliver the accepted reporter summary (D-4.22e)', () => {
     const expected = mode === 'final-answer' ? finalAnswer : summary;
     expect(runtime.getState().checklists.c?.state).toBe('DONE');
     for (const id of ['integration', 'smoke']) expect(runtime.getState().milestones[id]?.reviewVerdict).toBe('PASS');
-    expect(report).toMatchObject({ role: 'report', reportKind: 'FINAL', text: expected });
+    const reporter = state.sessions.find(s => s.role === 'reporter')!;
+    if (mode === 'duplicate') {
+      expect(existsSync(join(root, '.agent-idea/docs/late.md'))).toBe(false);
+      expect(reporter.events.filter(e => e.summary.startsWith('Report already submitted'))).toHaveLength(2);
+    }
+    if (mode === 'missing') {
+      expect(report.reportKind).toBe('REVIEW');
+      expect(report.text).toMatch(/Report not submitted|보고서 미제출/);
+      expect(report.text).toContain('Unsubmitted draft');
+      expect(reporter.events.some(e => e.title === 'Report Not Submitted')).toBe(true);
+      expect(reporter.events.some(e => e.title.includes('Report Published'))).toBe(false);
+    } else expect(report).toMatchObject({ role: 'report', reportKind: 'FINAL', text: expected });
     const document = readFileSync(join(root, report.artifactRefs.find(ref => ref.includes('/reports/'))!), 'utf8');
-    expect(document).toContain(expected);
+    expect(document).toContain(mode === 'missing' ? report.text : expected);
     expect(document).not.toContain(preamble);
     if (mode === 'model-error') expect(state.sessions.find(s => s.role === 'reporter')?.events)
       .toContainEqual(expect.objectContaining({ title: 'Model Error', summary: 'MOCK_FAILURE: after submission' }));

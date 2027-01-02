@@ -85,12 +85,16 @@ For example, ask “Read `skill.state-machines` and `methodology.state-machines`
 | Name | Use | Resources |
 | --- | --- | --- |
 | `wsl-windows` | Hand off a Windows checkout to Linux tests or check a Windows build from WSL | [Skill](../fixtures/skills/wsl-windows/SKILL.md) · [Method](../fixtures/methodologies/wsl-windows/METHODOLOGY.md) |
+| `research-synthesis` | Connect claims to sources and record corrections in a [research log](../fixtures/methodologies/research-synthesis/examples/research-log.md) | [Skill](../fixtures/skills/research-synthesis/SKILL.md) · [Method](../fixtures/methodologies/research-synthesis/METHODOLOGY.md) |
+| `related-concepts` | Trace related factors, test analogies and reject misleading similarities | [Skill](../fixtures/skills/related-concepts/SKILL.md) · [Method](../fixtures/methodologies/related-concepts/METHODOLOGY.md) |
 | `scientific-reasoning` | Compare competing predictions and define a stopping rule | [Skill](../fixtures/skills/scientific-reasoning/SKILL.md) · [Method](../fixtures/methodologies/scientific-reasoning/METHODOLOGY.md) |
 | `inductive-reasoning` | Distinguish induction, deduction, abduction and analogy | [Skill](../fixtures/skills/inductive-reasoning/SKILL.md) · [Method](../fixtures/methodologies/inductive-reasoning/METHODOLOGY.md) |
 | `software-engineering-reasoning` | Compare a fix, refactor and migration against one contract | [Skill](../fixtures/skills/software-engineering-reasoning/SKILL.md) · [Method](../fixtures/methodologies/software-engineering-reasoning/METHODOLOGY.md) |
 | `algorithmic-thinking` | Check correctness, order independence, termination and cost | [Skill](../fixtures/skills/algorithmic-thinking/SKILL.md) · [Method](../fixtures/methodologies/algorithmic-thinking/METHODOLOGY.md) |
 | `state-machines` | Trace flat FSM and hierarchical HFSM transitions, cancellation and stale events | [Skill](../fixtures/skills/state-machines/SKILL.md) · [Method](../fixtures/methodologies/state-machines/METHODOLOGY.md) |
 | `chemistry` | Audit units and composition of benign published data | [Skill](../fixtures/skills/chemistry/SKILL.md) · [Method](../fixtures/methodologies/chemistry/METHODOLOGY.md) |
+| `simulation-modeling` | Define the observable, refine the step and try a no-event control | [Skill](../fixtures/skills/simulation-modeling/SKILL.md) · [Method](../fixtures/methodologies/simulation-modeling/METHODOLOGY.md) |
+| `scientific-visualization` | Show the result in the requested view and compare subject geometry with the labels hidden | [Skill](../fixtures/skills/scientific-visualization/SKILL.md) · [Method](../fixtures/methodologies/scientific-visualization/METHODOLOGY.md) |
 | `physics` | Check numerical error against reference motion and contact | [Skill](../fixtures/skills/physics/SKILL.md) · [Method](../fixtures/methodologies/physics/METHODOLOGY.md) |
 | `biology` | Interpret existing ecological records and missing observations | [Skill](../fixtures/skills/biology/SKILL.md) · [Method](../fixtures/methodologies/biology/METHODOLOGY.md) |
 | `music` | Plan original cues, loop boundaries and transitions | [Skill](../fixtures/skills/music/SKILL.md) · [Method](../fixtures/methodologies/music/METHODOLOGY.md) |
@@ -101,6 +105,22 @@ For example, ask “Read `skill.state-machines` and `methodology.state-machines`
 | `world-engine` | Verify editable districts, streaming and actual traversal | [Skill](../fixtures/skills/world-engine/SKILL.md) · [Method](../fixtures/methodologies/world-engine/METHODOLOGY.md) |
 
 Biochemistry coverage stops at basic concepts and interpretation of published data. The music and effects exercises require no recordings. Listening, interactive play and device performance require their own evidence.
+
+## Run an investigation
+
+Ask for a research report in the conversation. Specify the question, audience and evidence limits. For a new investigation, the backend records `INVESTIGATE`. Check that the plan assigns the report and any supporting files to distinct owners. Research permits new Markdown or HTML files in the assigned scope. A check of existing work stays read-only. Revising a software request retains its implementation obligations.
+
+In the Inspector, expand a checklist to see its active specification path, written generation and shortened SHA-256 when available. An intake document can exist before a specification has been confirmed. A later implementation should put instructions in a new guide if its preferred filename belongs to a research assignment.
+
+For mixed HTML and Godot projects, choose the HTML report for preview and the intended `project.godot` for verification. Select a project explicitly if several are present. `WARN` with `NOT_RUN` means the verifier has no native execution result. Record the actual renderer, scene and interaction separately. A report marked as a draft has no accepted submission.
+
+For a literature review, confirm that hosted search is available to the assigned sessions and that the plan allows it. A restricted local sandbox and a hosted search grant are separate controls. If a source is inaccessible, record the access limit and narrow the claim. A link check only establishes whether the reference resolves.
+
+Ask the author to use `research-synthesis` with a [research log](../fixtures/methodologies/research-synthesis/examples/research-log.md). Ask a reviewer to check a consequential claim independently and to record any disagreement. With `related-concepts`, compare a neighboring case, a distant analogy and one similar outcome with a different cause. Keep the comparison if it changes a prediction or the next test. Give publication drafts a place in the plan even when source access remains uncertain.
+
+After a hosted search, cite the publication and record the returned `receiptId` and the reference's position in `sources` starting at one. The tool event records the ID and SHA-256 of each exact URL (UTF-8, no appended newline). Compare the corresponding digest when checking which address was returned. A result with no corresponding URL has no position. The reviewer receives the last 24 successful research searches in the current wave, with reference counts. Earlier receipts may be outside this window.
+
+Read the [pilot journal](BLACK_HOLE.md) for an example. Inspector shows session token counters separately from the WORK ledger. Cached input is part of input. Reconcile charges with the provider before comparing costs.
 
 ## Wait for a decision
 

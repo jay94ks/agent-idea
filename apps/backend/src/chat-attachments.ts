@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ImmutableArtifactStore, assertPathWithinRoot, type ToolGateway, type ToolGatewayContext } from '@agent-idea/workspace';
 import type { ChecklistRecord } from '@agent-idea/contracts';
@@ -130,7 +130,27 @@ export function modelReader(root: string, project: string, targets: Record<strin
 }
 
 export function importModel(gw: ToolGateway, grant: ToolGatewayContext, bytes: Buffer, path: string, offline: boolean) {
-  if (!/^assets\/[a-z0-9][a-z0-9_-]{0,79}\.glb$/.test(path)) throw new Error('MODEL_PATH_EXPECTED');
+  const match = /^(?:([a-z0-9][a-z0-9_-]{0,63})\/)?assets\/([a-z0-9][a-z0-9_-]{0,79})\.glb$/.exec(path);
+  const child = match?.[1];
+  if (!match || (child && offline !== false) ||
+      match.slice(1).some(part => part && /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(part))) {
+    throw new Error('MODEL_PATH_EXPECTED');
+  }
+  if (!grant.fenceValid || !grant.writable || grant.role !== 'executor') throw new Error('MODEL_IMPORT_DENIED');
+  const inspect = (name: string) => lstatSync(assertPathWithinRoot(grant.workspaceRoot, name), { throwIfNoEntry: false });
+  if (child) {
+    if (!inspect(child)?.isDirectory()) throw new Error('GODOT_PROJECT_REQUIRED');
+    const marker = child + '/project.godot';
+    const stat = inspect(marker);
+    const limit = 256 * 1024;
+    if (!stat?.isFile() || stat.nlink !== 1 || stat.size > limit) throw new Error('GODOT_PROJECT_REQUIRED');
+    const config = gw.readWorkspaceBytes(grant, marker, limit + 1);
+    const text = config.toString('utf8');
+    if (config.length > limit || text.includes('\0') || !/^[ \t\uFEFF]*config_version[ \t]*=[ \t]*[45][ \t]*$/m.test(text) ||
+        !/^[ \t]*\[application\][ \t]*$/m.test(text)) throw new Error('GODOT_PROJECT_REQUIRED');
+  }
+  const assets = inspect(child ? child + '/assets' : 'assets');
+  if (assets && !assets.isDirectory()) throw new Error('MODEL_ASSET_DIRECTORY_REQUIRED');
   const outputs = new Map([[path, bytes]]);
   if (offline) {
     outputs.set(path + '.js', Buffer.from('(globalThis.__agentModels??={})[' + JSON.stringify(path) + ']="'
@@ -138,7 +158,9 @@ export function importModel(gw: ToolGateway, grant: ToolGatewayContext, bytes: B
     outputs.set('assets/agent-glb.js', readFileSync(new URL('../../desktop/dist-electron/agent-glb.js', import.meta.url)));
   }
   const missing = [...outputs].filter(([name, content]) => {
-    if (!existsSync(assertPathWithinRoot(grant.workspaceRoot, name))) return true;
+    const target = inspect(name);
+    if (!target) return true;
+    if (!target.isFile() || target.nlink !== 1) throw new Error('MODEL_TARGET_EXISTS:' + name);
     if (!gw.readWorkspaceBytes(grant, name, content.length + 1).equals(content)) throw new Error('MODEL_TARGET_EXISTS:' + name);
     return false;
   });

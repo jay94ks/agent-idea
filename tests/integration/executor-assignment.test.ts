@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +22,7 @@ afterEach(() => {
 
 type Backend = {
   credentials: { openai: string | null; anthropic: string | null };
+  appEnabledFeatures: Record<string, boolean>;
   catalogCache: typeof ANTHROPIC_FALLBACK_MODELS;
   projectSessions: Map<string, object[]>;
   runtimes: Map<string, { runtime: ProjectRuntime }>;
@@ -56,7 +58,7 @@ async function fixture(implementation = true) {
     latestTurn: 'Work only on ms-v3-1.', assignmentCurrent: () => true,
     feedback: { takeForInput: vi.fn().mockReturnValueOnce(['Current user reference']).mockReturnValue([]) },
   });
-  return { root, backend, assignment, run };
+  return { root, backend, assignment, run, handler: h };
 }
 
 function call(name: string, callId: string, args: object): ToolCallItem {
@@ -251,6 +253,290 @@ describe('Workspace receipts through compaction (D-4.33)', () => {
     expect(input).toContain('"omittedEarlierWriteReceipts":2');
     expect(input).toContain('Keep this reference.');
     expect(input).not.toContain('abcdefghijklmnopqrst');
+  });
+});
+
+describe('Fresh research (D-4.37)', () => {
+  it.each(['together', 'adjacent', 'feedback', 'modified', 'failed', 'trailing', 'fenced', 'wrong-ref'] as const)(
+    'ends only a current, acknowledged research submission before a redundant timeout (%s)', async mode => {
+      const { backend, assignment, root } = await fixture(false);
+      assignment.investigation = true;
+      const runtime = backend.runtimes.get(projectId)!.runtime;
+      await runtime.commitDurableMutation('check', 'fx', 'CHECKLIST_COMMITTED', 'controller', {
+        checklist: { id: 'fx', subject: 'Research', activity: 'INVESTIGATE', reasonId: 'source', generation: 3, state: 'EXEC' },
+      });
+      await runtime.commitDurableMutation('ms', milestoneId, 'MILESTONE_UPSERTED', 'controller', {
+        milestone: { id: milestoneId, state: 'RUNNING', revision: 2, assignedSessionId: sessionId,
+          ownerCoordinatorId: 'coord-' + projectId, ownershipEpoch: 1, workGroupId: 'wg',
+          dependencyIds: [], targetChecklistGenerations: { fx: 3 } },
+      });
+      const write = call('documents.write', 'save', { docRef: handoffRef, content: 'Findings, evidence and limits' });
+      const checkpoint = call('execution.checkpoint', 'submit', {
+        handoffRef: mode === 'wrong-ref' ? handoffRef.replace('a1.md', 'a2.md') : handoffRef,
+        summary: 'ready for review',
+      });
+      const batches = mode === 'adjacent' || mode === 'modified' ? [[write], [checkpoint]] : [[write, checkpoint]];
+      if (mode === 'failed') batches[0]!.unshift(call('workspace.write', 'blocked', { path: 'source.js', content: 'no' }));
+      if (mode === 'trailing') batches[0]!.push(call('workspace.write', 'later', { path: 'later.md', content: 'late change' }));
+      if (mode === 'fenced') vi.spyOn(runtime, 'isScopeFenced').mockImplementation(id => id === milestoneId);
+      const seen: ModelTurnRequest[] = [];
+      vi.spyOn(OpenAIResponsesProvider.prototype, 'runTurn').mockImplementation(async function* (request) {
+        seen.push(structuredClone(request));
+        const batch = batches[seen.length - 1];
+        if (mode === 'modified' && seen.length === 2) writeFileSync(join(root, handoffRef), 'external change');
+        if (batch) yield completed(batch, '');
+        else yield { type: 'error' as const, code: 'STREAM_IDLE_TIMEOUT', message: 'fixture timeout', retryable: true };
+      });
+      const feedback = { takeForInput: () => mode === 'feedback' && seen.length === 1 ? ['new user reference'] : [] };
+      const result = await backend.runLiveRoleSession({ projectId, sessionId, role: 'executor', maxRounds: 4,
+        latestTurn: 'Conduct the research.', assignment, assignmentCurrent: () => true, feedback });
+      if (mode === 'together' || mode === 'adjacent') {
+        expect(seen).toHaveLength(batches.length);
+        expect(result.error).toBeUndefined();
+        expect(result).toMatchObject({ replyText: expect.stringContaining('Independent review pending') });
+        expect(result.steps.map(s => s.status)).toEqual(['done', 'done']);
+      } else {
+        expect(seen).toHaveLength(batches.length + 1);
+        expect(result.error).toContain('STREAM_IDLE_TIMEOUT');
+        if (mode === 'feedback') expect(JSON.stringify(seen.at(-1)?.input)).toContain('new user reference');
+        if (mode === 'trailing') expect(readFileSync(join(root, 'later.md'), 'utf8')).toBe('late change');
+      }
+      expect(runtime.getState().milestones[milestoneId]?.reviewVerdict).toBeUndefined();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['web_search', 'code_interpreter'])('propagates Stop to a hosted %s and ignores late results', async tool => {
+    const { backend, assignment, run, handler } = await fixture(false);
+    assignment.investigation = true;
+    const events: Array<{ title: string; detail: unknown }> = [];
+    backend.projectSessions.set(projectId, [{ sessionId, role: 'executor', state: 'RUNNING', events,
+      contextEpoch: 1, compactionCount: 0 }]);
+    const model = vi.spyOn(OpenAIResponsesProvider.prototype, 'runTurn').mockImplementation(async function* () {
+      yield completed([call('builtin.' + tool, 'in-flight', tool === 'web_search' ? { query: 'fixture' } : { code: 'print(1)' })]);
+    });
+    let observed: AbortSignal | null | undefined;
+    vi.mocked(globalThis.fetch).mockImplementationOnce(async (_, init) => {
+      observed = init?.signal;
+      await handler.handle({ type: 'CONTROL_STOP', id: 'cancel-tool', projectId });
+      return Response.json({ output_text: 'late answer', output: [{ type: tool + '_call', status: 'completed' }] });
+    });
+    const result = await run();
+    expect(observed?.aborted).toBe(true);
+    expect(result.steps).toMatchObject([{ label: 'builtin.' + tool, status: 'failed' }]);
+    expect(assignment.searchReceipts).toBeUndefined();
+    expect(model).toHaveBeenCalledOnce();
+    expect(JSON.stringify(events)).not.toContain('late answer');
+  });
+
+  it('records only successful search IDs for the assignment and omits query and source text from its search event', async () => {
+    const { backend, assignment, run } = await fixture(false);
+    assignment.investigation = true;
+    const events: Array<{ title: string; detail: unknown }> = [];
+    backend.projectSessions.set(projectId, [{ sessionId, role: 'executor', state: 'RUNNING', events,
+      contextEpoch: 1, compactionCount: 0 }]);
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ output_text: 'returned passage',
+      output: [{ type: 'web_search_call', status: 'completed', action: { sources: [{ url: 'https://example.org/source' }] } }] }));
+    let sent = false;
+    vi.spyOn(OpenAIResponsesProvider.prototype, 'runTurn').mockImplementation(async function* () {
+      if (sent) return yield completed([]);
+      sent = true;
+      yield completed([call('builtin.web_search', 'search-once', { query: 'local query' })]);
+    });
+    await run();
+    expect(assignment.searchReceipts).toEqual([{ id: expect.stringMatching(/^WS-/), sources: 1, hasSummary: true }]);
+    const event = events.find(e => e.title === 'Tool Call: builtin.web_search');
+    expect(event?.detail).toMatchObject({ ok: true, receipt: { id: assignment.searchReceipts![0]!.id } });
+    expect(JSON.stringify(event)).not.toMatch(/local query|returned passage|example\.org/);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['markdown', 'html', 'other-project', 'executor', 'failed-search', 'wrong-url'] as const)(
+    'matches only a reviewer’s cited URL against this project’s completed searches (D-4.46, %s)', async mode => {
+      const { backend, root } = await fixture(false);
+      const id = 'WS-0123456789abcdef';
+      const article = 'https://example.org/article';
+      const hash = (url: string) => createHash('sha256').update(url).digest('hex');
+      const unused = hash('https://example.org/not-cited');
+      const archived = (owner: string, ok: boolean) => ({
+        projectId: owner, sessionId: 'exec-prior-' + owner, role: 'executor', state: 'CLOSED', archived: true,
+        events: [{ seq: 1, timestamp: 1, kind: 'TOOL', title: 'Tool Call: builtin.web_search',
+          summary: 'private prior search summary', detail: { ok, receipt: {
+            id, hasSummary: true, sourceSha256: [unused, hash(article)],
+          } } }],
+      });
+      backend.projectSessions.set('unrelated-project', [archived('unrelated-project', true)]);
+      if (mode !== 'other-project') {
+        backend.projectSessions.set(projectId, [archived(projectId, mode !== 'failed-search')]);
+      }
+      const url = mode === 'wrong-url' ? article + '-different' : article;
+      const path = mode === 'html' ? 'paper.html' : 'paper.md';
+      const source = mode === 'html' ? '<a href="' + url + '">Source</a>' : '[Source](' + url + ')';
+      const paper = 'Evidence\n\n' + id + ' ' + source + '\n';
+      writeFileSync(join(root, path), paper);
+      const seen: ModelTurnRequest[] = [];
+      vi.spyOn(OpenAIResponsesProvider.prototype, 'runTurn').mockImplementation(async function* (request) {
+        seen.push(structuredClone(request));
+        yield completed(seen.length === 1 ? [call('workspace.read', 'inspect-paper', { path })] : []);
+      });
+      const result = await backend.runLiveRoleSession({
+        projectId, sessionId: 'inspect', role: mode === 'executor' ? 'executor' : 'reviewer',
+        maxRounds: 3, latestTurn: 'Inspect the report.',
+      });
+      expect(result.steps).toMatchObject([{ label: 'workspace.read', status: 'done' }]);
+      expect(seen).toHaveLength(2);
+      const input = seen[1]!.input;
+      expect(input).toContainEqual({ type: 'function_call_output', call_id: 'inspect-paper', output: paper });
+      const prefix = 'SEARCH_REFERENCE_MATCHES\n';
+      const messages = input.flatMap(row => 'role' in row && row.role === 'developer' &&
+        typeof row.content === 'string' && row.content.startsWith(prefix) ? [row.content] : []);
+      if (mode === 'markdown' || mode === 'html') {
+        expect(messages).toHaveLength(1);
+        const data = JSON.parse(messages[0]!.slice(prefix.length));
+        expect(data.matches).toEqual([{ id, position: 2, line: 3, column: expect.any(Number), readIndex: expect.any(Number) }]);
+        expect(data.note).toEqual(expect.any(String));
+        expect(messages[0]).not.toContain('example.org');
+      } else {
+        expect(messages).toEqual([]);
+      }
+      const serialized = JSON.stringify(input);
+      for (const secret of [unused, hash(article), 'unrelated-project', 'private prior search summary', 'not-cited']) {
+        expect(serialized).not.toContain(secret);
+      }
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('distinguishes sandbox networking from optional hosted tools by role and current grant (D-4.39)', async () => {
+    const { backend, assignment } = await fixture(false);
+    assignment.investigation = true;
+    const requests: ModelTurnRequest[] = [];
+    vi.spyOn(OpenAIResponsesProvider.prototype, 'runTurn').mockImplementation(async function* (request) {
+      requests.push(structuredClone(request));
+      if (requests.length === 2) {
+        // A tool offered for this turn is revoked while the provider is answering.
+        backend.appEnabledFeatures['builtin:web_search'] = false;
+        yield completed([call('builtin.web_search', 'revoked', { query: 'fixture' })]);
+      } else yield completed([]);
+    });
+    const context = { projectId, latestTurn: 'Assess the evidence.', maxRounds: 3 };
+    await backend.runLiveRoleSession({ ...context, role: 'coordinator', sessionId: 'coord-' + projectId });
+    const run = () => backend.runLiveRoleSession({
+      ...context, role: 'executor', sessionId, assignment, assignmentCurrent: () => true,
+    });
+    expect((await run()).steps).toMatchObject([{ label: 'builtin.web_search', status: 'failed' }]);
+    await run();
+    backend.appEnabledFeatures['builtin:code_interpreter'] = false;
+    await run();
+    const check = (index: number, expected: string[]) => {
+      const request = requests[index]!;
+      const offered = request.tools!.map(t => t.name).filter(n => ['builtin.web_search', 'builtin.code_interpreter'].includes(n));
+      expect(offered).toEqual(expected);
+      const message = request.input.find(m => 'role' in m && m.role === 'developer' && String(m.content).includes('Sandbox allowNetwork'));
+      expect(message).toMatchObject({ content: expect.stringContaining('Respect offline instructions') });
+      expect(message).toMatchObject({ content: expect.stringContaining('at session start: ' + (expected.join(', ') || 'none') + '.') });
+    };
+    check(0, ['builtin.web_search']);
+    check(1, ['builtin.code_interpreter', 'builtin.web_search']);
+    check(3, ['builtin.code_interpreter']);
+    check(4, []);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('authors linked documents in a fresh project with restricted tools and preserves existing files', async () => {
+    const { backend, assignment, root } = await fixture(false);
+    assignment.investigation = true;
+    const docs = new Map<string, string>();
+    const write = (path: string, content = 'draft') => call('workspace.write', path, { path, content });
+    const denied = ['main.ts', '../escaped.md', '.agent-idea/docs/checklists/other.md',
+      'AGENT.md', 'AGENT.EXE.md', 'AGENTS.md', 'folder/../unsafe.html', 'unrelated.md'];
+    writeFileSync(join(root, 'unrelated.md'), 'existing');
+    const batches = [
+      [write('paper/index.html', '<a href="study.md">결과</a>'), write('paper/study.md')],
+      [write('paper/study.md', '# 결과'), ...denied.map(path => write(path)), write('empty.md', '  '),
+        call('builtin.apply_patch', 'patch', {}), call('builtin.workspace_exec', 'shell', {}),
+        call('builtin.image_generation', 'image', {}), call('attachments.import_model', 'import', {})],
+      [call('documents.write', 'blank', { docRef: handoffRef, content: '' }),
+        call('execution.checkpoint', 'premature', { handoffRef, summary: 'not ready' })],
+      [call('documents.write', 'ok', { docRef: handoffRef, content: 'Results and limits in paper/study.md' }),
+        call('execution.checkpoint', 'checkpoint', { handoffRef, summary: 'done' })],
+      [],
+      [write('paper/study.md', 'attempt to overwrite')],
+      [],
+      [write('stale.md')],
+      [],
+    ];
+    const requests: ModelTurnRequest[] = [];
+    vi.spyOn(OpenAIResponsesProvider.prototype, 'runTurn').mockImplementation(async function* (request) {
+      requests.push(structuredClone(request));
+      yield completed(batches[requests.length - 1] ?? []);
+    });
+    const run = (isCurrent = () => true) => backend.runLiveRoleSession({
+      projectId, sessionId, role: 'executor', assignment, maxRounds: 8, researchDocuments: docs,
+      assignmentCurrent: isCurrent, latestTurn: '종합적으로 연구해줘.',
+    });
+    const result = await run();
+    expect(result.error).toBeUndefined();
+    expect(result.steps.map(s => s.status)).toEqual([
+      'done', 'done', 'done', ...Array(denied.length + 7).fill('failed'), 'done', 'done',
+    ]);
+    const tools = requests[0]!.tools!.map(t => t.name);
+    for (const name of ['workspace.write', 'builtin.web_search', 'builtin.code_interpreter']) expect(tools).toContain(name);
+    for (const name of ['builtin.workspace_exec', 'builtin.apply_patch', 'attachments.import_model', 'builtin.image_generation']) {
+      expect(tools).not.toContain(name);
+    }
+    expect(JSON.stringify(requests[0]!.input)).toContain('INVESTIGATE (RESTRICTED)');
+    expect(JSON.stringify(requests[0]!.input)).not.toContain('VERIFY ONLY');
+    expect(readFileSync(join(root, 'paper/study.md'), 'utf8')).toBe('# 결과');
+    expect(readFileSync(join(root, 'unrelated.md'), 'utf8')).toBe('existing');
+    expect(assignment.handoffWritten).toBe(true);
+    writeFileSync(join(root, 'paper/study.md'), 'changed by another owner');
+    expect((await run()).steps[0]?.status).toBe('failed');
+    expect(readFileSync(join(root, 'paper/study.md'), 'utf8')).toBe('changed by another owner');
+    const alreadySent = requests.length;
+    expect(await run(() => false)).toMatchObject({ steps: [], replyText: expect.stringContaining('Assignment superseded') });
+    expect(requests).toHaveLength(alreadySent);
+    // A request that becomes stale while the model is answering is rejected at dispatch.
+    const inFlight = await run(() => requests.length === alreadySent);
+    expect(inFlight.steps).toMatchObject([{ label: 'workspace.write', status: 'failed' }]);
+    expect(existsSync(join(root, 'stale.md'))).toBe(false);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('dispatches a study and refuses a PASS backed only by an automatic diagnostic', async () => {
+    const { backend } = await fixture();
+    const runtime = backend.runtimes.get(projectId)!.runtime;
+    await runtime.commitDurableMutation('source', 'fx', 'CHECKLIST_COMMITTED', 'controller', {
+      checklist: { id: 'fx', subject: '종합적으로 연구해줘.', reasonId: 'source', generation: 3, state: 'NEW',
+        activity: 'INVESTIGATE', requiresSourceChange: false },
+    });
+    await runtime.commitDurableMutation('ms', milestoneId, 'MILESTONE_UPSERTED', 'controller', {
+      milestone: { id: milestoneId, state: 'PLANNED', revision: 2, ownerCoordinatorId: 'coord-' + projectId,
+        ownershipEpoch: 1, workGroupId: 'wg', dependencyIds: [], targetChecklistGenerations: { fx: 3 } },
+    });
+    const turns = vi.spyOn(backend, 'runLiveRoleSession').mockImplementation(async turn => ({
+      replyText: 'No findings provided', modelId: 'fixture', totalCachedTokens: 0, totalInputTokens: 0, steps: [],
+      ...(turn.role === 'reviewer' ? { inspectedBeforeVerdict: true, reviewVerdict: { verdict: 'PASS', summary: 'unsupported' } } : {}),
+    }));
+    await backend.runLiveProjectPipeline(projectId);
+    const roles = (role: string) => turns.mock.calls.map(([turn]) => turn).filter(t => t.role === role);
+    expect(roles('coordinator')[0]?.latestTurn).toContain('activity=INVESTIGATE');
+    expect(roles('executor')).toHaveLength(2);
+    for (const turn of roles('executor')) {
+      expect(turn.assignment).toMatchObject({ investigation: true, implementation: false });
+      expect(turn.requiresEdit).toBe(false);
+      expect(turn.latestTurn).toContain('Research the assigned question');
+      expect(turn.latestTurn).not.toContain('Verify only');
+    }
+    expect(roles('executor')[0]?.researchDocuments).toBe(roles('executor')[1]?.researchDocuments);
+    expect(roles('reviewer')[0]?.workingContext).toContain('Verify central citations');
+    expect(roles('reviewer')[0]?.workingContext).toContain('ASSIGNMENT_DOCUMENTS');
+    expect(roles('executor')[0]?.workingContext).toContain('Specification evidence at dispatch');
+    expect(runtime.getState().milestones[milestoneId]?.specificationEvidence).toMatchObject([{ status: 'UNAVAILABLE' }]);
+    expect(roles('reviewer')[0]?.workingContext).toContain('Current research searches (last 24): []');
+    expect(roles('reporter')[0]?.workingContext).toContain('Missing authored research HANDOFF');
+    expect(runtime.getState().milestones[milestoneId]).toMatchObject({ state: 'BLOCKED', reviewVerdict: 'PARTIAL' });
+    expect(runtime.getState().checklists.fx?.state).not.toBe('DONE');
   });
 });
 

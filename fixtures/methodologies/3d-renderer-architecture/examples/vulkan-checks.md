@@ -17,6 +17,16 @@ Write down the requested behavior and every target. For example, a separate play
 2. A Windows Godot 4.8 import of a Tripo GLB rejected `KHR_mesh_quantization` and `EXT_meshopt_compression`. Check the actual import log for this asset and version. Declared extensions alone cannot establish decoder support. On rejection, preserve the original and obtain a separately attached GLB with meshopt decoded and quantized attributes expanded. Record both attachment IDs and SHA-256 values. Recheck a clean copy with the assigned derivative, inspect materials, scale, rig and clips, and verify which model appears in play. Removing extension names cannot convert geometry.
 3. Launch the main scene in a window, for example `godot --path "<copy>" --rendering-method forward_plus --rendering-driver vulkan --verbose`. Use `mobile` for a Mobile target. Capture the actual [rendering method and driver](https://docs.godotengine.org/en/stable/tutorials/rendering/renderers.html), device name and any fallback from startup output. Forward+ and Mobile support other drivers too. Require observed Vulkan and a visible response to input. Record software rendering, Direct3D, Metal or Compatibility explicitly. Repeat through the documented launch path for any requested export.
 
+### Check each run through process exit
+
+Save the exit code and full stdout and stderr of the import, windowed run and verifier separately outside the candidate. Inspect all three logs through shutdown, including lines before and after any success marker. Check for `SCRIPT ERROR`, `Parse Error`, `ERROR:` and failed resource loads. A headless import once exited 0 with a parse error. Another verifier printed `PASS` despite a `%g` formatting error. Check the verifier's own diagnostics as well as the game. Keep the affected result open until the error is explained and a clean repeat succeeds. Missing or truncated logs leave the result unverified.
+
+### Check which way the character actually faces
+
+Instantiate the same `PackedScene` used in play. In a neutral pose, establish a forward direction from the visible face or rig landmarks, for example from the back of the head toward the nose. Transform both points through the model hierarchy into world space. Compare their difference with the direction to a known target on the movement plane. A root `+Z` arrow can point at the target while the visible face points away. If the projected direction is too short to measure, record it as inconclusive.
+
+Place the target on opposite sides in two runs. Capture the settled pose from a fixed camera and check that the face turns toward each target. Repeat after reset. Record any import rotation or visual child offset separately from movement and collision. Preserve the evaluated model and use an external probe on the disposable copy.
+
 ## Offscreen check
 
 1. Record target OS, loader, headers, compiler, shader compiler, driver and validation-layer availability separately. Enumerate physical devices and queue families. Report the selected device, API version and device type. Identify software devices explicitly.

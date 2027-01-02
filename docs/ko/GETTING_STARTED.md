@@ -85,12 +85,16 @@ Explorer에서 계기·탐구 대상·모델을 고르고 질문과 근거를 �
 | 이름 | 사용 목적 | 문서 |
 | --- | --- | --- |
 | `wsl-windows` | WSL과 Windows 사이에서 경로를 확인하고 같은 버전의 빌드와 실행을 대조 | [스킬](../../fixtures/skills/wsl-windows/SKILL.md) · [방법론](../../fixtures/methodologies/wsl-windows/METHODOLOGY.md) |
+| `research-synthesis` | 주장과 출처를 연결하고 [연구 일지](../../fixtures/methodologies/research-synthesis/examples/research-log.md)에 이의와 정정을 기록 | [스킬](../../fixtures/skills/research-synthesis/SKILL.md) · [방법론](../../fixtures/methodologies/research-synthesis/METHODOLOGY.md) |
+| `related-concepts` | 연관 요인과 유사한 원리를 찾고 겉보기만 비슷한 반례와 대조 | [스킬](../../fixtures/skills/related-concepts/SKILL.md) · [방법론](../../fixtures/methodologies/related-concepts/METHODOLOGY.md) |
 | `scientific-reasoning` | 경쟁 가설을 구분할 관찰과 중단 기준을 사전에 결정 | [스킬](../../fixtures/skills/scientific-reasoning/SKILL.md) · [방법론](../../fixtures/methodologies/scientific-reasoning/METHODOLOGY.md) |
 | `inductive-reasoning` | 귀납·연역·가설추론·유추를 구분하고 반례 탐색 | [스킬](../../fixtures/skills/inductive-reasoning/SKILL.md) · [방법론](../../fixtures/methodologies/inductive-reasoning/METHODOLOGY.md) |
 | `software-engineering-reasoning` | 결함 수정·리팩터링·구조 변경 대안을 동일한 요구사항으로 비교 | [스킬](../../fixtures/skills/software-engineering-reasoning/SKILL.md) · [방법론](../../fixtures/methodologies/software-engineering-reasoning/METHODOLOGY.md) |
 | `algorithmic-thinking` | 절차 순서, 알고리즘의 정확성·종료·비용과 순서 독립성 검토 | [스킬](../../fixtures/skills/algorithmic-thinking/SKILL.md) · [방법론](../../fixtures/methodologies/algorithmic-thinking/METHODOLOGY.md) |
 | `state-machines` | FSM과 HFSM의 전이, 취소, 이전 세대 이벤트 처리 검증 | [스킬](../../fixtures/skills/state-machines/SKILL.md) · [방법론](../../fixtures/methodologies/state-machines/METHODOLOGY.md) |
 | `chemistry` | 기초 화학 자료의 단위와 조성 검산 | [스킬](../../fixtures/skills/chemistry/SKILL.md) · [방법론](../../fixtures/methodologies/chemistry/METHODOLOGY.md) |
+| `simulation-modeling` | 관측량 설정, 시간 간격 세분화, 사건이 없는 대조군 확인 | [스킬](../../fixtures/skills/simulation-modeling/SKILL.md) · [방법론](../../fixtures/methodologies/simulation-modeling/METHODOLOGY.md) |
+| `scientific-visualization` | 요청한 화면에 계산 결과를 그리고 글자를 가린 채 대상의 형태 비교 | [스킬](../../fixtures/skills/scientific-visualization/SKILL.md) · [방법론](../../fixtures/methodologies/scientific-visualization/METHODOLOGY.md) |
 | `physics` | 기준 운동과 접촉을 이용한 물리 계산 오차 점검 | [스킬](../../fixtures/skills/physics/SKILL.md) · [방법론](../../fixtures/methodologies/physics/METHODOLOGY.md) |
 | `biology` | 생태 관찰 자료의 누락·표본 편향 점검 | [스킬](../../fixtures/skills/biology/SKILL.md) · [방법론](../../fixtures/methodologies/biology/METHODOLOGY.md) |
 | `music` | 창작 음악의 구성, 루프 경계와 전환 설계 | [스킬](../../fixtures/skills/music/SKILL.md) · [방법론](../../fixtures/methodologies/music/METHODOLOGY.md) |
@@ -101,6 +105,22 @@ Explorer에서 계기·탐구 대상·모델을 고르고 질문과 근거를 �
 | `world-engine` | 도로 편집의 파급 범위, 스트리밍과 실제 보행 검증 | [스킬](../../fixtures/skills/world-engine/SKILL.md) · [방법론](../../fixtures/methodologies/world-engine/METHODOLOGY.md) |
 
 생화학은 기초 개념과 공개 자료 해석으로 한정합니다. 음악과 효과음의 계산 연습에는 실제 음원이 필요 없습니다. 청취, 게임 실행과 기기별 성능은 별도 근거가 있어야 합니다.
+
+## 연구 과제 진행하기
+
+대화에서 질문과 독자, 사용할 근거의 범위를 알려주고 연구 보고서를 요청합니다. 새 연구는 백엔드가 `INVESTIGATE`로 기록합니다. 계획에서 통합본과 각 보조 자료의 담당자가 구분되는지 확인합니다. 연구 담당자는 배정된 범위 안에서 새 Markdown 또는 HTML 문서를 작성할 수 있습니다. 기존 결과물 검토는 읽기 전용이며 소프트웨어 요청을 개정해도 구현 의무는 유지됩니다.
+
+검사기에서 체크리스트를 펼치면 현재 문서 경로와 함께 기록이 있는 경우 명세 작성 세대와 SHA-256 앞부분을 볼 수 있습니다. 접수 문서는 명세 작성이 확인되기 전에도 존재할 수 있습니다. 구현 안내서를 쓸 경로에 연구 문서가 있다면 새 이름을 사용합니다.
+
+HTML과 Godot이 함께 있으면 HTML 보고서를 미리 보고, 검증할 `project.godot`을 선택합니다. 프로젝트가 여러 개면 대상을 직접 지정합니다. `WARN`과 `NOT_RUN`이 함께 표시되면 검사기에 네이티브 실행 결과가 없다는 뜻입니다. 실제 렌더러와 장면, 조작 결과를 별도로 기록합니다. 초안으로 표시된 보고서는 정식으로 접수되지 않은 상태입니다.
+
+문헌 조사라면 해당 세션이 원격 검색을 사용할 수 있고 계획에도 검색이 허용되는지 확인합니다. 로컬 샌드박스의 제한과 원격 검색 권한은 별개입니다. 원문에 접근하지 못했다면 확인한 범위를 적고 주장을 좁힙니다. 링크 검사로 확인할 수 있는 것은 대상의 연결 여부까지입니다.
+
+작성자에게 `research-synthesis`와 [연구 일지](../../fixtures/methodologies/research-synthesis/examples/research-log.md)를 사용하도록 요청합니다. 검토자에게 중요한 주장 하나를 독립적으로 대조하고 이견을 남겨 달라고 합니다. `related-concepts`로 가까운 사례, 다른 분야의 유사 사례, 결과는 비슷해도 원인이 다른 반례를 비교합니다. 예측이나 다음 시험이 달라지는 비교를 남깁니다. 원문을 확보할 수 있을지 불확실할 때도 독자가 읽을 초안 작성을 계획에 넣습니다.
+
+원격 검색 후 출판물을 인용하고 반환된 `receiptId`와 `sources` 배열에서 해당 주소의 순번을 1부터 세어 기록합니다. 도구 이벤트에는 식별자와 각 URL 원문을 줄바꿈 없이 UTF-8로 처리한 SHA-256 값이 남습니다. 주소가 일치하는지는 해당 순번의 값과 대조합니다. 일치하는 주소가 없으면 순번을 적지 않습니다. 검토자에게는 이번 검토 대상 중 최근 성공한 연구 검색 최대 24건과 각 출처 수가 전달됩니다. 예전 검색은 이 범위에 없을 수 있습니다.
+
+실제 사례는 [시험 연구 일지](BLACK_HOLE.md)에서 확인할 수 있습니다. 검사기에서 세션별 토큰 집계와 WORK 원장을 따로 표시합니다. 캐시 입력은 전체 입력에 포함됩니다. 비용을 비교하기 전에는 공급자 청구 내역과 대조하세요.
 
 ## 답변을 기다리는 작업 지정하기
 

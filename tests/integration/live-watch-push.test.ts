@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { OpenAIResponsesProvider, type ModelEvent } from '@agent-idea/model-openai';
+import { roleStream, STOP_DRAIN_MS } from '../../apps/backend/src/role-stream.js';
 import { BackendIpcHandler, type RuntimePushEvent } from '../../apps/backend/src/ipc-server.js';
 
 const tempDirs: string[] = [];
@@ -20,6 +21,108 @@ afterAll(() => {
 });
 
 describe('Real-Time Push Updates for Read-Only Inspector & Active Watch', () => {
+  it('releases an unresponsive role stream after Stop and ignores a delayed failure', async () => {
+    vi.useFakeTimers();
+    try {
+      const stop = new AbortController();
+      let rejectLate!: (e: Error) => void;
+      const pending = new Promise<IteratorResult<ModelEvent>>((_resolve, reject) => { rejectLate = reject; });
+      const close = vi.fn(async () => ({ done: true as const, value: undefined }));
+      const source = { [Symbol.asyncIterator]: () => ({ next: () => pending, return: close }) };
+      const stream = roleStream(source, stop.signal);
+      const next = stream.next();
+      stop.abort();
+      await vi.advanceTimersByTimeAsync(STOP_DRAIN_MS - 1);
+      expect(close).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await next).toEqual({ done: true, value: undefined });
+      expect(close).toHaveBeenCalledOnce();
+      rejectLate(new Error('transport finished after cancellation'));
+      expect((await stream.next()).done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('interrupts only the stopped project’s active role streams and discards late calls after Resume', async () => {
+    const handler = new BackendIpcHandler(makeTempDir('agent-idea-role-stop-'));
+    const backend = handler as unknown as {
+      credentials: { openai: string | null };
+      runLiveRoleSession(params: Record<string, unknown>): Promise<{
+        replyText: string; totalInputTokens: number; steps: unknown[]; error?: string;
+      }>;
+    };
+    const run = vi.spyOn(OpenAIResponsesProvider.prototype, 'runTurn')
+      .mockImplementation(async function* (): AsyncGenerator<ModelEvent> {
+        yield { type: 'completed', responseId: 'fresh', outputText: 'Fresh turn', toolCalls: [] };
+      });
+    let release!: () => void;
+    const paused = new Promise<void>(resolve => { release = resolve; });
+    const turn = (projectId: string, final = false) => backend.runLiveRoleSession({
+      projectId, role: final ? 'coordinator' : 'conversation',
+      sessionId: (final ? 'coord-' : 'conv-') + projectId, latestTurn: 'Status?', maxRounds: 1,
+    });
+    const pending = async (projectId: string, final = false) => {
+      if (final) run.mockImplementationOnce(async function* (): AsyncGenerator<ModelEvent> {
+        yield { type: 'completed', responseId: 'empty', outputText: '', toolCalls: [] };
+      });
+      let ready!: (signal: AbortSignal) => void;
+      const started = new Promise<AbortSignal>(resolve => { ready = resolve; });
+      run.mockImplementationOnce(async function* (request, signal): AsyncGenerator<ModelEvent> {
+        expect(!!request.toolChoiceNone).toBe(final);
+        yield { type: 'usage', inputTokens: 42, cachedTokens: 8, outputTokens: 3 };
+        ready(signal);
+        await paused;
+        if (final) {
+          yield { type: 'error', code: 'ABORTED', message: 'Request aborted', retryable: false };
+        } else {
+          // Simulate a transport that completes despite seeing cancellation.
+          yield { type: 'completed', responseId: 'late', outputText: 'Finished', toolCalls: projectId === 'target'
+            ? [{ name: 'documents.list', callId: 'late', argumentsJson: '{}', parsedArguments: {} }] : [] };
+        }
+      });
+      const result = turn(projectId, final);
+      const signal = await Promise.race([started, result.then(() => { throw new Error('Stream ended before Stop'); })]);
+      return { signal, result };
+    };
+    try {
+      for (const projectId of ['target', 'other']) {
+        const opened = await handler.handle({ id: 'open-' + projectId, type: 'PROJECT_OPEN_FOLDER',
+          projectId, name: projectId, targetDir: makeTempDir('agent-idea-stop-source-') });
+        expect(opened.ok).toBe(true);
+      }
+      backend.credentials.openai = 'test-local';
+      const normal = await pending('target');
+      const summary = await pending('target', true);
+      const other = await pending('other');
+      const aborted = () => [normal, summary, other].map(turn => turn.signal.aborted);
+      const stop = (scopeId: string) => handler.handle({ type: 'CONTROL_STOP', id: 'stop-' + scopeId,
+        projectId: 'target', scopeId });
+      expect((await stop('unrelated-milestone')).ok).toBe(true);
+      expect(aborted()).toEqual([false, false, false]);
+      const acknowledgement = stop('*');
+      expect(aborted()).toEqual([true, true, false]);
+      expect((await acknowledgement).ok).toBe(true);
+      expect((await turn('target')).error).toBe('PROJECT_STOPPED_RESUME_REQUIRED');
+      expect((await handler.handle({ type: 'CONTROL_RESUME', id: 'resume', projectId: 'target' })).ok).toBe(true);
+      release();
+      expect(await normal.result).toMatchObject({ error: 'PROJECT_STOPPED_RESUME_REQUIRED', replyText: '',
+        steps: [], totalInputTokens: 42 });
+      expect(await summary.result).toMatchObject({ error: 'ABORTED: Request aborted', replyText: '', totalInputTokens: 42 });
+      expect((await other.result).replyText).toBe('Finished');
+      expect(run).toHaveBeenCalledTimes(4);
+      expect((await turn('target')).replyText).toBe('Fresh turn');
+      expect(run).toHaveBeenCalledTimes(5);
+      expect((await stop('*')).ok).toBe(true);
+      expect(run.mock.calls.at(-1)![1].aborted).toBe(false);
+    } finally {
+      release();
+      backend.credentials.openai = null;
+      run.mockRestore();
+      handler.shutdown();
+    }
+  });
+
   it('projects tool input timestamps only while the stream is active and preserves the session history', async () => {
     const root = makeTempDir('agent-idea-activity-');
     const projectId = 'activity';

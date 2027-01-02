@@ -97,6 +97,7 @@ function mockBridge({ locale, darkMode }) {
       sessionId: 'exec-' + 'projection'.repeat(7) + '-slot-12', role: 'executor', state: 'RUNNING',
       modelId: 'model-' + 'large'.repeat(12), modelSource: 'coordinator-plan',
       modelRationale: '긴모델배정근거'.repeat(14),
+      totalInputTokens: 1123456, totalCachedTokens: 945621, totalOutputTokens: 47953,
       events: [{seq: 1, kind:'TOOL', title:'attachments.import_model', summary:'assets/'+'attachment'.repeat(14)+'.glb'}],
     }], messages: [
       { id: 'a', role: 'user', text: '3D 보드에서 숫자와 깃발이 더 잘 보이게 해줘.' },
@@ -362,6 +363,12 @@ async function check(browser, [width, height, locale, darkMode]) {
   await activity.waitFor();
   assert.match(await activity.innerText(), locale === 'ko' ? /도구 입력 마지막 수신/ : /Tool input last received/);
   assert.equal(await page.locator('.last-ev-line').innerText(), 'attachments.import_model');
+  const usage = page.getByTestId('inspector-token-usage');
+  await usage.waitFor({ state: 'visible' });
+  assert.match(await usage.innerText(), locale === 'ko' ? /WORK 예산 원장/ : /WORK budget ledger/);
+  assert.deepEqual((await usage.locator('strong').allTextContents()).slice(1), ['1,123,456', '945,621', '47,953']);
+  assert(await usage.evaluate(el => [...el.querySelectorAll('.token-card,.token-row,.token-scope')]
+    .every(row => row.scrollWidth <= row.clientWidth + 1)));
   await capture('deep');
   await page.evaluate(() => window.pushActivity(2, null));
   await activity.waitFor({state:'detached'});

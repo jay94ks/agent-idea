@@ -16,3 +16,7 @@ examples/fighter/**/*.uid
 examples/fighter/**/*.import
 examples/fusion/**/*.uid
 examples/fusion/**/*.import
+examples/black-hole/godot/.godot/
+examples/black-hole/godot/**/*.uid
+examples/black-hole/godot/**/*.import
+examples/black-hole/godot/assets/luna_model_basecolor.jpg

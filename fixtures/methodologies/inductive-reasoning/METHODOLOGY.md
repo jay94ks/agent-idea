@@ -23,6 +23,6 @@ recommendedRoles: [conversation, coordinator, executor, reviewer, reporter]
 
 Write a provisional rule with a domain and quantifier. Group duplicates and related samples. Change one relevant condition such as scale, locale, direction, boundary or device. Find the nearest case outside the original sample. A valid counterexample defeats a universal statement within its domain. A probabilistic claim needs a rate and denominator. Do not move the boundary after seeing the answer without recording a revised rule.
 
-When exploring a cross-domain analogy, record the structural correspondence, a broken correspondence and a prediction unique to the new design. Hand a revised goal back to the user for a decision.
+When exploring a cross-domain analogy, record the structural correspondence, a broken correspondence and a prediction unique to the new design. Use methodology.related-concepts to distinguish shared mechanisms from similar terms or outcomes. Hand a revised goal back to the user for a decision.
 
 Practice with the [worked case](./examples/case.md) and [verification data](./files/verification.json). Expected values are teaching aids. Record actual observations separately.

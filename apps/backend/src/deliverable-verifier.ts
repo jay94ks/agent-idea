@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import type { DeskRequest, DeskResponse, DeskTarget } from '@agent-idea/contracts';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, extname, join, posix, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join, posix, relative, resolve } from 'node:path';
 import vm from 'node:vm';
+import { inspectGodotSource, isGodotProject, type GodotSourceEvidence } from './godot-verification.js';
 import { extractZipEntryPrefix, inspectZipArchive } from './zip-inspector.js';
 export { extractZipEntryPrefix, inspectZipArchive, type ZipEntryInfo } from './zip-inspector.js';
 import {
@@ -297,6 +298,7 @@ export interface DeliverableDiscoveryResult {
   testFiles: string[];
   packageScripts: Record<string, string>;
   suggestedEntry?: string;
+  suggestedVerificationEntry?: string;
   suggestedTestCommand?: string;
   suggestedBuildCommand?: string;
   suggestedLintCommand?: string;
@@ -359,6 +361,8 @@ export interface DeliverableVerificationResult {
     inlinedAssetsCount: number;
     checkedFilesCount?: number;
     brokenLinks?: Array<{ file: string; target: string }>;
+    incompleteReason?: string;
+    godot?: GodotSourceEvidence;
     detectedFormats?: string[];
   };
   buildRun?: CommandVerifyResult;
@@ -732,10 +736,11 @@ export function checkMarkdownRelativeLinks(
     const cleanTarget = stripQueryAndHash(rawTarget);
     if (!cleanTarget || seen.has(cleanTarget)) continue;
     seen.add(cleanTarget);
-    const resolvedRel = cleanTarget.startsWith('/')
-      ? posix.normalize(cleanTarget.replace(/^\/+/, ''))
-      : posix.normalize(baseDir === '.' ? cleanTarget : posix.join(baseDir, cleanTarget));
     try {
+      const decoded = decodeURIComponent(cleanTarget);
+      const resolvedRel = decoded.startsWith('/')
+        ? posix.normalize(decoded.replace(/^\/+/, ''))
+        : posix.normalize(posix.join(baseDir, decoded));
       const abs = assertPathWithinRoot(workspaceRoot, resolvedRel);
       if (!existsSync(abs)) {
         broken.push({ file: mdRelPath, target: rawTarget });
@@ -745,6 +750,93 @@ export function checkMarkdownRelativeLinks(
     }
   }
   return broken;
+}
+
+const HTML_LINK_BYTES = 1024 * 1024;
+const HTML_LINK_PAGES = 32;
+const HTML_LINK_COUNT = 2048;
+
+function decodeHtmlAttribute(value: string): string {
+  return value.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi, (original, ref: string) => {
+    const named: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+    if (!ref.startsWith('#')) return named[ref.toLowerCase()] ?? original;
+    const code = ref[1]?.toLowerCase() === 'x' ? parseInt(ref.slice(2), 16) : Number(ref.slice(1));
+    return code <= 0x10ffff ? String.fromCodePoint(code) : original;
+  });
+}
+
+// Inspect literal HTML navigation only. Preview injection and script strings
+// must not manufacture anchors or links in the submitted document.
+function htmlNavigation(source: string) {
+  const anchors = new Set<string>();
+  const links = new Set<string>();
+  let hasBase = false;
+  const tags = /<!--[\s\S]*?(?:-->|$)|<([a-z][\w:-]*)(?=[\s/>])((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi;
+  let tag: RegExpExecArray | null;
+  while ((tag = tags.exec(source))) {
+    const name = tag[1]?.toLowerCase();
+    if (!name) continue;
+    const attrs = /\s([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/g;
+    for (const attr of (tag[2] ?? '').matchAll(attrs)) {
+      const key = attr[1]!.toLowerCase();
+      if (key !== 'id' && key !== 'name' && key !== 'href') continue;
+      const value = decodeHtmlAttribute(attr[2] ?? attr[3] ?? attr[4] ?? '');
+      if (key === 'id' || (name === 'a' && key === 'name')) anchors.add(value);
+      if (key === 'href' && name === 'base') hasBase = true;
+      if (key === 'href' && (name === 'a' || name === 'area')) {
+        const href = value.trim();
+        if (href && !/^(?:[a-z][\w+.-]*:|\/\/)/i.test(href)) links.add(href);
+      }
+    }
+    if (['script', 'style', 'textarea', 'title', 'template'].includes(name)) {
+      const end = new RegExp('</' + name + '\\s*>', 'ig');
+      end.lastIndex = tags.lastIndex;
+      if (!end.exec(source)) break;
+      tags.lastIndex = end.lastIndex;
+    }
+  }
+  return { anchors, links, hasBase };
+}
+
+function checkHtmlLinks(gw: ToolGateway, readGrant: ToolGatewayContext, entry: string, source: string) {
+  const broken: Array<{ file: string; target: string }> = [];
+  if (Buffer.byteLength(source) > HTML_LINK_BYTES) return { broken, incomplete: true };
+  const { anchors, links, hasBase } = htmlNavigation(source);
+  if (hasBase && links.size) return { broken, incomplete: true };
+  const pages = new Map<string, Set<string>>([[posix.normalize(entry), anchors]]);
+  const root = realpathSync(readGrant.workspaceRoot);
+  let count = 0;
+  for (const target of links) {
+    if (++count > HTML_LINK_COUNT) return { broken, incomplete: true };
+    const path = stripQueryAndHash(target);
+    // Leave application routes, text directives and remote references to the browser.
+    if (path && !/\.html?$/i.test(path)) continue;
+    const hash = target.indexOf('#');
+    const fragment = hash < 0 ? '' : target.slice(hash + 1).split(':~:')[0]!;
+    if (!path && (!fragment || /^[!/]/.test(fragment))) continue;
+    try {
+      const rel = path ? decodeURIComponent(resolveLocalAssetPath(entry, path)) : entry;
+      const page = posix.normalize(rel.replace(/\\/g, '/'));
+      let ids = pages.get(page);
+      if (!ids) {
+        const abs = assertPathWithinRoot(root, page);
+        if (!statSync(abs).isFile() || /(?:^|[\\/])(?:\.git|\.agent-idea|node_modules)(?:[\\/]|$)/i.test(relative(root, realpathSync(abs)))) {
+          throw new Error('INVALID_DOCUMENT_TARGET');
+        }
+        if (!fragment) continue;
+        if (pages.size >= HTML_LINK_PAGES) return { broken, incomplete: true };
+        const bytes = gw.readWorkspaceBytes(readGrant, page, HTML_LINK_BYTES + 1);
+        if (bytes.length > HTML_LINK_BYTES) return { broken, incomplete: true };
+        ids = htmlNavigation(bytes.toString('utf8')).anchors;
+        pages.set(page, ids);
+      }
+      const id = decodeURIComponent(fragment);
+      if (id && !/^(?:top$|[!/])/i.test(id) && !ids.has(id)) broken.push({ file: entry, target });
+    } catch {
+      broken.push({ file: entry, target });
+    }
+  }
+  return { broken, incomplete: false };
 }
 
 export function evaluateJsonPath(obj: unknown, dotPath: string): { exists: boolean; value: unknown } {
@@ -790,6 +882,7 @@ export function discoverDeliverables(
 ): DeliverableDiscoveryResult {
   const SKIP_DIRS = new Set([
     '.git',
+    '.godot',
     'node_modules',
     '.agent-idea',
     'target',
@@ -873,6 +966,12 @@ export function discoverDeliverables(
     }
   };
 
+  const godotProjects = files.filter(isGodotProject).sort();
+  const godotDefault = godotProjects.includes('project.godot')
+    ? 'project.godot' : godotProjects.length === 1 ? godotProjects[0] : undefined;
+  for (const path of godotProjects) {
+    pushTarget({ kind: 'build-manifest', path, language: 'godot', detail: 'Godot project' });
+  }
   for (const h of htmlEntries) {
     pushTarget({ kind: 'web-entry', path: h, language: 'html' });
   }
@@ -1045,6 +1144,10 @@ export function discoverDeliverables(
       addRec('build-and-lint');
       addRec('test-suite');
     } else if (p === 'desktop-gui') {
+      if (godotProjects.length) {
+        addRec('godot-project-and-main-scene');
+        addRec('independent-native-launch-required');
+      }
       addRec('build-and-lint');
       addRec('test-suite');
       addRec('artifact-checks');
@@ -1067,6 +1170,8 @@ export function discoverDeliverables(
     testFiles,
     packageScripts,
     suggestedEntry: htmlEntries[0],
+    // HTML preview and source verification can have different entry points.
+    suggestedVerificationEntry: godotProjects.length ? godotDefault : htmlEntries[0],
     suggestedTestCommand,
     suggestedBuildCommand,
     suggestedLintCommand,
@@ -1208,6 +1313,15 @@ export function buildSelfContainedPreviewBundle(
   entryPath: string,
   readGrant: ToolGatewayContext,
 ): DeliverableBundleResult {
+  return bundleWithSource(gw, workspaceRoot, entryPath, readGrant).bundle;
+}
+
+function bundleWithSource(
+  gw: ToolGateway,
+  workspaceRoot: string,
+  entryPath: string,
+  readGrant: ToolGatewayContext,
+) {
   const images = new Map<string, string>();
   const readImage = (rel: string) => {
     const cached = images.get(rel);
@@ -1248,7 +1362,7 @@ export function buildSelfContainedPreviewBundle(
   const source = gw.readWorkspaceFile(readGrant, entry);
   collectAssets(workspaceRoot);
   const loadPage = (rel: string) => bundlePage(rel, gw.readWorkspaceFile(readGrant, rel), readImage, dynamicAssetMap, gw, readGrant);
-  return bundlePage(entry, source, readImage, dynamicAssetMap, gw, readGrant, loadPage);
+  return { source, bundle: bundlePage(entry, source, readImage, dynamicAssetMap, gw, readGrant, loadPage) };
 }
 
 function bundlePage(
@@ -1715,11 +1829,14 @@ function runArtifactCheck(
       }
     }
     if (check.checkRelativeLinks) {
-      const broken = checkMarkdownRelativeLinks(workspaceRoot, normalized, text);
+      const { broken, incomplete } = /\.html?$/i.test(normalized)
+        ? checkHtmlLinks(gw, readGrant, normalized, text)
+        : { broken: checkMarkdownRelativeLinks(workspaceRoot, normalized, text), incomplete: false };
       results.push({
         label: 'Relative links',
-        passed: broken.length === 0,
-        detail: broken.length === 0 ? 'All relative links exist' : `Broken: ${broken.map((b) => b.target).join(', ')}`,
+        passed: !incomplete && broken.length === 0,
+        detail: incomplete ? 'Static document link check incomplete'
+          : broken.length === 0 ? 'Checked local targets exist' : `Broken: ${broken.map((b) => b.target).join(', ')}`,
       });
     }
   }
@@ -2162,10 +2279,13 @@ export async function verifyDeliverable(
   },
 ): Promise<DeliverableVerificationResult> {
   const discovery = discoverDeliverables(workspaceRoot);
-  const profile = options.profile ?? discovery.primaryProfile;
-  const entryPath = options.entryPath?.trim()
-    ? options.entryPath.trim().replace(/\\/g, '/').replace(/^\/+/, '')
-    : discovery.suggestedEntry;
+  const explicit = options.entryPath?.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  const hasGodot = discovery.targets.some(t => t.language === 'godot');
+  let profile = options.profile ?? discovery.primaryProfile;
+  if (explicit && isGodotProject(explicit)) profile = 'desktop-gui';
+  if (explicit && hasGodot && profile === 'desktop-gui' && /\.html?$/i.test(explicit)) profile = 'web';
+  const nativeDefault = !explicit && hasGodot && profile === 'desktop-gui';
+  const entryPath = explicit || (nativeDefault ? discovery.suggestedVerificationEntry : discovery.suggestedEntry);
   const verifyId = `ver-${ctx.now}-${Math.random().toString(36).slice(2, 6)}`;
 
   let entryExists = false;
@@ -2175,17 +2295,30 @@ export async function verifyDeliverable(
   let checkedFilesCount: number | undefined;
   let brokenLinks: Array<{ file: string; target: string }> | undefined;
   let detectedFormats: string[] | undefined;
+  let incompleteReason: string | undefined;
+  let godot: GodotSourceEvidence | undefined;
 
   const isHtmlEntry = Boolean(entryPath && /\.html?$/i.test(entryPath));
 
-  if (entryPath && isHtmlEntry) {
+  if (nativeDefault && !entryPath) {
+    incompleteReason = 'GODOT_PROJECT_SELECTION_REQUIRED';
+  } else if (entryPath && isGodotProject(entryPath)) {
+    godot = inspectGodotSource(gw, ctx.readGrant, entryPath);
+    entryExists = !!godot.projectSha256 || godot.reason === 'GODOT_PROJECT_TOO_LARGE';
+    checkedFilesCount = Number(!!godot.projectSha256) + Number(!!godot.mainSceneSha256);
+    incompleteReason = godot.reason ?? 'GODOT_RUNTIME_NOT_VERIFIED';
+  } else if (entryPath && isHtmlEntry) {
     try {
       const absEntry = assertPathWithinRoot(workspaceRoot, entryPath);
-      if (existsSync(absEntry)) {
+      if (existsSync(absEntry) && statSync(absEntry).isFile()) {
         entryExists = true;
-        bundle = buildSelfContainedPreviewBundle(gw, workspaceRoot, entryPath, ctx.readGrant);
+        const preview = bundleWithSource(gw, workspaceRoot, entryPath, ctx.readGrant);
+        bundle = preview.bundle;
         missingAssets = bundle.missingAssets;
         syntaxErrors = bundle.syntaxErrors;
+        const links = checkHtmlLinks(gw, ctx.readGrant, entryPath, preview.source);
+        brokenLinks = links.broken;
+        if (links.incomplete) incompleteReason = 'HTML_LINK_CHECK_INCOMPLETE';
       }
     } catch (err) {
       syntaxErrors.push({
@@ -2197,12 +2330,10 @@ export async function verifyDeliverable(
     // Non-HTML bounded static scan (zero execution; works in RESTRICTED and TRUSTED)
     if (entryPath) {
       try {
-        entryExists = existsSync(assertPathWithinRoot(workspaceRoot, entryPath));
+        entryExists = statSync(assertPathWithinRoot(workspaceRoot, entryPath)).isFile();
       } catch {
         entryExists = false;
       }
-    } else {
-      entryExists = true;
     }
     const scanFiles: string[] = [];
     const SKIP_DIRS = new Set(['.git', 'node_modules', '.agent-idea', 'target', '__pycache__', '.venv']);
@@ -2217,7 +2348,8 @@ export async function verifyDeliverable(
       }
     };
     walkScan(workspaceRoot);
-    checkedFilesCount = scanFiles.length;
+    checkedFilesCount = 0;
+    if (!entryPath) entryExists = scanFiles.length > 0;
     const fmtSet = new Set<string>();
     const links: Array<{ file: string; target: string }> = [];
 
@@ -2228,6 +2360,7 @@ export async function verifyDeliverable(
         const st = statSync(abs);
         if (st.size > 512_000) continue;
         const rawBuf = gw.readWorkspaceBytes(ctx.readGrant, rel, 512_000);
+        checkedFilesCount++;
         fmtSet.add(inspectBinaryFormat(rawBuf, rel).format);
 
         if (ext === '.json' || ext === '.ipynb') {
@@ -2254,6 +2387,11 @@ export async function verifyDeliverable(
     }
     brokenLinks = links;
     detectedFormats = [...fmtSet].sort();
+    if (profile === 'docs-assets' && !entryPath && !options.artifactChecks?.length &&
+        !options.cliChecks?.length && !options.serviceCheck && !options.emulatorCheck &&
+        !options.buildCommand && !options.testCommand && !options.lintCommand && checkedFilesCount === 0) {
+      incompleteReason = entryExists ? 'NO_FILES_INSPECTED' : 'NO_DELIVERABLE_FILES';
+    }
   }
 
   // Zero-execution artifact checks (always run regardless of executionMode)
@@ -2273,7 +2411,7 @@ export async function verifyDeliverable(
 
   // Test suite run (preserves default suggestedTestCommand behavior)
   let testRun: CommandVerifyResult | undefined;
-  const command = options.testCommand?.trim() || discovery.suggestedTestCommand;
+  const command = options.testCommand?.trim() || (nativeDefault || godot ? undefined : discovery.suggestedTestCommand);
   if (options.runTests !== false && command) {
     testRun = runSandboxedShellCommand(gw, ctx.writeGrant, ctx.effectiveMode, command, {
       timeoutMs: options.timeoutMs ?? 45_000,
@@ -2341,6 +2479,8 @@ export async function verifyDeliverable(
   }
 
   const hasFailure =
+    godot?.sourceStatus === 'INVALID' ||
+    incompleteReason === 'NO_DELIVERABLE_FILES' ||
     (entryPath !== undefined && !entryExists) ||
     missingAssets.length > 0 ||
     syntaxErrors.length > 0 ||
@@ -2355,6 +2495,7 @@ export async function verifyDeliverable(
     emulatorResult?.status === 'FAIL';
 
   const hasWarning =
+    Boolean(incompleteReason) ||
     buildRun?.status === 'SKIPPED' ||
     lintRun?.status === 'SKIPPED' ||
     testRun?.status === 'SKIPPED' ||
@@ -2383,6 +2524,8 @@ export async function verifyDeliverable(
       inlinedAssetsCount: bundle?.inlinedAssets.length ?? 0,
       ...(checkedFilesCount !== undefined ? { checkedFilesCount } : {}),
       ...(brokenLinks ? { brokenLinks } : {}),
+      ...(incompleteReason ? { incompleteReason } : {}),
+      ...(godot ? { godot } : {}),
       ...(detectedFormats ? { detectedFormats } : {}),
     },
     ...(buildRun ? { buildRun } : {}),

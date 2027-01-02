@@ -92,13 +92,13 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     {
       type: 'function',
       name: 'documents.read',
-      description: 'Read a versioned project or checklist document',
+      description: 'Read a versioned project or checklist document by path or pass the exact checklist ID for its active reference',
       parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
     },
     {
       type: 'function',
       name: 'intake.propose',
-      description: 'Submit intake for controller validation. Include a short proposal.subject and proposal.activity (IMPLEMENT for requested source changes). For independent items use clauses with text, activity, action and an existing checklistId for revisions. Preserve scope, exclusions and dependencies. Do not create work from questions or praise.',
+      description: 'Submit a short proposal.subject and proposal.activity. Use INVESTIGATE for requested research, evidence synthesis or a research paper, REVIEW for checking existing work and IMPLEMENT for required source changes. For independent items use clauses with text, activity, action and an existing checklistId for revisions. Preserve scope, exclusions and dependencies. Do not create work from ordinary questions or praise.',
       parameters: { type: 'object', properties: { proposal: { type: 'object' } }, required: ['proposal'], additionalProperties: false },
     },
     {
@@ -169,7 +169,7 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     {
       type: 'function',
       name: 'documents.read',
-      description: 'Read a versioned project or checklist document',
+      description: 'Read a versioned project or checklist document by path or pass the exact checklist ID for its active reference',
       parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
     },
     {
@@ -242,7 +242,7 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     {
       type: 'function',
       name: 'documents.read',
-      description: 'Read a versioned checklist or design document',
+      description: 'Read a versioned checklist or design document by path or pass the exact checklist ID for its active reference',
       parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
     },
     {
@@ -275,8 +275,10 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     {
       type: 'function',
       name: 'attachments.import_model',
-      description: 'Copy assigned local GLB by attachment id to assets/name.glb. offline=true also supplies name.glb.js and assets/agent-glb.js with Three.js, Meshopt, AgentGLB.load(path). Use lowercase names. Never read binary files as text.',
-      parameters: { type: 'object', properties: { id: { type: 'string' }, path: { type: 'string' }, offline: { type: 'boolean' } }, required: ['id','path','offline'], additionalProperties: false },
+      description: 'Copy assigned local GLB by attachment id to assets/name.glb. For Godot in one child folder, save project.godot there first and use e.g. godot/assets/hero.glb with offline=false for res://assets/hero.glb. Only root assets support offline=true with name.glb.js and assets/agent-glb.js for Three.js, Meshopt, AgentGLB.load(path). Use lowercase names. Never read binary files as text.',
+      parameters: { type: 'object', properties: { id: { type: 'string' },
+        path: { type: 'string', pattern: '^(?:[a-z0-9][a-z0-9_-]{0,63}/)?assets/[a-z0-9][a-z0-9_-]{0,79}\\.glb$' },
+        offline: { type: 'boolean' } }, required: ['id','path','offline'], additionalProperties: false },
     },
     {
       type: 'function',
@@ -336,7 +338,7 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     {
       type: 'function',
       name: 'documents.read',
-      description: 'Read a versioned checklist or HANDOFF document',
+      description: 'Read a versioned checklist or HANDOFF document by path or pass the exact checklist ID for its active reference',
       parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
     },
     {
@@ -376,7 +378,7 @@ const CANONICAL_TOOL_PROFILES: Record<CanonicalToolProfileId, ToolDefinition[]> 
     {
       type: 'function',
       name: 'documents.read',
-      description: 'Read a versioned checklist, HANDOFF, or review document',
+      description: 'Read a versioned checklist, HANDOFF, or review document by path or pass the exact checklist ID for its active reference',
       parameters: { type: 'object', properties: { docRef: { type: 'string' } }, required: ['docRef'], additionalProperties: false },
     },
     {
@@ -574,7 +576,7 @@ function buildLanguagePolicySection(
     if (role === 'conversation' || role === 'reporter') {
       return `## Pipeline Language Policy\nThink, reason, decompose checklists, invoke tools, and author internal artifacts/references in canonical English for precision and prompt-cache efficiency. Write all user-facing replies and published reports in ${label} (${code}).\n${markdownRule}`;
     }
-    return `## Pipeline Language Policy\nThink in English: perform all reasoning, planning, code, comments, tool arguments, HANDOFF documents, review verdicts, and inter-session messages in canonical English. (Only the Front Desk and Reporter translate user-facing reports into ${label} (${code}) according to project settings.)`;
+    return `## Pipeline Language Policy\nThink in English. Use canonical English for internal artifacts, code, tool identifiers, HANDOFF documents, review verdicts and inter-session messages. Author reader-facing research documents in ${label} (${code}) unless the user requests another language.`;
   }
   if (role === 'conversation' || role === 'reporter') {
     return `## Pipeline Language Policy\nCommunicate and report in ${label} (${code}), while keeping JSON keys, tool names, and code identifiers canonical.\n${markdownRule}`;
@@ -638,7 +640,7 @@ export function composeRolePrompt(input: ComposePromptInput): ComposedPrompt {
     tools.push({
       type: 'function',
       name: 'methodology.read',
-      description: 'Read a METHODOLOGY.md entry or any linked example document/file (returns content and outbound links)',
+      description: 'Use the exact enabled ID from methodology.list (methodology.name). Read METHODOLOGY.md or a listed relative path for linked content.',
       parameters: {
         type: 'object',
         properties: {

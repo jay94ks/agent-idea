@@ -16,7 +16,7 @@ Record a separate row for each requested platform, language, graphics API, entry
 
 For a native Vulkan game, read the [target and presentation checks](examples/vulkan-checks.md) before dividing work. Assign integration of simulation, renderer, input and distribution to an explicit owner. Revisit that assignment when the target changes.
 
-For Godot with Vulkan, deliver a standalone Godot project with `project.godot`, a configured main scene, scripts and local assets. Let the engine own presentation. Add a web version or custom C++ renderer only if requested. Check model import early, then verify the active driver during play.
+For Godot with Vulkan, deliver a standalone Godot project with `project.godot`, a configured main scene, scripts and local assets. Let the engine own presentation. Add a web version or custom C++ renderer only if requested. Apply the [Godot checks](examples/vulkan-checks.md) at import and during play. Review full logs even on exit 0, confirm the active windowed driver and verify visible model facing independently of the root transform.
 
 ## Phase 1 — Analysis & Conventions
 1. Lock **coordinate conventions** in writing before coding a single matrix: handedness (right-handed vs left-handed), up axis (`+Y` vs `+Z`), clip-space depth (`[-1, 1]` OpenGL vs `[0, 1]` WebGPU/Vulkan/D3D), and winding order (CCW front).

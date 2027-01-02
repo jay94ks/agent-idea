@@ -1,0 +1,44 @@
+{
+  "domain": "related-concepts",
+  "status": "NOT RUN",
+  "observed": null,
+  "synthetic": true,
+  "thresholds": [
+    10,
+    2
+  ],
+  "cases": [
+    {
+      "input": 12,
+      "label": "control",
+      "detected": [
+        true,
+        true
+      ]
+    },
+    {
+      "input": 4,
+      "label": "weak",
+      "detected": [
+        false,
+        true
+      ]
+    },
+    {
+      "input": 0,
+      "label": "absent",
+      "detected": [
+        false,
+        false
+      ]
+    },
+    {
+      "input": 1,
+      "label": "weaker",
+      "detected": [
+        false,
+        false
+      ]
+    }
+  ]
+}

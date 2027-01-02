@@ -298,6 +298,132 @@ Except for applicable optional conventions in D-4.26, no project files, chats, l
 
 After the fighter trial and an offline pilot check, create a separate example for the mixed-provider test. Supply selected game artifacts and a brief factual record of earlier lessons. Let Explorer propose the rule. Bind conversation, planning, execution, verification and reporting explicitly across Claude and OpenAI. Keep xAI chat and video off. Preserve both prior games. Verify the new interaction from an independent disposable copy and record failures.
 
+### D-4.39 — Distinguish local networking from hosted tools
+
+The first research plan specified offline work despite project-level search and calculation grants. This may be a legitimate plan choice. Disambiguate sandbox networking from per-session hosted tools, retain user exclusions and gate calls on the current grant. Keep optional tools optional. Test both enabled and withheld tools without provider calls and leave the first trial unchanged.
+
+### D-4.66 — Apply the audit findings in Agent Idea
+
+Protect authored research when a later implementation creates guides. Existing study documents must survive both whole-file writes and structured edits outside their authorized scope. Keep revisions of a current research assignment subject to ownership and content checks. Do not infer permission from a filename or from model text. Keep ordinary source maintenance usable.
+
+Keep a bounded account of successful research tool calls attached to the current assignment through compaction and corrective attempts. Distinguish retrieval, verification, failed attempts and missing evidence. Give authors and independent review the same checkable references without exposing raw results, credentials or private paths. Count a committed report once per reporting turn. A nonempty summary closes the tool phase only when accepted. Preserve a missing submission as an explicit draft. Pass the project Stop signal into both automatic compaction paths and hosted web or code calls. Independent manual compaction keeps its own lifetime. Give a cancelled role stream two seconds to return its terminal usage or error. Release the consumer if it remains unresponsive and ignore any later data. Discard late replies and keep prior accounting. A local cancellation cannot certify cancellation or billing at the provider. Keep the current specification reference separate from its conventional path and associate it with its generation.
+
+In a mixed project, keep a Godot entry point separate from a browser report. Retain source evidence and disclose unavailable native execution. An HTML load, a self-consistency check or a headless script cannot establish visual acceptance. Require independent comparisons at a declared physical coordinate. Preserve all recorded verdicts, example bytes and snapshots. Use offline tests and an independent launch of the archived sample. No additional provider run is part of these fixes.
+
+Record the active specification digest and generation on a Coordinator write with a known checklist ID. At dispatch distinguish a matching file from an earlier generation, an unconfirmed binding, changed bytes or an unavailable observation. Resolve exact checklist IDs to the active reference and allow the short name of an enabled methodology only if the prefixed ID is enabled. Compare up to 16 exclusively created research files per wave against the latest authorized write. Bound each independent digest read to 512 KiB plus a one-byte overflow check. A missing observation confers no approval.
+
+### D-4.65 — Preserve research evidence and match physical samples
+
+The retrospective exposed two errors that can survive a successful run. A later guide replaced a research note. A shared timeline control compared different radii across configurations. Teach the research and simulation packages to check path ownership and record what stays fixed. Teach reviewers to distinguish shared-helper consistency from independent validation. These are authoring instructions with a worked example and an external window test. They add no write permission and impose no new runtime barrier.
+
+### D-4.64 — Check coverage when planning after recovery
+
+A runnable prior assignment can hide a revised, unrelated item. Keep the existing single bounded Coordinator follow-up, but scope it to eligible checklist generations left without a current plan. Recognize valid downstream work waiting on dependencies. Leave protected targets, exhausted attempts, decisions, stops, ownership and existing review bounds intact. An uncovered request must remain visible as such. Test the case with an unrelated runnable assignment and a valid dependency chain offline. The live observations predate this change.
+
+### D-4.63 — Display the research comparisons in the same runtime
+
+For the literature and native follow-ups, compare the neutral radial solutions at a common horizon radius. Test the table with a derivative of the metric function and an independent clock quadrature. A projection onto three visible axes cannot represent all transverse directions. Attribute every extra state to a model or an explicitly hypothetical branch. Keep an absence of illumination separate from a black hole's optical shadow. Require a classical endpoint and a visible gap in a speculative transition. Treat a local exchange between falling objects separately from escape. Preserve modes 1–4, including the fictional internal layers and their tested bindings.
+
+### D-4.62 — Change one role, inspect the work record and commission a review
+
+Starting with the literature follow-up, change the study project's Coordinator to Claude Opus 5.6. Check the resolved project setting, live session and usage deltas. Preserve the existing Conversation, Reviewer and Reporter selections and allow the Coordinator to select eligible Executors. Compare dimensions 4–11 as spacetime dimensions. Record the applicable geometry and what is held fixed in any numerical comparison. Commission one subsequent review covering all deliverables, routing and possible improvements. To distinguish substantive changes from status changes, compare the checklist generation, scope and file digest, and the milestone target, revision, title, criteria, dependency and attempt metadata. Preserve superseded and blocked records. A single sequential run with changing tasks cannot rank providers.
+
+### D-4.61 — Compare two interior layers at a fixed instant
+
+Use a simplified human-like arrangement as a hypothetical mapping onto the figure. Compare the visible exterior with organs and bones and then with bones alone. Record their links to motion, local support and loss of support. Check that switching layers preserves the simulated state, including after rewind. Compare logical geometry passed to the renderer on every backend. Check actual MultiMesh transforms only with the intended rendering driver. On the Windows machine a headless read of 154 instance origins returned all zeros while the Vulkan read exactly matched their assigned positions. A passing numerical test cannot stand in for inspecting the rendered result.
+
+### D-4.60 — Test the limits of inference in the falling frame
+
+Ask the same team to compare material responses before choosing an intermediate shape. A broken mesh edge tells us about the solver. Inferring a round droplet requires a second argument about time and material properties. Repeat the original framing test unchanged and inspect intermediate and late images. Keep local light reception, a hypothetical differential acceleration sense and an observer's reconstruction separate. For each new sense, ask for an existing analogue, geometry, response time, range, confounders and a pair of scenarios it cannot distinguish. Treat survival, access to a structure, a route out and preservation of identity as independent questions. Require sources for proposed transitions and label missing dynamics. Record the operator's calculations separately from the research team's search results.
+
+### D-4.59 — Treat a rotating plunge as a distinct experiment
+
+The owner rejected a front-facing figure, flat inset and two persistent ovals as the main result. Ask the same team for a new default sequence showing a three-dimensional plunge, off-axis deformation, successive losses of connectivity and a moving stream of remnants. Compare with the preserved radial model. For an illustrative marginally bound timelike plunge, set the dimensionless specific angular momentum to 1.92 and compare proper time and accumulated azimuth independently of the body's orientation. The mass of the central object alone does not prescribe spin, material properties or a terminal state. Keep additional material assumptions visible in the record. Require a replay with a partial failure and dispersed material, a no-break control, and a comparison of hypotheses at fixed geometry. Use only the agent's delivered code for the example.
+
+### D-4.58 — Test the observable and the drawing independently
+
+Ship two independent read-only pairs, `simulation-modeling` and `scientific-visualization`, using normal catalog grants and linked synthetic examples. The first defines an observable, solves for it with declared boundaries and measures numerical error. The second binds the same sample to geometry and tests the visible result without relying on captions. Use both for rendered simulations. Keep reference values, solver observations, output pixels and audience comprehension distinct. A changed label or a moving camera alone cannot demonstrate that the modeled object changed. Reuse physics and renderer guidance without adding an execution permission. Revise the Coordinator, Executor and Reviewer contracts independently so that planning retains both deliverables, implementation binds samples to the actual scene and review requires evidence of both. Select packages only from enabled capabilities.
+
+### D-4.57 — Use a spatial reference for the illustrative lens
+
+Audit the current shader independently. Assume a nonrotating vacuum, a static sky at infinity and radial fall from rest at infinity. Trace rays backwards in the falling observer's local frame, using spherical symmetry and dimensionless radius. Compare the computed shadow boundary with the analytic critical impact parameter and check the angular map away from the critical curve at two step sizes. Include samples on both sides of the horizon and the photon sphere. Separate one camera's past sky from the hypothetical tracking camera, the remote receiver, surface emission and the fate of the body. Do not present a schematic ring, a successful build or an internal review as physical validation.
+
+### D-4.56 — Check the scale that actually drives a rendered change
+
+The owner requested computed particles on the figure and an atomic-scale comparison. Use a bounded material network and a separate local two-body experiment. Supply a hypothetical separation of 10⁻¹⁰ m, reduced mass of 10⁻²⁶ kg and stiffness of 100 N/m to the same team. Compare the instantaneous radial gradient with its transverse counterpart. Measure displacements directly because adding a displacement to the rest length can round to the rest length. Verify a nonzero response against an independent calculation and look at the actual image with the text excluded. The coupling between the macroscopic paths is illustrative. The atomic pair cannot establish damage, a path to death or an organism's actual internal structure.
+
+### D-4.55 — Make the visual interpretation testable on the main screen
+
+The owner found the prose in the inset insufficient. Request a default tracking view and a visible, reversible comparison in the same application. Keep direct reception and the falling camera separately accessible. The tracking view illustrates a local sequence. Its camera, enlarged gap and hypothetical loss or persistence of coordination must leave the underlying orbit, release and material sample unchanged. For acceptance, play from launch without opening the inset. Compare the rendered body and signals at matched samples under both assumptions, including a no-release control. Check resuming, seeking backwards, switching views and removing local-only signals on return to distant reception. Capture the actual rendered frames on Windows. Preserve any internal hold in the record even if independent rendering succeeds.
+
+### D-4.54 — Distinguish mechanical and functional changes in the Luna follow-up
+
+Send the owner's follow-up to the same supervised project. Keep the nine-request baseline, character, trajectories and material assumptions available for comparison. Outside the authored scene, compare the same physical sample under the stated alternatives for maintenance of function. Check an exterior signal, loss of that signal, release on each side of the horizon, a case with no release, and seeking backwards. Report what the model measures separately from the fictional conditions required for irreversible loss. A timestamp for a mechanical event is evidence only for that event.
+
+### D-4.53 — Check scale-sensitive interpolation on the target engine
+
+In the native example, a tiny input interval collapsed a smooth visual transition to a step while both endpoints looked correct. Include an interior measurement, a near-boundary sample and an independent dimensionless polynomial in the external test. Exercise the visible panel rectangles together. Add a short practice case to the physics method. Keep this check outside the generated example and leave physical coordinates unchanged.
+
+### D-4.52 — Check Godot diagnostics and visible facing independently
+
+A clean headless import returned zero despite a script parse error. A separate verification printed PASS despite a formatting error. Ask playtesters to preserve the candidate, inspect complete import and play logs including stderr, and report unresolved errors even when a success marker appears. Verify the actual windowed driver separately. Derive character facing from the instantiated model's visible geometry or rig and test a turn against a known target. A root axis alone cannot establish which way the character faces.
+
+### D-4.51 — Check simulation and presentation independently
+
+Extend the existing physics workflow with two lessons from the native study. A forward calculation and its inverse may share an error. Choose a second derivation or a numerical integral from the defining relation. For deformation and failure, require a visible distinction between simulated state, constitutive assumptions and display scale. A visual proxy must not add a force. Test repeatability and continuity at events with a counterexample that does not trigger them.
+
+### D-4.50 — Test the native research example outside the managed project
+
+Retain the candidate byte for byte. Run an external SceneTree script on a disposable copy, record the actual rendering driver, and keep frame captures outside the project. Feed independently integrated reception times into the inverse. Compare the 10-solar-mass material trajectory with an independent integration in log radius. Check the position and velocity on both sides of the inferred separation, replay after seeking, and verify the distant view never samples an interior signal. These checks concern self-consistency within stated assumptions. They cannot validate a biological failure model or the optical fidelity of a shader.
+
+### D-4.49 — Explain exact indentation on a failed patch
+
+An Executor twice failed to patch a tab-indented script. A diff marker consumes one character and the remaining indentation is significant. On a hunk mismatch, report tab and space counts for the first expected line from the supplied patch and explain how to re-read the file and encode a tab. Do not infer which line failed, search for whitespace-insensitive alternatives, disclose additional workspace text, retry automatically or change write behavior.
+
+### D-4.48 — Import an assigned GLB into a child Godot project
+
+A Godot project one folder below the workspace cannot import an asset placed outside its resource root. Keep the root assets path and offline loader behavior. Legacy calls that omit offline default to false only for root assets. For an explicit native import only (offline=false), allow one lowercase project folder containing a regular project.godot with config_version 4 or 5 and an application section. Bound the marker read to 256 KiB. Reject linked directories, linked files, traversal, missing grants and conflicting contents. Copy only the assigned immutable model through exclusive ToolGateway creation into the project's assets folder. Identical regular files remain unchanged. The marker is a routing check, never evidence of a successful engine import.
+
+### D-4.47 — Interrupt active role streams on project Stop
+
+An observed project Stop fenced work while the backend kept waiting for a model stream. Register a fresh cancellation signal per live role turn and pass it to both ordinary rounds and the final no-tools reply. Once the runtime raises the project-wide fence, signal only that project's active turns and continue awaiting the existing durable acknowledgement. A scoped Stop does not trigger this fan-out. Preserve observed usage, errors and completed tool receipts. Discard late replies and tool calls even after Resume, which permits fresh turns only. This mechanism covers role streams and does not cancel independent compaction or tool services.
+
+### D-4.46 — Match cited references after an assignment ends
+
+A read-only audit reproduced browser behavior but could not reconstruct source order from previously cited identifiers. For a successful Reviewer workspace read of a Markdown or HTML report, check only the identifiers and public HTTP(S) URLs already visible in the report against successful hosted search events from the same project, including archived sessions. Keep the file result unchanged. After the tool batch supply a bounded controller-generated match with receipt ID, URL position and document location. No source list, prior query, answer, private path or unmatched digest goes into the prompt. Do not fetch URLs. Missing evidence stays unverified. Exact-address matching cannot attest to the paper's contents, prove a claim or decide a review.
+
+### D-4.45 — Check narrative bounds against controls
+
+The research review found a wrong small-separation estimate in prose while the table reproduced both presets. Teach authors and reviewers to choose the joint input that stresses the approximation and compare the computed bound against prose, plots and table output. Keep the independent case check outside the generated example. Treat these instructions as a post-trial change.
+
+### D-4.44 — Stop redundant research summaries after an acknowledged handoff
+
+A restricted research Executor can finish its HANDOFF and checkpoint, then lose the assignment to a stream timeout on a redundant follow-up. Before requesting another tool round, stop at the accepted checkpoint only when the current attempt wrote the exact HANDOFF, the completed batch succeeded, the checkpoint is last, the saved document still matches, and the assignment and its fences are current. Allow the write and checkpoint in consecutive rounds. Invalidate this shortcut on intervening tools or newly supplied user feedback. Keep the ordinary failure path for missing evidence, rejected calls and earlier timeouts. Preserve the reviewer's independent verdict, reporting, budgets and original trial record. A controller receipt establishes only readiness for review.
+
+### D-4.43 — Identify returned references without treating retrieval as proof
+
+A hosted search summary with only a count cannot be matched to a claim. On each successful search issue a fresh receipt identifier, the presence of an answer and an ordered, bounded set of URL fingerprints for the filtered references actually returned. Bind those observations to the calling session through the existing tool event. Omit the query from new search event arguments. Do not add the answer, raw URLs or credentials to the event. The active caller still sees its requested search output. Do not backfill old searches. Use the identifier and the one-based reference position in the research log alongside the actual citation, access level and independent check. Identical URL fingerprints mean identical returned addresses only. They do not prove a document was opened, support a conclusion, or identify independent evidence. Preserve the same gates, deadlines and review authority. Aim to deliver a bounded synthesis even when supporting research has open questions.
+
+### D-4.42 — Examine related factors and analogous mechanisms
+
+Offer a small related-concepts workflow for local dependencies, similar-looking explanations and structural transfer. Require a changed prediction or decision, a counterexample and a stopping point for useful branches. Supply a short research log that links claim, evidence actually inspected, objection, revision and unresolved scope. Preserve user control of Explorer and independent review. Do not spawn new sessions automatically or copy raw queries, private reasoning or project content into memory.
+
+### D-4.41 — Disclose the scope of token counts
+
+The pilot's session counters rose while the Inspector's WORK ledger stayed at zero. Explicitly label that ledger and show the independently available per-session input, cached input and output totals. Count cached input as a subset. Avoid summing different scopes or claiming an invoice, remaining spend or complete accounting. Preserve allocator limits. Track full settlement of ordinary live turns separately before a controlled cost comparison.
+
+### D-4.40 — Authoring and auditing research
+
+The research team read the physics, scientific reasoning and web research material. The physics example addresses motion and the search guide concentrates on software documentation. Add a focused research synthesis workflow with a worked example, a claim-level evidence record and a practice check. Update relevant existing guidance without assuming any one research topic, forcing positive findings or approving tools. Keep this revision outside the first trial.
+
+### D-4.37 — Carry research intent through assignment
+
+Retain explicit INVESTIGATE intent from intake into the active assignment and reminders. Support synthesis, examination of sources and a reader-facing result through existing grants. Preserve review-only behavior, source-edit checks for implementation, generation fences and original requests. Do not require a simulation or a positive finding. Test fresh assignments, mixed work and legacy records separately.
+
+### D-4.38 — Scope document verification to available evidence
+
+A default static check on a document workspace without eligible files must disclose missing evidence. Check local HTML anchors including cross-file links where the document can be inspected safely, and preserve checks for missing Markdown references and assets. Limit HTML anchor inspection to 1 MiB per document, 32 documents including the entry and 2,048 distinct literal entry links. Report incomplete coverage when these bounds interfere. Keep static validation separate from scientific review, dynamic browser behavior and final acceptance.
+
 ### D-4.36 — Algorithms, state machines, character art and worlds
 
 Offer separate catalog pairs for algorithmic thinking, state machines (FSM/HFSM), character modeling, illustration, concept design and 3D world engines. Keep procedural execution distinct from correctness and cost. Use local project documentation and selected source as design evidence, distinguish plans from existing code and avoid transferring any external source or assets. Connect the packages through worked examples, game testing, motion and rendering guidance. Check catalogs and structured cases with local deterministic tests.

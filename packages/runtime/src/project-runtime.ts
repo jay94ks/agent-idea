@@ -25,6 +25,8 @@ export interface ProjectDomainState {
   stoppedScopes: string[];
   checklists: Record<string, ChecklistRecord>;
   milestones: Record<string, MilestoneRecord>;
+  /** Deny later implementation edits. This list never grants research write access. */
+  researchDocumentPaths?: string[];
   deskRequests?: Record<string, DeskRequest>;
   ownershipEpochs: Record<string, number>;
   ownershipOwners: Record<string, string>;
@@ -111,6 +113,14 @@ export function reduceProjectEvent(
   const p = (event.payload ?? {}) as Record<string, unknown>;
 
   switch (event.kind) {
+    case 'RESEARCH_DOCUMENT_AUTHORED': {
+      const paths = prev.researchDocumentPaths ?? [];
+      if (event.projectId === prev.projectId && event.sourceId === 'controller' && event.durability === 'DURABLE' &&
+          typeof p.path === 'string' && !paths.includes(p.path)) {
+        next.researchDocumentPaths = [...paths, p.path];
+      }
+      break;
+    }
     case 'DESK_REQUESTED': {
       const request = p.request as DeskRequest;
       if (!prev.deskRequests?.[request.id]) {

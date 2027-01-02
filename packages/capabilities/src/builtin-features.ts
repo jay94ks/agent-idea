@@ -106,7 +106,7 @@ export const CODEX_BUILTIN_FEATURES: BuiltinFeatureSpec[] = [
     featureKey: 'web_search',
     name: 'Live Web Search (web_search)',
     description:
-      'Query live web documentation, package references, and API specifications (paired with `web-research` skill).',
+      'Search public sources for research papers, official records, software documentation and API specifications with the web-research skill. Hosted queries require separate permission.',
     category: 'model-capability',
     companionSkillId: 'skill.web-research',
     effects: 'external',

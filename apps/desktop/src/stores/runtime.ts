@@ -274,7 +274,6 @@ function createProjectState(
       pendingMutationsCount: 0,
       safetyEpoch: 1,
       ownershipEpochs: {},
-      budgetUsedTokens: 0,
     },
     composerDraft: '',
     mdiGroups: [
@@ -339,6 +338,7 @@ export const useRuntimeStore = defineStore('runtime', {
     selectedDocPath: '' as string,
     selectedDocContent: '' as string,
     deliverableDiscovery: null as DeliverableDiscoveryResult | null,
+    verificationTarget: null as { projectId: string; path: string } | null,
     previewEntryPath: '' as string,
     previewHtml: '' as string,
     previewAsset: null as DeliverableAssetPreview | null,
@@ -831,7 +831,7 @@ export const useRuntimeStore = defineStore('runtime', {
         pendingMutationsCount: snap.pendingMutationsCount ?? 0,
         safetyEpoch: snap.safetyEpoch ?? proj.safetyEpoch,
         ownershipEpochs: snap.ownershipEpochs ?? {},
-        budgetUsedTokens: snap.budgetUsedTokens ?? 0,
+        budgetUsedTokens: snap.budgetUsedTokens,
         persistenceMetrics: snap.persistenceMetrics,
       };
       this.lastLiveUpdateAt = Date.now();
@@ -1373,13 +1373,14 @@ export const useRuntimeStore = defineStore('runtime', {
       const send = getBridgeApi()?.sendCommand;
       if (!send) return null;
       const res = await send({ id: `dlv-ls-${Date.now()}`, type: 'DELIVERABLE_LIST', projectId });
-      if (res.ok && res.data) {
+      if (res.ok && res.data && this.activeProjectId === projectId) {
         const d = res.data as DeliverableDiscoveryResult & { verifications?: DeliverableVerificationResult[] };
         this.deliverableDiscovery = {
           entries: d.entries ?? [],
           testFiles: d.testFiles ?? [],
           packageScripts: d.packageScripts ?? {},
           suggestedEntry: d.suggestedEntry,
+          suggestedVerificationEntry: d.suggestedVerificationEntry,
           suggestedTestCommand: d.suggestedTestCommand,
           suggestedBuildCommand: d.suggestedBuildCommand,
           suggestedLintCommand: d.suggestedLintCommand,
@@ -1404,6 +1405,7 @@ export const useRuntimeStore = defineStore('runtime', {
     },
 
     async fetchDeliverableBundle(entryPath?: string): Promise<{ entryPath: string; bundledHtml: string } | null> {
+      if (entryPath && !/\.html?$/i.test(entryPath)) return null;
       const proj = this.currentProject;
       const send = getBridgeApi()?.sendCommand;
       if (!proj || !send) return null;
@@ -1421,8 +1423,13 @@ export const useRuntimeStore = defineStore('runtime', {
     },
 
     async loadDeliverablePreview(entryPath?: string) {
+      if (entryPath && !/\.html?$/i.test(entryPath)) {
+        await this.loadDeliverableAssetPreview(entryPath);
+        return;
+      }
+      const projectId = this.activeProjectId;
       const bdl = await this.fetchDeliverableBundle(entryPath);
-      if (bdl) {
+      if (bdl && this.activeProjectId === projectId) {
         this.previewAsset = null;
         this.previewEntryPath = bdl.entryPath;
         this.previewHtml = bdl.bundledHtml;
@@ -1439,7 +1446,7 @@ export const useRuntimeStore = defineStore('runtime', {
         projectId: proj.projectId,
         path: relPath,
       });
-      if (res.ok && res.data) {
+      if (res.ok && res.data && this.activeProjectId === proj.projectId) {
         const asset = res.data as DeliverableAssetPreview;
         this.previewHtml = '';
         this.previewEntryPath = asset.path;
@@ -1522,15 +1529,19 @@ export const useRuntimeStore = defineStore('runtime', {
         case 'preview-deliverable':
           this.openDeliverablePreview(action.entryPath);
           break;
-        case 'verify-deliverable':
-          this.openDeliverablePreview(action.entryPath);
+        case 'verify-deliverable': {
+          const godot = /(?:^|[\\/])project\.godot$/i.test(action.entryPath ?? '');
+          this.verificationTarget = action.entryPath && this.activeProjectId
+            ? { projectId: this.activeProjectId, path: action.entryPath } : null;
+          this.openDeliverablePreview(godot ? undefined : action.entryPath);
           await this.verifyDeliverable({
             entryPath: action.entryPath,
             testCommand: action.testCommand,
             runTests: true,
-            captureScreenshot: true,
+            captureScreenshot: !godot,
           });
           break;
+        }
         case 'sync-workspace':
           await this.syncWorkspaceToSource();
           break;
